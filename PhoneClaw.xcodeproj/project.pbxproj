@@ -199,6 +199,8 @@
 		D3A1B2C3D4E5F607182900F2 /* NetRunnerWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */; };
 		D3A1B2C3D4E5F607182900F3 /* NetRunnerEndpoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F3 /* NetRunnerEndpoints.swift */; };
 		D3A1B2C3D4E5F607182900F4 /* NetRunnerOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F4 /* NetRunnerOperations.swift */; };
+		D3A1B2C3D4E5F607182900F5 /* StellaKnowledge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F5 /* StellaKnowledge.swift */; };
+		D3A1B2C3D4E5F607182900F6 /* StellaDeviceActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F6 /* StellaDeviceActions.swift */; };
 		D3A1B2C3D4E5F60718290002 /* AppPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */; };
 		D3A1B2C3D4E5F60718290003 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290103 /* Stores.swift */; };
 		D3A1B2C3D4E5F60718290004 /* Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290104 /* Helpers.swift */; };
@@ -391,6 +393,8 @@
 		D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerWorkspace.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901F3 /* NetRunnerEndpoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerEndpoints.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901F4 /* NetRunnerOperations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerOperations.swift; sourceTree = "<group>"; };
+		D3A1B2C3D4E5F607182901F5 /* StellaKnowledge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StellaKnowledge.swift; sourceTree = "<group>"; };
+		D3A1B2C3D4E5F607182901F6 /* StellaDeviceActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StellaDeviceActions.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPermissions.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290103 /* Stores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290104 /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
@@ -786,6 +790,8 @@
 				D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */,
 				D3A1B2C3D4E5F607182901F3 /* NetRunnerEndpoints.swift */,
 				D3A1B2C3D4E5F607182901F4 /* NetRunnerOperations.swift */,
+				D3A1B2C3D4E5F607182901F5 /* StellaKnowledge.swift */,
+				D3A1B2C3D4E5F607182901F6 /* StellaDeviceActions.swift */,
 				D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */,
 				D3A1B2C3D4E5F60718290103 /* Stores.swift */,
 				D3A1B2C3D4E5F60718290104 /* Helpers.swift */,
@@ -1221,6 +1227,8 @@
 				D3A1B2C3D4E5F607182900F2 /* NetRunnerWorkspace.swift in Sources */,
 				D3A1B2C3D4E5F607182900F3 /* NetRunnerEndpoints.swift in Sources */,
 				D3A1B2C3D4E5F607182900F4 /* NetRunnerOperations.swift in Sources */,
+				D3A1B2C3D4E5F607182900F5 /* StellaKnowledge.swift in Sources */,
+				D3A1B2C3D4E5F607182900F6 /* StellaDeviceActions.swift in Sources */,
 				D3A1B2C3D4E5F60718290002 /* AppPermissions.swift in Sources */,
 				D3A1B2C3D4E5F60718290003 /* Stores.swift in Sources */,
 				D3A1B2C3D4E5F60718290004 /* Helpers.swift in Sources */,
