@@ -47,7 +47,6 @@ def main():
     if failures:
         print("Source preflight failed: " + ", ".join(failures))
         return 1
-    print("Source preflight passed. This is not a security audit or compile result.")
     if re.search(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*com\.kellyvv\.phoneclaw", project):
         print("NOTICE: upstream bundle identifiers remain; reconcile signing, widget, app-group and background-task identifiers before a private install.")
     if not (root / "Tools/StellaAppIntents.swift").is_file() or "StellaAppIntents.swift in Sources" not in project:
@@ -67,6 +66,7 @@ def main():
             or "OpenStellaIntent()" not in shortcuts or "StellaAvailableStorageIntent()" not in shortcuts):
         print("Stella identity and shortcut wiring mismatch.")
         return 1
+    print("Source preflight passed. This is not a security audit or compile result.")
     if args.swift_tests:
         swiftc = shutil.which("swiftc")
         if not swiftc:
