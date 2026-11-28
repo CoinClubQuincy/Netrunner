@@ -284,6 +284,7 @@ enum WebTools {
     // MARK: - Tool Entry Points
 
     private static func searchCanonical(_ args: [String: Any]) async -> CanonicalToolResult {
+        guard NetRunnerNetworkPolicy.webAllowed else { return webFailure(summary: "Public web tools are disabled.", detail: "Enable web access in NetRunner General settings.", errorCode: "NETRUNNER_WEB_DISABLED") }
         let query = stringArgument(args["query"])
         guard !query.isEmpty else {
             return webFailure(
@@ -424,6 +425,7 @@ enum WebTools {
     }
 
     private static func fetchCanonical(_ args: [String: Any]) async -> CanonicalToolResult {
+        guard NetRunnerNetworkPolicy.webAllowed else { return webFailure(summary: "Public web tools are disabled.", detail: "Enable web access in NetRunner General settings.", errorCode: "NETRUNNER_WEB_DISABLED") }
         let rawURL = stringArgument(args["url"])
         guard !rawURL.isEmpty else {
             return webFailure(
