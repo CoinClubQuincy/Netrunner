@@ -7,11 +7,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
+    parser.add_argument("--swift-tests", action="store_true", help="Compile and run standalone pure Swift plan tests.")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     project = (root / "PhoneClaw.xcodeproj/project.pbxproj").read_text()
@@ -48,6 +50,22 @@ def main():
     print("Source preflight passed. This is not a security audit or compile result.")
     if re.search(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*com\.kellyvv\.phoneclaw", project):
         print("NOTICE: upstream bundle identifiers remain; reconcile signing, widget, app-group and background-task identifiers before a private install.")
+    if args.swift_tests:
+        swiftc = shutil.which("swiftc")
+        if not swiftc:
+            print("swiftc is required for the standalone tests.")
+            return 2
+        with tempfile.TemporaryDirectory(prefix="netrunner-tests-") as tmp:
+            binary = Path(tmp) / "plan-tests"
+            command = [swiftc, str(root / "Tools/StellaPlanRules.swift"),
+                       str(root / "Tests/NetRunnerStandalone/StellaPlanRulesTests.swift"),
+                       "-o", str(binary)]
+            result = subprocess.run(command, cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
