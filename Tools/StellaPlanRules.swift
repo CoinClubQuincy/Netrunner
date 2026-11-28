@@ -109,6 +109,20 @@ enum StellaPlanRules {
             return eligible && Set($0.step.dependencies).isSubset(of: finished)
         }
     }
+    // Compute the exact dependency-respecting order to present for approval.
+    // Failed/interrupted observations must be resolved explicitly, not retried here.
+    static func batch(_ records: [StellaPlanRecord]) -> [StellaPlanStep]? {
+        guard (1...12).contains(records.count),
+              records.allSatisfy({ $0.state == .ready || $0.state == .succeeded }),
+              (try? validate(records.map(\.step))) != nil else { return nil }
+        var projected = records
+        var steps: [StellaPlanStep] = []
+        while let i = next(projected, retry: false) {
+            steps.append(projected[i].step)
+            projected[i].state = .succeeded
+        }
+        return complete(projected) ? steps : nil
+    }
     static func complete(_ records: [StellaPlanRecord]) -> Bool {
         !records.isEmpty && records.allSatisfy { $0.state == .succeeded }
     }
