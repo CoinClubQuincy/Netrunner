@@ -103,9 +103,10 @@ enum StellaMCPCodec {
     static func preview(_ result: [String: Any], method: StellaMCPMethod, selectedURI: String?) throws -> String {
         switch method {
         case .discover:
-            guard let versions = result["protocolVersions"] as? [String] ?? result["supportedVersions"] as? [String],
+            guard let versions = result["supportedVersions"] as? [String],
                   versions.contains(version) else { throw StellaMCPError.unsupported }
-            return "Server advertises support for MCP " + version + "."
+            let capabilities = result["capabilities"] as? [String: Any] ?? [:]
+            return "Server advertises support for MCP " + version + "; resources: " + (capabilities["resources"] != nil ? "advertised" : "not advertised") + ". Server metadata is self-reported, not independent identity evidence."
         case .list:
             guard let resources = result["resources"] as? [[String: Any]] else { throw StellaMCPError.response }
             let visible = resources.prefix(30).compactMap { item -> [String: String]? in
