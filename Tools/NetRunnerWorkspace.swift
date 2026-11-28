@@ -171,7 +171,7 @@ enum NetRunnerNativeTools {
 
     private static func json(_ value: [String: Any]) throws -> String {
         let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
-        return String(decoding: data, as: UTF8.self)
+        return successPayload(result: String(decoding: data, as: UTF8.self), extras: value)
     }
 
     static func register(into registry: ToolRegistry) {
