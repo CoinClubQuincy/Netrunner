@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 import PDFKit
 import Vision
@@ -76,6 +77,21 @@ actor NetRunnerWorkspace {
         let data = try boundedRead(source)
         try data.write(to: dest, options: [.withoutOverwriting, .completeFileProtection])
         return dest.lastPathComponent
+    }
+
+    func importSelectedPhoto(_ data: Data) throws -> String {
+        guard !data.isEmpty, data.count <= Self.maxBytes else { throw NetRunnerWorkspaceError.tooLarge }
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+              let imageType = CGImageSourceGetType(imageSource),
+              let type = UTType(imageType as String),
+              let ext = type.preferredFilenameExtension,
+              ["png", "jpg", "jpeg", "heic", "tiff"].contains(ext.lowercased()) else {
+            throw NetRunnerWorkspaceError.unsupported
+        }
+        let name = "photo-" + UUID().uuidString.lowercased() + "." + ext
+        let dest = try file(name)
+        try data.write(to: dest, options: [.withoutOverwriting, .completeFileProtection])
+        return name
     }
 
     func list() throws -> [String] {
@@ -269,6 +285,7 @@ enum NetRunnerNativeTools {
 struct NetRunnerWorkspaceSettings: View {
     @State private var files: [String] = []
     @State private var importing = false
+    @State private var selectedPhoto: PhotosPickerItem?
     @State private var message = ""
     @State private var pendingDelete: String?
     @State private var selectedExport: URL?
@@ -278,6 +295,9 @@ struct NetRunnerWorkspaceSettings: View {
             Text("Import files you want the agent to access. Copies stay in the app container and are excluded from backups.")
                 .font(.caption)
             Button("Import documents or images") { importing = true }
+            PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                Text("Import selected photo")
+            }
             ForEach(files, id: \.self) { name in
                 HStack {
                     Text(name).lineLimit(1)
@@ -297,6 +317,20 @@ struct NetRunnerWorkspaceSettings: View {
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .task { await reload() }
+        .onChange(of: selectedPhoto) { _, item in
+            guard let item else { return }
+            Task {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else {
+                        throw NetRunnerWorkspaceError.unsupported
+                    }
+                    let name = try await NetRunnerWorkspace.shared.importSelectedPhoto(data)
+                    message = "Imported " + name + "."
+                } catch { message = error.localizedDescription }
+                selectedPhoto = nil
+                await reload()
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             Task {
                 do {
