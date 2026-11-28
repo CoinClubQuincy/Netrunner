@@ -53,8 +53,27 @@ struct RegisteredTool {
         self.aliases = aliases
         self.isParameterless = isParameterless
         self.skipFollowUp = skipFollowUp
+        #if os(iOS)
+        // Protect direct handler callers as well as ToolRegistry.execute().
+        // Reject results belonging to a previous unlocked session.
+        self.execute = { args in
+            let ticket = try await StellaAppLock.sessionTicket()
+            let result = try await execute(args)
+            try await StellaAppLock.validateTicket(ticket)
+            return result
+        }
+        if let handler = executeCanonical {
+            self.executeCanonical = { args in
+                let ticket = try await StellaAppLock.sessionTicket()
+                let result = try await handler(args)
+                try await StellaAppLock.validateTicket(ticket)
+                return result
+            }
+        } else { self.executeCanonical = nil }
+        #else
         self.execute = execute
         self.executeCanonical = executeCanonical
+        #endif
     }
 
     func validates(arguments: [String: Any]) -> Bool {
