@@ -139,6 +139,7 @@ class SkillRegistry {
         registerBuiltIn(id: "local-operations")
         registerBuiltIn(id: "stella-knowledge")
         registerBuiltIn(id: "stella-device")
+        registerBuiltIn(id: "stella-system")
 
         validateRegisteredSkills()
     }
