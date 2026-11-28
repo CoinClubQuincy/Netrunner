@@ -81,6 +81,7 @@ struct ContentView: View {
     @State private var pendingContextFollowUpTargetItemID: UUID?
     @State private var selectedImages: [UIImage] = []
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showGraphStudio = false
     @State private var showConfigurations = false
     @State private var showHistory = false
     @State private var showLiveMode = false
@@ -385,6 +386,9 @@ struct ContentView: View {
             engine.loadSelectedModelIfInstalled()
         }) {
             ConfigurationsView(engine: engine)
+        }
+        .fullScreenCover(isPresented: $showGraphStudio) {
+            NetRunnerGraphStudio()
         }
         .sheet(isPresented: $showModelSwitcher) {
             ModelSwitcherSheet(engine: engine)
@@ -776,6 +780,11 @@ struct ContentView: View {
             Spacer(minLength: 12)
 
             HStack(spacing: 8) {
+                Button { showGraphStudio = true } label: {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 16)).foregroundStyle(Theme.textSecondary)
+                        .frame(width: UIScale.topStatusChipDiameter, height: UIScale.topStatusChipDiameter)
+                }.buttonStyle(.plain).accessibilityLabel("Open Graph Studio")
                 thinkingModeButton
                 modelSwitchTopBarButton
             }
@@ -2079,6 +2088,7 @@ struct ContentView: View {
         guard LiveLaunchRequestStore.consumeLiveLandLaunchRequest() else { return false }
         showHistory = false
         showConfigurations = false
+        showGraphStudio = false
         showModelSwitcher = false
         showAttachmentTray = false
         isVoiceInputMode = false
@@ -2091,6 +2101,7 @@ struct ContentView: View {
         guard LiveLaunchRequestStore.consumeVoiceLaunchRequest() else { return false }
         showHistory = false
         showConfigurations = false
+        showGraphStudio = false
         showModelSwitcher = false
         showLiveLand = false
         enterLiveMode(showLoadingNotice: false)
