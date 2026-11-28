@@ -75,6 +75,10 @@ enum StellaOAuthCodec {
             URLQueryItem(name: "resource", value: config.resource)
         ]
         if !config.scope.isEmpty { p.queryItems?.append(URLQueryItem(name: "scope", value: config.scope)) }
+        if let items = p.queryItems {
+            p.percentEncodedQuery = String(decoding: form(items.map { ($0.name, $0.value ?? "") }), as: UTF8.self)
+                .replacingOccurrences(of: "+", with: "%20")
+        }
         guard let url = p.url else { throw StellaOAuthError.invalid }
         return url
     }
@@ -114,7 +118,7 @@ enum StellaOAuthCodec {
               let access = obj["access_token"] as? String, validBearer(access),
               let duration = obj["expires_in"] as? NSNumber,
               CFGetTypeID(duration) != CFBooleanGetTypeID(),
-              duration.doubleValue.isFinite, (1...86400 * 30).contains(duration.doubleValue)
+              duration.doubleValue.isFinite, (1.0...2592000.0).contains(duration.doubleValue)
         else { throw StellaOAuthError.transport }
         var refresh = previousRefresh
         if let raw = obj["refresh_token"] {
