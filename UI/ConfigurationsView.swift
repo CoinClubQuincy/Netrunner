@@ -359,12 +359,13 @@ struct ConfigurationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 Toggle("Isolate Stella network tools", isOn: $netRunnerIsolated)
-                Text("On by default. Blocks new Arc, configured API, public web tool requests and Arc discovery. Does not disable iOS radios, already-running requests, model downloads, file providers or actions performed by other apps.").font(.caption)
+                Text("On by default. Blocks new Arc, configured API, public web tool requests, MCP and Arc discovery. Does not disable iOS radios, already-running requests, model downloads, file providers or actions performed by other apps.").font(.caption)
                 ArcBridgeSettings()
                 StellaDiscoverySettings()
                 NetRunnerWorkspaceSettings()
                 NetRunnerShortcutsSettings()
                 NetRunnerEndpointSettings()
+                StellaMCPSettings()
                 NetRunnerOperationsSettings()
                 StellaKnowledgeSettings()
                 StellaDeviceSettings()
