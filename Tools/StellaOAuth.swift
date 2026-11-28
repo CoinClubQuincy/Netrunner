@@ -37,7 +37,7 @@ final class StellaOAuthSession: NSObject, ObservableObject, ASWebAuthenticationP
     }
 
     private static func load(_ id: UUID) throws -> StellaOAuthRecord? {
-        var query = query(id)
+        var query = Self.query(id)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var value: CFTypeRef?
@@ -52,7 +52,7 @@ final class StellaOAuthSession: NSObject, ObservableObject, ASWebAuthenticationP
     private static func store(_ record: StellaOAuthRecord) throws {
         let data = try JSONEncoder().encode(record)
         guard data.count <= 64 * 1024 else { throw StellaOAuthError.credential }
-        let query = query(record.config.profileID)
+        let query = Self.query(record.config.profileID)
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecSuccess { return }
         guard status == errSecItemNotFound else { throw StellaOAuthError.credential }
@@ -311,8 +311,8 @@ struct StellaOAuthSettings: View {
                 do {
                     _ = try StellaAppLock.sessionTicket()
                     guard let profile = StellaMCP.profile() else { return }
-                    try StellaOAuthSession.remove(profile.id)
                     enabled = false
+                    try StellaOAuthSession.remove(profile.id)
                     status = "Disconnected locally; revoke the grant with the provider if needed."
                 } catch { status = "Could not disconnect." }
             }
