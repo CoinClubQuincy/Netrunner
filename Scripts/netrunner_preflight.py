@@ -36,18 +36,21 @@ def main():
         ("StellaCommunications.swift", "StellaCommunicationTools.register(into: self)"),
         ("StellaHome.swift", "StellaHomeTools.register(into: self)"),
         ("StellaNFC.swift", "StellaNFCTools.register(into: self)"),
+        ("StellaMCP.swift", "StellaMCP.register(into: self)"),
     ):
         if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
             failures.append(filename)
     if not (root / "Tools/StellaToolAudit.swift").is_file() or "StellaToolAudit.swift in Sources" not in project or registry.count("StellaToolAudit.shared.begin(name)") != 2:
         failures.append("StellaToolAudit.swift or handler coverage")
+    if not (root / "Tools/StellaMCPCodec.swift").is_file() or "StellaMCPCodec.swift in Sources" not in project:
+        failures.append("StellaMCPCodec.swift")
     if not (root / "Tools/StellaAPIFields.swift").is_file() or "StellaAPIFields.swift in Sources" not in project:
         failures.append("StellaAPIFields.swift")
     if not (root / "Tools/StellaPlanRules.swift").is_file() or "StellaPlanRules.swift in Sources" not in project:
         failures.append("StellaPlanRules.swift")
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
-    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc"):
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp"):
         path = root / "Skills/Library" / name / "SKILL.md"
         if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
             failures.append(name)
@@ -117,6 +120,15 @@ def main():
             binary = Path(tmp) / "api-tests"
             result = subprocess.run([swiftc, str(root / "Tools/StellaAPIFields.swift"),
                                      str(root / "Tests/NetRunnerStandalone/StellaAPIFieldTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-mcp-tests-") as tmp:
+            binary = Path(tmp) / "mcp-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/StellaMCPCodec.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaMCPCodecTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)
