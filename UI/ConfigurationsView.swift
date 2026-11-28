@@ -361,6 +361,7 @@ struct ConfigurationsView: View {
                 NetRunnerWorkspaceSettings()
                 NetRunnerShortcutsSettings()
                 NetRunnerEndpointSettings()
+                NetRunnerOperationsSettings()
                 Toggle("Allow public web tools", isOn: $netRunnerWebAllowed)
                 Toggle("Allow Mac inference and discovery", isOn: $netRunnerRemoteInferenceAllowed)
                 Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
