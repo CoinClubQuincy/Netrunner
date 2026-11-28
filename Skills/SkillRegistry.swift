@@ -137,6 +137,8 @@ class SkillRegistry {
         registerBuiltIn(id: "approved-shortcuts")
         registerBuiltIn(id: "configured-api")
         registerBuiltIn(id: "local-operations")
+        registerBuiltIn(id: "stella-knowledge")
+        registerBuiltIn(id: "stella-device")
 
         validateRegisteredSkills()
     }
