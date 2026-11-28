@@ -70,7 +70,7 @@ enum StellaPlanRules {
     static func next(_ records: [StellaPlanRecord], retry: Bool) -> Int? {
         let finished = Set(records.filter { $0.state == .succeeded }.map { $0.step.id })
         return records.firstIndex {
-            let eligible = $0.state == .ready || (retry && [.failed, .interrupted].contains($0.state))
+            let eligible = retry ? [.failed, .interrupted].contains($0.state) : $0.state == .ready
             return eligible && Set($0.step.dependencies).isSubset(of: finished)
         }
     }
