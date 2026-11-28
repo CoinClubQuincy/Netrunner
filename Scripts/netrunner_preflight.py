@@ -42,6 +42,9 @@ def main():
             failures.append(filename)
     if not (root / "Tools/StellaToolAudit.swift").is_file() or "StellaToolAudit.swift in Sources" not in project or registry.count("StellaToolAudit.shared.begin(name)") != 2:
         failures.append("StellaToolAudit.swift or handler coverage")
+    for name in ("StellaOAuthCodec.swift", "StellaOAuth.swift"):
+        if not (root / "Tools" / name).is_file() or name + " in Sources" not in project:
+            failures.append(name)
     if not (root / "Tools/StellaMCPCodec.swift").is_file() or "StellaMCPCodec.swift in Sources" not in project:
         failures.append("StellaMCPCodec.swift")
     if not (root / "Tools/StellaAPIFields.swift").is_file() or "StellaAPIFields.swift in Sources" not in project:
@@ -58,6 +61,8 @@ def main():
         plist = plistlib.load(handle)
     if plist.get("CFBundleDisplayName") != "NetRunner" or not plist.get("NSLocalNetworkUsageDescription") or not plist.get("NSLocationWhenInUseUsageDescription"):
         failures.append("application metadata")
+    if not any("com.coinclubquincy.netrunner.oauth" in entry.get("CFBundleURLSchemes", []) for entry in plist.get("CFBundleURLTypes", [])):
+        failures.append("OAuth redirect scheme")
     if "_netrunner-arc._tcp" not in plist.get("NSBonjourServices", []):
         failures.append("Arc Bonjour service declaration")
     for key in ("NSFaceIDUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSMotionUsageDescription", "NSAppleMusicUsageDescription", "NSHomeKitUsageDescription", "NFCReaderUsageDescription"):
@@ -129,6 +134,15 @@ def main():
             binary = Path(tmp) / "mcp-tests"
             result = subprocess.run([swiftc, str(root / "Tools/StellaMCPCodec.swift"),
                                      str(root / "Tests/NetRunnerStandalone/StellaMCPCodecTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-oauth-tests-") as tmp:
+            binary = Path(tmp) / "oauth-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/StellaOAuthCodec.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaOAuthCodecTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)
