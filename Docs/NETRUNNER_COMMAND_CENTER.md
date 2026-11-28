@@ -28,3 +28,11 @@ Authenticated, versioned capability discovery must identify supported provider a
 - Planner can propose a graph revision, executor can run a bounded approved task, independent evaluation can create a new middle plan, and the owner can see evidence and terminate the job. No silent goal revision.
 - Screen sharing exposes only an explicitly selected source, revocation works, no screen data is recorded or passed to any model without a separate owner decision.
 - Device acceptance, API/provider interoperability, ARC implementation and privacy/security review are separate from local source verification.
+
+## E13 — application-wide keyboard prohibition
+
+All NetRunner-owned input surfaces, including inherited chat, graph editing, settings, search, terminal, memory, and remote session composers, must use speech and touch, never summon the software keyboard. Selection, explicit paste and touch controls are retained. Spoken corrections and reviewed transcriptions are required; speech recognition must remain local when offline. System-controlled authorization and permission screens are exempt. The local device lane reports a baseline of 40 text inputs in 12 files before the graph feature expansion; re-inventory the combined candidate, including new graph fields, before certification.
+
+Credential policy: never dictate secret tokens, passwords or credentials or send them through model context. Explicit paste-only masked controls are now source implemented for ARC, configured API and MCP bearer credentials. QR import of secrets is not implemented; it must use a dedicated local protected path, never ordinary OCR, chat or knowledge indexing. Public OAuth client IDs and trusted endpoint URLs are not secrets but still need exact review. Preserve existing validation and device-only Keychain storage. No runtime claims until device acceptance.
+
+Terminal mode must distinguish Stella's natural-language assistance from reviewed exact command input to an authorized remote host; stock iOS has no unrestricted local shell. Do not activate any ARC execution expansion while its hold applies.
