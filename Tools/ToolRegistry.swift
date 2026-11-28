@@ -339,5 +339,7 @@ class ToolRegistry {
         StellaBLETools.register(into: self)
         StellaAppActions.register(into: self)
         StellaCommunicationTools.register(into: self)
+        StellaHomeTools.register(into: self)
+        StellaNFCTools.register(into: self)
     }
 }
