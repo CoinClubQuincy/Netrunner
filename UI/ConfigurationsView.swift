@@ -372,6 +372,8 @@ struct ConfigurationsView: View {
                 StellaBLESettings()
                 StellaAppActionSettings()
                 StellaCommunicationSettings()
+                StellaHomeSettings()
+                StellaNFCSettings()
                 Button("Lock NetRunner now") { StellaAppLock.shared.lock() }
                 StellaPlanSettings()
                 NetRunnerArcJobsView()
