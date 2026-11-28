@@ -122,7 +122,6 @@
 		AA1000000000000000000030 /* PhoneClawEngine in Frameworks */ = {isa = PBXBuildFile; productRef = AA5000000000000000000010 /* PhoneClawEngine */; };
 		AA1000000000000000000031 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = AA5000000000000000000011 /* WhisperKit */; };
 		AA1000000000000000000032 /* piper_plus.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000026 /* piper_plus.xcframework */; };
-		AA1000000000000000000033 /* open_jtalk_dic_utf_8-1.11 in Resources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000027 /* open_jtalk_dic_utf_8-1.11 */; };
 		AA1000000000000000000100 /* BundledModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000100 /* BundledModel.swift */; };
 		AA1000000000000000000101 /* RuntimeBudgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000101 /* RuntimeBudgets.swift */; };
 		AA1000000000000000000103 /* ModelInstallState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000103 /* ModelInstallState.swift */; };
@@ -1039,7 +1038,6 @@
 				B1A2C3D4E5F607182930B107 /* piz_compressed.exr in Resources */,
 				B1A2C3D4E5F607182930B108 /* studio_env.hdr in Resources */,
 				B1A2C3D4E5F607182930C002 /* InfoPlist.strings in Resources */,
-				AA1000000000000000000033 /* open_jtalk_dic_utf_8-1.11 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1111,7 +1109,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\n\nSRC_ROOT=\"${SRCROOT}/LocalPackages/PhoneClawEngine/Frameworks\"\nFRAMEWORKS_DIR=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nmkdir -p \"${FRAMEWORKS_DIR}\"\n\ncase \"${PLATFORM_NAME:-}\" in\n  iphoneos)\n    SLICE=\"ios-arm64\"\n    ;;\n  iphonesimulator)\n    SLICE=\"ios-arm64-simulator\"\n    ;;\n  *)\n    echo \"warning: Unknown platform '${PLATFORM_NAME:-}', skipping LiteRT runtime plugin frameworks\"\n    exit 0\n    ;;\nesac\n\ncopy_companion_framework() {\n  name=\"$1\"\n  src=\"${SRC_ROOT}/${name}.xcframework/${SLICE}/${name}.framework\"\n  dst=\"${FRAMEWORKS_DIR}/${name}.framework\"\n\n  if [ ! -d \"${src}\" ]; then\n    echo \"warning: LiteRT companion framework slice missing: ${src}; skipping\"\n    return 0\n  fi\n\n  rm -rf \"${dst}\"\n  ditto \"${src}\" \"${dst}\"\n\n  if [ \"${CODE_SIGNING_ALLOWED:-}\" = \"YES\" ]; then\n    sign_identity=\"${EXPANDED_CODE_SIGN_IDENTITY:-}\"\n    if [ -z \"${sign_identity}\" ]; then\n      sign_identity=\"-\"\n    fi\n    codesign --force --sign \"${sign_identity}\" --timestamp=none --preserve-metadata=identifier,entitlements \"${dst}\"\n  fi\n}\n\ncopy_companion_framework \"LiteRtMetalAccelerator\"\ncopy_companion_framework \"LiteRtTopKMetalSampler\"\n";
+			shellScript = "set -euo pipefail\n\nSRC_ROOT=\"${SRCROOT}/LocalPackages/PhoneClawEngine/Frameworks\"\nFRAMEWORKS_DIR=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nmkdir -p \"${FRAMEWORKS_DIR}\"\n\n# Optional Japanese speech dictionary: clean clones do not contain Models/.\ndict_src=\"${SRCROOT}/Models/open_jtalk_dic_utf_8-1.11\"\ndict_dst=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/open_jtalk_dic_utf_8-1.11\"\nif [ -f \"$dict_src/sys.dic\" ] && [ -f \"$dict_src/matrix.bin\" ]; then\n  ditto \"$dict_src\" \"$dict_dst\"\nelse\n  echo \"note: Optional OpenJTalk dictionary not bundled; Japanese neural speech requires a separately installed dictionary.\"\nfi\n\ncase \"${PLATFORM_NAME:-}\" in\n  iphoneos)\n    SLICE=\"ios-arm64\"\n    ;;\n  iphonesimulator)\n    SLICE=\"ios-arm64-simulator\"\n    ;;\n  *)\n    echo \"warning: Unknown platform '${PLATFORM_NAME:-}', skipping LiteRT runtime plugin frameworks\"\n    exit 0\n    ;;\nesac\n\ncopy_companion_framework() {\n  name=\"$1\"\n  src=\"${SRC_ROOT}/${name}.xcframework/${SLICE}/${name}.framework\"\n  dst=\"${FRAMEWORKS_DIR}/${name}.framework\"\n\n  if [ ! -d \"${src}\" ]; then\n    echo \"warning: LiteRT companion framework slice missing: ${src}; skipping\"\n    return 0\n  fi\n\n  rm -rf \"${dst}\"\n  ditto \"${src}\" \"${dst}\"\n\n  if [ \"${CODE_SIGNING_ALLOWED:-}\" = \"YES\" ]; then\n    sign_identity=\"${EXPANDED_CODE_SIGN_IDENTITY:-}\"\n    if [ -z \"${sign_identity}\" ]; then\n      sign_identity=\"-\"\n    fi\n    codesign --force --sign \"${sign_identity}\" --timestamp=none --preserve-metadata=identifier,entitlements \"${dst}\"\n  fi\n}\n\ncopy_companion_framework \"LiteRtMetalAccelerator\"\ncopy_companion_framework \"LiteRtTopKMetalSampler\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
