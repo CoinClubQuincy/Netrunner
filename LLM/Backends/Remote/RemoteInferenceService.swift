@@ -106,6 +106,7 @@ final class RemoteInferenceService: InferenceService {
 
     /// 远程模型没有「加载」概念 —— 刷新配置 + 确认网关可达即视为已加载。
     func load(modelID: String) async throws {
+        guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { throw ArcBridgeError.disabled }
         isLoading = true
         defer { isLoading = false }
 
@@ -207,6 +208,7 @@ final class RemoteInferenceService: InferenceService {
         AsyncThrowingStream { continuation in
             let task = Task { @MainActor [weak self] in
                 guard let self else { continuation.finish(); return }
+                guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { continuation.finish(throwing: ArcBridgeError.disabled); return }
                 guard let baseURL = self.baseURL else {
                     continuation.finish(throwing: RemoteInferenceError.notConfigured)
                     return
