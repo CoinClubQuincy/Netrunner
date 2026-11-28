@@ -94,7 +94,7 @@ enum NetRunnerEndpoints {
     static func validate(_ item: NetRunnerEndpoint) throws -> URL {
         guard UUID(uuidString: item.id) != nil, !item.name.isEmpty, item.name.count <= 80,
               !item.name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
-              ["GET", "POST"].contains(item.method), item.body.utf8.count <= 16384,
+              ["GET", "POST"].contains(item.method), item.body.utf8.count <= 2048,
               item.method != "GET" || item.body.isEmpty,
               let parts = URLComponents(string: item.url),
               parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
