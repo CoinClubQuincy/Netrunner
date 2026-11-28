@@ -62,25 +62,36 @@ actor StellaPlanStore {
     }
 
     private func execute(_ op: StellaPlanOperation) async throws -> String {
-        switch op {
-        case .phoneStatus: return try await StellaSystemRouter.local(.status)
-        case .phoneStorage: return try await StellaSystemRouter.local(.storage)
-        case .phoneNetwork: return try await StellaSystemRouter.local(.network)
-        case .workspaceList:
-            let names = try await NetRunnerWorkspace.shared.list()
-            return successPayload(result: names.joined(separator: "\n"))
-        case .knowledgeStatus:
-            let (docs, notes, _) = try await StellaKnowledgeStore.shared.status()
-            return successPayload(result: "Indexed documents: \(docs); memory notes: \(notes)")
-        case .arcStatus: return try await ArcBridge.observe("system.status")
-        case .arcStorage: return try await ArcBridge.observe("storage.status")
-        case .arcInventory: return try await ArcBridge.observe("system.inventory")
+        if let name = op.registeredObservation {
+            guard let tool = ToolRegistry.shared.find(name: name), tool.isParameterless else {
+                throw StellaPlanError.invalid
+            }
+            // Registered handler applies biometric session checks and persistent receipts.
+            return try await ToolRegistry.shared.execute(name: name, args: [:])
         }
+        // The one special local storage projection has no standalone zero-argument handler.
+        guard op == .phoneStorage else { throw StellaPlanError.invalid }
+        let ticket = try await StellaAppLock.sessionTicket()
+        let receipt = try await StellaToolAudit.shared.begin("plan:phone.storage")
+        let result: String
+        do {
+            try await StellaAppLock.validateTicket(ticket)
+            result = try await StellaSystemRouter.local(.storage)
+            try await StellaAppLock.validateTicket(ticket)
+        } catch {
+            try? await StellaToolAudit.shared.finish(receipt, outcome: .unknown)
+            throw error
+        }
+        do {
+            try await StellaToolAudit.shared.finish(receipt, outcome: StellaToolAudit.outcome(result))
+        } catch { throw StellaToolAudit.recordFailure() }
+        try await StellaAppLock.validateTicket(ticket)
+        return result
     }
 
     // Only the UI invokes advance. Model-created plans cannot self-execute.
     func advance(_ id: UUID, expectedStep: String, retry: Bool = false) async throws -> StellaPlan {
-        try await StellaAppLock.requireUnlocked()
+        let session = try await StellaAppLock.sessionTicket()
         guard active == nil else { throw StellaPlanError.busy }
         var rows = try read()
         guard let i = rows.firstIndex(where: { $0.id == id }) else { throw StellaPlanError.missing }
@@ -96,7 +107,9 @@ actor StellaPlanStore {
         var output: String
         do {
             try Task.checkCancellation()
+            try await StellaAppLock.validateTicket(session)
             let value = try await execute(operation)
+            try await StellaAppLock.validateTicket(session)
             state = StellaSystemRouter.isSuccess(value) ? .succeeded : .failed
             output = String(value.prefix(12000))
             if value.count > 12000 { output += "\n[Display truncated]" }
@@ -129,7 +142,7 @@ actor StellaPlanStore {
 enum StellaPlanTools {
     static func register(into registry: ToolRegistry) {
         registry.register(RegisteredTool(name: "stella-plan-create", description: "Draft a bounded typed observation plan for owner review; does not execute it.",
-            parameters: "steps: JSON string array of objects with id, operation, dependencies (array of prior step IDs). Operations: phone.status, phone.storage, phone.network, workspace.list, knowledge.status, arc.status, arc.storage, arc.inventory.",
+            parameters: "steps: JSON string array of objects with id, operation, dependencies (array of step IDs). Operations: " + StellaPlanOperation.allCases.map(\.rawValue).joined(separator: ", "),
             requiredParameters: ["steps"], skipFollowUp: true, execute: { args in
                 guard args.count == 1, let text = args["steps"] as? String, text.utf8.count <= 8192 else {
                     throw StellaPlanError.invalid
