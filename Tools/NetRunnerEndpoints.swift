@@ -151,7 +151,7 @@ enum NetRunnerEndpoints {
     #if canImport(UIKit)
     @MainActor
     private static func confirm(_ item: NetRunnerEndpoint) async -> Bool {
-        guard UIApplication.shared.applicationState == .active,
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                   .first(where: { $0.activationState == .foregroundActive }),
               var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return false }
@@ -179,6 +179,7 @@ enum NetRunnerEndpoints {
     #endif
 
     static func run(_ name: String) async throws -> String {
+        try await StellaAppLock.requireUnlocked()
         guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey) else { throw NetRunnerEndpointError.disabled }
         guard let item = list().first(where: { $0.name == name }) else { throw NetRunnerEndpointError.missing }
         let url = try validate(item)
@@ -207,6 +208,7 @@ enum NetRunnerEndpoints {
             let session = URLSession(configuration: cfg, delegate: EndpointNoRedirect(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey), !Task.isCancelled else { throw NetRunnerEndpointError.disabled }
+            try await StellaAppLock.requireUnlocked()
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 throw NetRunnerEndpointError.http
