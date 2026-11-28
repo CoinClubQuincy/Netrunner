@@ -136,6 +136,7 @@ class SkillRegistry {
         registerBuiltIn(id: "offline-workspace")
         registerBuiltIn(id: "approved-shortcuts")
         registerBuiltIn(id: "configured-api")
+        registerBuiltIn(id: "local-operations")
 
         validateRegisteredSkills()
     }
