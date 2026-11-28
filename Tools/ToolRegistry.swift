@@ -316,5 +316,6 @@ class ToolRegistry {
         StellaSystemRouter.register(into: self)
         StellaPlanTools.register(into: self)
         StellaDiscoveryTools.register(into: self)
+        StellaMediaMotion.register(into: self)
     }
 }
