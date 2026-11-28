@@ -18,6 +18,10 @@ triggers:
   - Arc security status
   - Arc toolchain
   - Arc hardware
+  - Arc backup status
+  - Arc mounted filesystems
+  - Arc installed packages
+  - Arc storage devices
   - Arc job
   - queue Arc observation
 allowed-tools:
@@ -30,6 +34,10 @@ allowed-tools:
   - arc-container-list
   - arc-toolchain-status
   - arc-security-status
+  - arc-backup-status
+  - arc-storage-mounts
+  - arc-storage-devices
+  - arc-package-list
   - arc-job-submit
   - arc-job-status
   - arc-job-list
