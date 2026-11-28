@@ -82,6 +82,11 @@ def main():
         entitlements = plistlib.load(handle)
     if entitlements.get("com.apple.developer.homekit") is not True or "TAG" not in entitlements.get("com.apple.developer.nfc.readersession.formats", []):
         failures.append("HomeKit and Core NFC entitlements")
+    for path in ("Tools/NetRunnerGoalGraph.swift", "UI/NetRunnerGraphStudio.swift"):
+        if not (root / path).is_file() or Path(path).name + " in Sources" not in project:
+            failures.append(path)
+    if "NetRunnerGraphStudio()" not in (root / "UI/ContentView.swift").read_text():
+        failures.append("Graph Studio main entry")
     if failures:
         print("Source preflight failed: " + ", ".join(failures))
         return 1
@@ -116,6 +121,15 @@ def main():
                        str(root / "Tests/NetRunnerStandalone/StellaPlanRulesTests.swift"),
                        "-o", str(binary)]
             result = subprocess.run(command, cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-graph-tests-") as tmp:
+            binary = Path(tmp) / "graph-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerGoalGraph.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerGoalGraphTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)

@@ -377,8 +377,7 @@ struct ArcBridgeSettings: View {
             TextField("Tailnet HTTPS origin", text: $tailnet)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Text("Configure only trusted endpoints for the same Arc gateway. Auto may use either origin.").font(.caption)
-            SecureField("Gateway credential", text: $token)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            NetRunnerCredentialInput(title: "Gateway credential", value: $token)
             Button("Save Arc connection") {
                 enabled = false
                 do {

@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - verification/standalone-ci
+      - feat/graph-command-center
       - feat/arc-integration
   pull_request:
     branches:
+      - verification/standalone-ci
       - feat/arc-integration
       - main
 

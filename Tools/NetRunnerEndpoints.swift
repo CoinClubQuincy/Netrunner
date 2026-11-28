@@ -296,7 +296,7 @@ struct NetRunnerEndpointSettings: View {
                 TextField("Optional editable JSON keys, comma separated", text: $editableFields)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-            SecureField("Optional bearer credential", text: $token)
+            NetRunnerCredentialInput(title: "Optional bearer credential", value: $token)
             Button("Add operation") {
                 do {
                     try NetRunnerEndpoints.add(NetRunnerEndpoint(id: UUID().uuidString, name: name, url: url,

@@ -224,7 +224,7 @@ struct StellaMCPSettings: View {
             Text("One owner-configured HTTPS endpoint; July 2026 protocol. Optional bearer token is stored in Keychain. Resource URIs are identifiers sent only to that endpoint, never opened as links. OAuth for a registered native public client is available below. A single fixed tool operation may be configured below; no automatic tool registration or legacy sessions.").font(.caption)
             TextField("HTTPS MCP endpoint", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Exact selected resource URI (optional)", text: $uri).textInputAutocapitalization(.never).autocorrectionDisabled()
-            SecureField("Bearer token (blank means no authentication)", text: $token)
+            NetRunnerCredentialInput(title: "Bearer token (blank means no authentication)", value: $token)
             Button("Save MCP configuration") {
                 do {
                     try StellaMCP.save(endpoint: endpoint, uri: uri, token: token)
