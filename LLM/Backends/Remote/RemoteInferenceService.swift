@@ -397,7 +397,7 @@ enum RemoteInferenceError: LocalizedError {
     }
 }
 
-#if canImport(FoundationModels)
+#if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
 @available(iOS 27.0, macOS 27.0, *)
 struct ChatCompletionsLanguageModel: LanguageModel, Sendable {
     typealias Executor = ChatCompletionsLanguageModelExecutor

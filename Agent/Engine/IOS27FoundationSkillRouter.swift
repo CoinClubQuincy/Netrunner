@@ -89,7 +89,7 @@ enum IOS27FoundationSkillRouter {
         let routeCandidates = candidates.filter { !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !routeCandidates.isEmpty else { return nil }
 
-        #if canImport(FoundationModels)
+        #if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
         if #available(iOS 27.0, macOS 27.0, *) {
             return await IOS27FoundationSkillRouterRuntime.route(
                 for: userQuestion,
@@ -103,7 +103,7 @@ enum IOS27FoundationSkillRouter {
     }
 }
 
-#if canImport(FoundationModels)
+#if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
 private struct IOS27GeneratedSkillRoute {
     let action: String
     let skillID: String
