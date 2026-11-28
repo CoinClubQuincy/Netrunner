@@ -15,7 +15,7 @@ struct StellaArcAdvertisement: Identifiable, Codable, Hashable {
 @MainActor
 final class StellaArcDiscovery {
     static let shared = StellaArcDiscovery()
-    static let enabledKey = "stella.arc.discovery"
+    nonisolated static let enabledKey = "stella.arc.discovery"
     private var browser: NWBrowser?
     private var pending: CheckedContinuation<[StellaArcAdvertisement], Error>?
     private var operation: UUID?
