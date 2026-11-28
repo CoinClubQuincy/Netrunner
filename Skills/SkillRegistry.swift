@@ -146,6 +146,8 @@ class SkillRegistry {
         registerBuiltIn(id: "stella-ble")
         registerBuiltIn(id: "stella-app-actions")
         registerBuiltIn(id: "stella-communications")
+        registerBuiltIn(id: "stella-home")
+        registerBuiltIn(id: "stella-nfc")
 
         validateRegisteredSkills()
     }
