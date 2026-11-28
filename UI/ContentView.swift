@@ -1980,6 +1980,7 @@ struct ContentView: View {
     }
 
     private func enterLiveMode(showLoadingNotice: Bool = true) {
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active else { return }
         guard liveVoiceModelsReady else {
             showVoiceModelsRequiredPrompt()
             return
@@ -2012,6 +2013,7 @@ struct ContentView: View {
     }
 
     private func enterLiveLand(showLoadingNotice: Bool = true) {
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active else { return }
         guard liveVoiceModelsReady else {
             showVoiceModelsRequiredPrompt()
             return
