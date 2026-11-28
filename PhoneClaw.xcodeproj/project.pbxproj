@@ -76,6 +76,7 @@
 		93BD549B99F4F88D0BEB9B2A /* (null) in Sources */ = {isa = PBXBuildFile; };
 		9412304167DACB86E5D60D49 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ED928BF14864713A9A9D16 /* ContentView.swift */; };
 		D3A1B2C3D4E5F607182900D2 /* NetRunnerGraphStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901D2 /* NetRunnerGraphStudio.swift */; };
+		D3A1B2C3D4E5F607182900D3 /* NetRunnerCredentialInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901D3 /* NetRunnerCredentialInput.swift */; };
 		95444CF962023FF31BA49D06 /* (null) in Sources */ = {isa = PBXBuildFile; };
 		97E96A2FBFFAF609F276A896 /* ConfigurationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E62C3CEFC7AE63873D751E75 /* ConfigurationsView.swift */; };
 		9B17236E9D51367662BBED4C /* VADService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18C7A5D1474A06400BE423D /* VADService.swift */; };
@@ -466,6 +467,7 @@
 		F3E547AAB840AEB6F57C71A4 /* PromptBuilder+LiveVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PromptBuilder+LiveVoice.swift"; path = "LLM/LiveVoice/PromptBuilder+LiveVoice.swift"; sourceTree = SOURCE_ROOT; };
 		F5ED928BF14864713A9A9D16 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901D2 /* NetRunnerGraphStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerGraphStudio.swift; sourceTree = "<group>"; };
+		D3A1B2C3D4E5F607182901D3 /* NetRunnerCredentialInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerCredentialInput.swift; sourceTree = "<group>"; };
 		F73C9FFB0EEDE520F2885102 /* OrbSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OrbSceneView.swift; path = Live/UI/LiveOrb/OrbSceneView.swift; sourceTree = SOURCE_ROOT; };
 		F8D921B323B9D6342A22A29E /* LiveAudioIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveAudioIO.swift; path = Live/Audio/LiveAudioIO.swift; sourceTree = SOURCE_ROOT; };
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -901,6 +903,7 @@
 				E62C3CEFC7AE63873D751E75 /* ConfigurationsView.swift */,
 				F5ED928BF14864713A9A9D16 /* ContentView.swift */,
 				D3A1B2C3D4E5F607182901D2 /* NetRunnerGraphStudio.swift */,
+				D3A1B2C3D4E5F607182901D3 /* NetRunnerCredentialInput.swift */,
 				D269F8BFCAB68D82440F704B /* SkillsManagerView.swift */,
 				C4D5E6F70819A2B3C463E4F6 /* Theme.swift */,
 			);
@@ -1139,6 +1142,7 @@
 				97E96A2FBFFAF609F276A896 /* ConfigurationsView.swift in Sources */,
 				9412304167DACB86E5D60D49 /* ContentView.swift in Sources */,
 				D3A1B2C3D4E5F607182900D2 /* NetRunnerGraphStudio.swift in Sources */,
+				D3A1B2C3D4E5F607182900D3 /* NetRunnerCredentialInput.swift in Sources */,
 				21A376D4F0444A74A8F6D2EE /* IOS27FoundationModelsInferenceService.swift in Sources */,
 				7CE29873DCE243E48125BD3F /* IOS27FoundationModelsCatalog.swift in Sources */,
 				AA1000000000000000000003 /* Gemma4Config.swift in Sources */,
