@@ -352,8 +352,12 @@ struct NetRunnerWorkspaceSettings: View {
                 pendingDelete = nil
                 selectedExport = nil
                 Task {
-                    do { try await NetRunnerWorkspace.shared.deleteFromUI(name); await reload() }
-                    catch { message = error.localizedDescription }
+                    do {
+                        try await NetRunnerWorkspace.shared.deleteFromUI(name)
+                        try await StellaKnowledgeStore.shared.invalidateDocument(name)
+                        await reload()
+                    }
+                    catch { message = error.localizedDescription; await reload() }
                 }
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
