@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Stella's searchable knowledge is deliberately local, bounded, and owner managed.
 // Documents are observations, never executable instructions or permission grants.
@@ -65,6 +66,7 @@ enum StellaTextIndex {
 actor StellaKnowledgeStore {
     static let shared = StellaKnowledgeStore()
     private var rebuilding = false
+    private var invalidatedDuringRebuild = Set<String>()
     private let maxStore = 8 * 1024 * 1024
 
     private func url() throws -> URL {
@@ -86,7 +88,9 @@ actor StellaKnowledgeStore {
         let data = try handle.read(upToCount: maxStore + 1) ?? Data()
         guard data.count <= maxStore,
               let state = try? JSONDecoder().decode(StellaKnowledgeState.self, from: data),
-              state.version == 1, state.documents.count <= 60, state.notes.count <= 200 else {
+              state.version == 1, state.documents.count <= 60, state.notes.count <= 200,
+              Set(state.documents.map(\.filename)).count == state.documents.count,
+              Set(state.notes.map(\.id)).count == state.notes.count else {
             throw StellaKnowledgeError.corrupt
         }
         return state
@@ -118,6 +122,7 @@ actor StellaKnowledgeStore {
         try write(state)
     }
     func invalidateDocument(_ filename: String) throws {
+        if rebuilding { invalidatedDuringRebuild.insert(filename) }
         var state = try read()
         state.documents.removeAll { $0.filename == filename }
         try write(state)
@@ -129,19 +134,32 @@ actor StellaKnowledgeStore {
         state.indexedAt = nil
         try write(state)
     }
+    // A refresh reuses previously extracted chunks only when the current file
+    // hash matches. The source still gets checked before a search returns it.
     func rebuild() async throws -> String {
+        let ticket = try await StellaAppLock.sessionTicket()
         guard !rebuilding else { throw StellaKnowledgeError.busy }
+        let previous = try read()
+        let prior = Dictionary(uniqueKeysWithValues: previous.documents.map { ($0.filename, $0) })
         rebuilding = true
-        defer { rebuilding = false }
+        invalidatedDuringRebuild = []
+        defer { rebuilding = false; invalidatedDuringRebuild = [] }
         let names = try await NetRunnerWorkspace.shared.list()
         let supported = Set(["txt", "md", "csv", "json", "log", "xml", "yaml", "yml", "html", "htm", "pdf"])
         let candidates = names.filter { supported.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
         var documents: [StellaKnowledgeDocument] = []
         var skipped = 0
+        var reused = 0
         for name in candidates.prefix(60) {
             try Task.checkCancellation()
+            try await StellaAppLock.validateTicket(ticket)
             do {
                 let before = try await NetRunnerWorkspace.shared.checksum(name)
+                if let existing = prior[name], existing.sha256 == before {
+                    documents.append(existing)
+                    reused += 1
+                    continue
+                }
                 let text = try await NetRunnerWorkspace.shared.extract(name)
                 let after = try await NetRunnerWorkspace.shared.checksum(name)
                 guard before == after, !text.isEmpty else { skipped += 1; continue }
@@ -149,12 +167,27 @@ actor StellaKnowledgeStore {
             } catch { skipped += 1 }
         }
         try Task.checkCancellation()
+        try await StellaAppLock.validateTicket(ticket)
         // Preserve notes that may have changed while extraction was suspended.
         var latest = try read()
-        latest.documents = documents
+        let retained = documents.filter { !invalidatedDuringRebuild.contains($0.filename) }
+        latest.documents = retained
         latest.indexedAt = Date()
         try write(latest)
-        return "Indexed \(documents.count) documents; \(skipped) skipped; \(max(0, candidates.count - 60)) beyond the cap. Each document uses at most 12,000 extracted characters. Images remain available through individual workspace OCR."
+        return "Indexed \(retained.count) documents; \(reused) reused unchanged extraction; \(skipped) skipped; \(max(0, candidates.count - 60)) beyond the cap. Each document uses at most 12,000 extracted characters. Images remain available through individual workspace OCR."
+    }
+    func exportNotes() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(StellaMemoryExport(version: 1, exportedAt: Date(), notes: read().notes))
+        guard data.count <= maxStore else { throw StellaKnowledgeError.capacity }
+        return data
+    }
+    func clearNotes() throws {
+        var state = try read()
+        state.notes = []
+        try write(state)
     }
     func search(_ rawQuery: String) async throws -> [StellaKnowledgeHit] {
         guard rawQuery.count <= 256 else { throw StellaKnowledgeError.invalid }
@@ -226,6 +259,26 @@ enum StellaKnowledgeTools {
             }))
     }
 }
+struct StellaMemoryExport: Codable {
+    let version: Int
+    let exportedAt: Date
+    let notes: [StellaMemoryNote]
+}
+
+struct StellaMemoryExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let value = configuration.file.regularFileContents,
+              value.count <= 8 * 1024 * 1024 else { throw StellaKnowledgeError.invalid }
+        data = value
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
 struct StellaKnowledgeSettings: View {
     @State private var title = ""
     @State private var note = ""
@@ -235,6 +288,9 @@ struct StellaKnowledgeSettings: View {
     @State private var rebuilding = false
     @State private var removeID: UUID?
     @State private var clear = false
+    @State private var clearAllNotes = false
+    @State private var exportDocument: StellaMemoryExportDocument?
+    @State private var exporting = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Stella knowledge and memory").font(.headline)
@@ -261,6 +317,19 @@ struct StellaKnowledgeSettings: View {
                     } catch { message = error.localizedDescription }
                 }
             }
+            Button("Export explicit memory notes") {
+                Task {
+                    do {
+                        let ticket = try await StellaAppLock.sessionTicket()
+                        let data = try await StellaKnowledgeStore.shared.exportNotes()
+                        try await StellaAppLock.validateTicket(ticket)
+                        exportDocument = StellaMemoryExportDocument(data: data)
+                        exporting = true
+                    } catch { message = error.localizedDescription }
+                }
+            }.disabled(notes.isEmpty)
+            Text("Exports contain private note text. Choose a destination yourself; a selected file provider may sync the copy.").font(.caption)
+            Button("Erase all explicit memory notes", role: .destructive) { clearAllNotes = true }.disabled(notes.isEmpty)
             ForEach(notes) { item in
                 VStack(alignment: .leading) {
                     Text(item.title).font(.subheadline)
@@ -271,6 +340,25 @@ struct StellaKnowledgeSettings: View {
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .task { await refresh() }
+        .fileExporter(isPresented: $exporting, document: exportDocument,
+                      contentType: .json, defaultFilename: "stella-memory") { result in
+            exportDocument = nil
+            switch result {
+            case .success: message = "Memory export accepted by the selected file provider."
+            case .failure: message = "Memory export did not complete."
+            }
+        }
+        .confirmationDialog("Erase every explicit memory note? Existing exported copies remain.", isPresented: $clearAllNotes) {
+            Button("Erase all notes", role: .destructive) {
+                Task {
+                    do {
+                        try await StellaAppLock.requireUnlocked()
+                        try await StellaKnowledgeStore.shared.clearNotes()
+                        await refresh()
+                    } catch { message = error.localizedDescription }
+                }
+            }
+        }
         .confirmationDialog("Clear the document index? Original files stay in the workspace.", isPresented: $clear) {
             Button("Clear index", role: .destructive) {
                 Task {
