@@ -197,6 +197,7 @@
 		D3A1B2C3D4E5F60718290001 /* ToolRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290101 /* ToolRegistry.swift */; };
 		D3A1B2C3D4E5F607182900F1 /* ArcBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F1 /* ArcBridge.swift */; };
 		D3A1B2C3D4E5F607182900F2 /* NetRunnerWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */; };
+		D3A1B2C3D4E5F607182900F3 /* NetRunnerEndpoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901F3 /* NetRunnerEndpoints.swift */; };
 		D3A1B2C3D4E5F60718290002 /* AppPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */; };
 		D3A1B2C3D4E5F60718290003 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290103 /* Stores.swift */; };
 		D3A1B2C3D4E5F60718290004 /* Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290104 /* Helpers.swift */; };
@@ -387,6 +388,7 @@
 		D3A1B2C3D4E5F60718290101 /* ToolRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolRegistry.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901F1 /* ArcBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcBridge.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerWorkspace.swift; sourceTree = "<group>"; };
+		D3A1B2C3D4E5F607182901F3 /* NetRunnerEndpoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerEndpoints.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPermissions.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290103 /* Stores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290104 /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
@@ -780,6 +782,7 @@
 				D3A1B2C3D4E5F60718290101 /* ToolRegistry.swift */,
 				D3A1B2C3D4E5F607182901F1 /* ArcBridge.swift */,
 				D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */,
+				D3A1B2C3D4E5F607182901F3 /* NetRunnerEndpoints.swift */,
 				D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */,
 				D3A1B2C3D4E5F60718290103 /* Stores.swift */,
 				D3A1B2C3D4E5F60718290104 /* Helpers.swift */,
@@ -1213,6 +1216,7 @@
 				D3A1B2C3D4E5F60718290001 /* ToolRegistry.swift in Sources */,
 				D3A1B2C3D4E5F607182900F1 /* ArcBridge.swift in Sources */,
 				D3A1B2C3D4E5F607182900F2 /* NetRunnerWorkspace.swift in Sources */,
+				D3A1B2C3D4E5F607182900F3 /* NetRunnerEndpoints.swift in Sources */,
 				D3A1B2C3D4E5F60718290002 /* AppPermissions.swift in Sources */,
 				D3A1B2C3D4E5F60718290003 /* Stores.swift in Sources */,
 				D3A1B2C3D4E5F60718290004 /* Helpers.swift in Sources */,
