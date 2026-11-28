@@ -79,11 +79,11 @@ actor StellaPlanStore {
     }
 
     // Only the UI invokes advance. Model-created plans cannot self-execute.
-    func advance(_ id: UUID, retry: Bool = false) async throws -> StellaPlan {
+    func advance(_ id: UUID, expectedStep: String, retry: Bool = false) async throws -> StellaPlan {
         guard active == nil else { throw StellaPlanError.busy }
         var rows = try read()
         guard let i = rows.firstIndex(where: { $0.id == id }) else { throw StellaPlanError.missing }
-        guard let j = StellaPlanRules.next(rows[i].records, retry: retry) else { throw StellaPlanError.notReady }
+        guard let j = StellaPlanRules.next(rows[i].records, retry: retry), rows[i].records[j].step.id == expectedStep else { throw StellaPlanError.notReady }
         let operation = rows[i].records[j].step.operation
         active = id
         defer { active = nil }
@@ -191,13 +191,14 @@ struct StellaPlanSettings: View {
         .confirmationDialog("Run this observation?", isPresented: Binding(get: { selected != nil },
             set: { if !$0 { selected = nil } }), titleVisibility: .visible) {
                 Button("Run one step") {
-                    guard let plan = selected else { return }
+                    guard let plan = selected, let index = StellaPlanRules.next(plan.records, retry: retry) else { return }
+                    let expectedStep = plan.records[index].step.id
                     let retryFlag = retry
                     selected = nil
                     running = true
                     Task {
                         do {
-                            let updated = try await StellaPlanStore.shared.advance(plan.id, retry: retryFlag)
+                            let updated = try await StellaPlanStore.shared.advance(plan.id, expectedStep: expectedStep, retry: retryFlag)
                             message = StellaPlanRules.complete(updated.records) ? "All observations completed." : "Step recorded; review the updated plan."
                         } catch { message = error.localizedDescription }
                         running = false
