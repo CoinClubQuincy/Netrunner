@@ -39,6 +39,8 @@ def main():
     ):
         if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
             failures.append(filename)
+    if not (root / "Tools/StellaAPIFields.swift").is_file() or "StellaAPIFields.swift in Sources" not in project:
+        failures.append("StellaAPIFields.swift")
     if not (root / "Tools/StellaPlanRules.swift").is_file() or "StellaPlanRules.swift in Sources" not in project:
         failures.append("StellaPlanRules.swift")
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
@@ -104,6 +106,15 @@ def main():
                        str(root / "Tests/NetRunnerStandalone/StellaPlanRulesTests.swift"),
                        "-o", str(binary)]
             result = subprocess.run(command, cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-api-tests-") as tmp:
+            binary = Path(tmp) / "api-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/StellaAPIFields.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaAPIFieldTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)
