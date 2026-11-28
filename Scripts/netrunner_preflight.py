@@ -50,6 +50,23 @@ def main():
     print("Source preflight passed. This is not a security audit or compile result.")
     if re.search(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*com\.kellyvv\.phoneclaw", project):
         print("NOTICE: upstream bundle identifiers remain; reconcile signing, widget, app-group and background-task identifiers before a private install.")
+    if not (root / "Tools/StellaAppIntents.swift").is_file() or "StellaAppIntents.swift in Sources" not in project:
+        print("Missing Stella App Intents source registration.")
+        return 1
+    if "PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner;" not in project or "PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner.LiveActivityWidget;" not in project:
+        print("Missing NetRunner application or widget identity.")
+        return 1
+    launch = (root / "LiveLand/App/LiveLaunchRouting.swift").read_text()
+    background = (root / "LiveLand/Core/LiveLandBackgroundContinuation.swift").read_text()
+    widget = (root / "LiveLand/Widget/PhoneClawLiveActivityWidget.swift").read_text()
+    shortcuts = (root / "LiveLand/App/LiveLandShortcuts.swift").read_text()
+    if ('static let scheme = "netrunner"' not in launch or "netrunner://liveland" not in widget
+            or "com.coinclubquincy.netrunner.liveland-continuation" not in background
+            or "com.coinclubquincy.netrunner.liveland-continuation" not in plist.get("BGTaskSchedulerPermittedIdentifiers", [])
+            or not any("netrunner" in entry.get("CFBundleURLSchemes", []) for entry in plist.get("CFBundleURLTypes", []))
+            or "OpenStellaIntent()" not in shortcuts or "StellaAvailableStorageIntent()" not in shortcuts):
+        print("Stella identity and shortcut wiring mismatch.")
+        return 1
     if args.swift_tests:
         swiftc = shutil.which("swiftc")
         if not swiftc:
