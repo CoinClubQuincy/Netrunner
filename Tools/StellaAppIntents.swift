@@ -16,9 +16,10 @@ struct OpenStellaIntent: AppIntent {
 struct StellaAvailableStorageIntent: AppIntent {
     static var title: LocalizedStringResource = "Check device storage"
     static var description = IntentDescription("Read the iPhone's estimated available storage without contacting Arc.")
-    static var openAppWhenRun: Bool = false
+    static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await StellaAppLock.requireUnlocked()
         guard let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
               let bytes = try root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                   .volumeAvailableCapacityForImportantUsage else {
