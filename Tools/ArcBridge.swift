@@ -151,6 +151,7 @@ enum ArcBridge {
 
     static func observe(_ id: String) async throws -> String {
         guard observations.contains(where: { $0.0 == id }) else { throw ArcBridgeError.invalidResponse }
+        try await NetRunnerJournal.shared.record("arc:" + id, outcome: "requested")
         let (body, route) = try await request("/v1/observe/" + id)
         guard body["capability"] as? String == id,
               let result = body["result"] as? [String: Any],
@@ -159,6 +160,7 @@ enum ArcBridge {
               let receipt = result["request_id"] as? String, !receipt.isEmpty else {
             throw ArcBridgeError.invalidResponse
         }
+        try await NetRunnerJournal.shared.record("arc:" + id, outcome: "receipt_returned", receipt: receipt)
         let data = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
         let text = String(decoding: data, as: UTF8.self)
         let preview = String(text.prefix(12000))
