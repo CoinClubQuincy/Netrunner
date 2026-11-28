@@ -52,3 +52,9 @@ See NETRUNNER_QUICKHACK_MODES.md. Supersedes red-only regular mode palette and s
 
 ## Mandatory additional gate A19 — IML generative interfaces
 See NETRUNNER_IML.md. Verify conversational generation, native rendering, actual authorized tool bindings, speech revisions, saved named interfaces, cross-device adaptation, persistence, offline behavior, validation and security. No arbitrary generated executable code or authority escalation. Real device/tool evidence required.
+
+## Mandatory A20 — universal canonical IML interoperability and coverage
+Adopt the existing Bureauify/ARC IML and IMLR contracts; no competing dialect. Execute I0–I8 in NETRUNNER_IML.md, including the 100 archetypes x 10 variations target, novel held-out compositions, complete multi-screen application experiences, state/navigation/motion/media/spatial, flagship proofs, native projection and independently verified actions. Explicit finite coverage, extensibility and hardware limits. A19 remains mandatory.
+
+## Mandatory A21 — wearable and Link continuity
+Verify actual supported Watch, Eyes, Ears/headphones and computer Link adapters: shared session, speech, optional voice/captions, scoped Quickhacks, handoff, device revocation, actual results, offline degradation and no duplicate side effects. Test hardware-specific limitations; missing hardware or OS client is BLOCKED. See NETRUNNER_ARC_IML_MASTER_CONTRACT.md for unified dependency graph and precedence.
