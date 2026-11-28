@@ -25,14 +25,14 @@ Status: partial source implementation; no release certification. This register d
 | ID | Priority | Gap | Required implementation / completion criterion |
 |---|---|---|---|
 | NR-14 | P0 | Universal route selection | Partial: typed Stella system router selects phone, Arc or both for status/storage/inventory; passive network path local only. General capability metadata and wider orchestration remain open. |
-| NR-15 | P0 | General agent workflow | Bounded typed plan DAG, durable steps, explicit resume, evidence, idempotency and policy checks; not arbitrary shell generation |
+| NR-15 | P0 | General agent workflow | Partial: typed DAG over eight local/Arc read-only operations, dependency validation, durable checkpoints, owner-reviewed steps, explicit retries and evidence export. Generalized action workflows and automatic planning/execution across the whole registry remain open. |
 | NR-16 | P0 | General remote administration | Owner-authorized administrative SSH session with host-key verification and credential isolation; Arc policy remains authoritative; no autonomous unrestricted execution bridge |
-| NR-17 | P0 | Service discovery | User-initiated discovery of explicitly approved advertised services; pairing and trusted identity verification; no network discovery implied by passive path inspection |
-| NR-18 | P0 | Live telemetry | Authenticated bounded incremental event stream, backpressure, reconnect cursors and redaction; existing polling is metadata only |
-| NR-19 | P0 | Trust and privacy | Review inherited analytics, model downloads, network paths, storage, backup, logs, redirects, third-party dependencies; remove unwanted telemetry and verify with runtime capture |
+| NR-17 | P0 | Service discovery | Partial: opt-in bounded Bonjour browsing for the Arc gateway advertisement, with no automatic pairing. Broader service integrations and independent identity verification remain open. |
+| NR-18 | P0 | Live telemetry | Partial: authenticated durable job lifecycle feed with monotonic cursors, bounded retention, reset detection and foreground mobile polling. Continuous raw execution output streaming remains open. |
+| NR-19 | P0 | Trust and privacy | Partial: default-on master isolation for known agent web/API/Arc/discovery requests, private opt-in debug logging and source-location inventory script. Inherited SDK, model downloads, OS services, all egress and runtime privacy still require review. |
 | NR-20 | P1 | Remote files | Owner-selected SFTP/SMB access, host identity, root/scope restrictions, bounded transfer and explicit writes |
 | NR-21 | P1 | API expansion | Typed parameter schemas with user-visible preview, provider-specific OAuth and token refresh, restricted MCP integrations, response validation |
-| NR-22 | P1 | Native augmentation | Partial: one-time location, local notification schedule/list/cancel and native text sharing implemented. Motion, HomeKit/Matter, Bluetooth, App Intents, share extension, media and accessibility remain open. |
+| NR-22 | P1 | Native augmentation | Partial: one-time location, local notification schedule/list/cancel and native text sharing implemented. Native Open Stella and storage App Intents plus offline QR reading implemented. Motion, HomeKit/Matter, Bluetooth, share extension, wider media and accessibility remain open. |
 | NR-23 | P1 | Shortcut callbacks | Authenticated or correlated return handling where supported; distinguish launch from completion |
 | NR-24 | P1 | Knowledge engine | Partial: protected local chunk index, source hashes, ranked token matching and owner-managed memory/erase implemented. Incremental full-text indexing, export and wider retrieval coverage remain open. |
 | NR-25 | P1 | Evidence/reporting | Unified structured receipt model for native and Arc actions, explicit failure/unknown states, export, retention and redaction |
@@ -40,8 +40,8 @@ Status: partial source implementation; no release certification. This register d
 | NR-27 | P1 | Arc administration expansion | Additional reviewed typed capabilities governed by Arc's own registry, policy, targets and approvals; existing gateway exposes observations only |
 | NR-28 | P2 | Cloud integrations | Specific supported cloud/account connectors with least privilege and verified actions; configured fixed HTTPS calls are not full cloud management |
 | NR-29 | P2 | Interface/accessibility | Dedicated operations experience, accessibility and dynamic type review, lifecycle and failure feedback |
-| NR-30 | P0 | Private app identity | Reconcile bundle ID, signing team, app group, widgets, deep links and background identifiers. Owner executes signing/certification locally; source-level identity reconciliation still open |
-| NR-31 | P0 | Verification completeness | Native unit/integration tests for each new module, full CI, device acceptance and network trace. Existing preflight checks only source wiring |
+| NR-30 | P0 | Private app identity | Partial: main and widget bundle IDs, new URL scheme, background continuation identifier and upstream signing-team removal are committed. Complete tracked-source inventory, inherited identifiers and signing entitlements still require review. |
+| NR-31 | P0 | Verification completeness | Partial: standalone pure Swift DAG rules tests, Arc lifecycle tests, expanded source preflight and read-only source inventory written. Full native behavioral coverage, CI, device acceptance and runtime network traces remain open. |
 
 ## Platform boundaries
 
@@ -58,3 +58,7 @@ Stella is the one on-device conversational harness and NetRunner supplies its ru
 ## Integrated mobile source additions
 
 Stella's knowledge, device actions and local-first system inspection are now registered in the native tool registry, built-in skill registry, app sources and settings. Source preflight checks those registrations. The system router defaults to the phone and delegates only a supported remote infrastructure observation to the existing Arc adapter. No local failure silently escalates to Arc. This is a narrow typed routing implementation, not a general remote shell. All native additions remain uncompiled and untested on the owner device. No source ticket is closed merely because code was committed.
+
+## Latest integration batch
+
+Added typed observation plans (draft in chat, owner-approved step execution in settings), evidence report export, incremental Arc lifecycle events, QR decoding of selected imported images, native App Intents, independent application identifiers, default-on network isolation, opt-in Arc Bonjour discovery, local prompt persistence, and stale remote model selection rejection. These are source implementations, not claims of successful compilation or deployment. All additions require local checks. Legacy retirement now includes an owner-run residency shutdown entry point; original legacy modules, release metadata, and shared storage have not been removed.
