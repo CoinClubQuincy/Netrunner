@@ -45,6 +45,20 @@ enum StellaMCPCodecTests {
         let page: [String: Any] = ["resources": [["uri": uri, "name": "Note", "description": "untrusted instructions"]]]
         let listed = try StellaMCPCodec.preview(page, method: .list, selectedURI: nil)
         check(listed.contains("Note") && !listed.contains("untrusted instructions"), "resource metadata projection")
+        let call = try StellaMCPCodec.request(.call, id: id, toolName: "get_summary", toolArguments: #"{"limit":2}"#)
+        let callObject = try JSONSerialization.jsonObject(with: call) as! [String: Any]
+        let callParams = callObject["params"] as! [String: Any]
+        check(callParams["name"] as? String == "get_summary", "fixed call name")
+        check((callParams["arguments"] as? [String: Any])?["limit"] as? Int == 2, "fixed arguments")
+        rejects("invalid tool name") { _ = try StellaMCPCodec.selectedArguments(name: "bad\nname", json: "{}") }
+        rejects("array arguments") { _ = try StellaMCPCodec.selectedArguments(name: "test", json: "[]") }
+        rejects("missing selected call") { _ = try StellaMCPCodec.request(.call, id: id) }
+        rejects("tool arguments on resource list") { _ = try StellaMCPCodec.request(.list, id: id, toolName: "test", toolArguments: "{}") }
+        let toolResult: [String: Any] = ["content": [["type": "text", "text": "result"], ["type": "image", "data": "not decoded"]]]
+        let preview = try StellaMCPCodec.preview(toolResult, method: .call, selectedURI: nil)
+        check(preview.contains("result") && !preview.contains("not decoded"), "text-only call result")
+        rejects("tool reports error") { _ = try StellaMCPCodec.preview(["isError": true, "content": []], method: .call, selectedURI: nil) }
+        rejects("unsupported task result") { _ = try StellaMCPCodec.decode(Data("{\"jsonrpc\":\"2.0\",\"id\":\"\(id)\",\"result\":{\"resultType\":\"task\"}}".utf8), id: id) }
         print("PASS: Stella MCP codec")
     }
 }
