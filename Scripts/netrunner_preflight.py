@@ -34,6 +34,8 @@ def main():
         ("StellaBLE.swift", "StellaBLETools.register(into: self)"),
         ("StellaAppActions.swift", "StellaAppActions.register(into: self)"),
         ("StellaCommunications.swift", "StellaCommunicationTools.register(into: self)"),
+        ("StellaHome.swift", "StellaHomeTools.register(into: self)"),
+        ("StellaNFC.swift", "StellaNFCTools.register(into: self)"),
     ):
         if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
             failures.append(filename)
@@ -41,7 +43,7 @@ def main():
         failures.append("StellaPlanRules.swift")
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
-    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications"):
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc"):
         path = root / "Skills/Library" / name / "SKILL.md"
         if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
             failures.append(name)
@@ -51,7 +53,7 @@ def main():
         failures.append("application metadata")
     if "_netrunner-arc._tcp" not in plist.get("NSBonjourServices", []):
         failures.append("Arc Bonjour service declaration")
-    for key in ("NSFaceIDUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSMotionUsageDescription", "NSAppleMusicUsageDescription"):
+    for key in ("NSFaceIDUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSMotionUsageDescription", "NSAppleMusicUsageDescription", "NSHomeKitUsageDescription", "NFCReaderUsageDescription"):
         if not plist.get(key):
             failures.append(key)
     lock_path = root / "Tools/StellaAppLock.swift"
@@ -64,6 +66,10 @@ def main():
                 or "didEnterBackgroundNotification" not in lock or "validateTicket" not in registry
                 or plist.get("UIFileSharingEnabled") is not False):
             failures.append("biometric entry points or file sharing")
+    with (root / "PhoneClaw.entitlements").open("rb") as handle:
+        entitlements = plistlib.load(handle)
+    if entitlements.get("com.apple.developer.homekit") is not True or "NDEF" not in entitlements.get("com.apple.developer.nfc.readersession.formats", []):
+        failures.append("HomeKit and NDEF entitlements")
     if failures:
         print("Source preflight failed: " + ", ".join(failures))
         return 1
