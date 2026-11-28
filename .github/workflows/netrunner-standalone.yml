@@ -1,0 +1,39 @@
+name: NetRunner standalone verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - verification/standalone-ci
+      - feat/arc-integration
+  pull_request:
+    branches:
+      - feat/arc-integration
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netrunner-standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Source wiring and pure Swift contracts
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          python3 --version
+          swiftc --version
+      - name: Verify source registration and standalone tests
+        run: python3 Scripts/netrunner_preflight.py --swift-tests
+
+# This gate does not build/sign the iOS app, use a physical device,
+# download model weights, contact Arc, or certify network isolation.
