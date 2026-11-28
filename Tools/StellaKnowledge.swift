@@ -117,6 +117,11 @@ actor StellaKnowledgeStore {
         state.notes.removeAll { $0.id == id }
         try write(state)
     }
+    func invalidateDocument(_ filename: String) throws {
+        var state = try read()
+        state.documents.removeAll { $0.filename == filename }
+        try write(state)
+    }
     func clearIndex() throws {
         guard !rebuilding else { throw StellaKnowledgeError.busy }
         var state = try read()
@@ -196,7 +201,11 @@ actor StellaKnowledgeStore {
         // Revalidate notes still exist after actor suspension; deleted notes are not returned.
         let current = try read()
         let noteIDs = Set(current.notes.map { "memory:" + $0.id.uuidString + " " + $0.title })
-        return hits.filter { $0.sha256 != nil || noteIDs.contains($0.source) }
+        let activeDocuments = Dictionary(uniqueKeysWithValues: current.documents.map { ($0.filename, $0.sha256) })
+        return hits.filter {
+            if let hash = $0.sha256 { return activeDocuments[$0.source] == hash }
+            return noteIDs.contains($0.source)
+        }
     }
 }
 enum StellaKnowledgeTools {
