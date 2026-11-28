@@ -50,3 +50,7 @@ A private signed app remains subject to iOS sandboxing and system permission gat
 ## Local handoff
 
 Run the mobile source preflight from the development branch and execute the Xcode build on the owner-controlled Mac when dependencies are installed. Run the Arc-side registry and NetRunner test checks from its own development branch. Review the actual diff and verify full source builds before merge. Do not activate gateways or create credentials before independent review. No new tests or device checks have been run in this development round. Closing an implementation ticket requires source, tests and a documented acceptance criterion; signing/production verification is a separate release gate.
+
+## Stella migration (founder addition)
+
+Stella is the one on-device conversational harness and NetRunner supplies its runtime and tools. The existing AgentEngine is reused, Gemma 4 E2B is the new compact default, remote inference is disabled, and text/live voice identity is updated. NR-32: finish local model selection and identity validation, including older saved state, prompt path persistence, multimodal and voice flows. NR-33: complete dependency-verified removal of legacy server-only Stella source, residency units, credentials and exclusively owned model weights; preserve Arc institutional authority and shared data. See [STELLA_MIGRATION.md](STELLA_MIGRATION.md). Legacy source cutover is staged separately, not deployed. No resource savings have been measured.
