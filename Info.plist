@@ -40,6 +40,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_phoneclaw-llm._tcp</string>
+		<string>_netrunner-arc._tcp</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>PhoneClaw reads calendar events only when you ask for schedule summaries, availability checks, or local planning analysis.</string>
