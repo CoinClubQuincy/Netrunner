@@ -31,6 +31,7 @@ final class StellaCommunicationPresenter: NSObject, MFMailComposeViewControllerD
         guard await StellaNativeConsent.ask(title: "Open email draft?", detail: "To: " + to + "\nSubject: " + subject),
               !Task.isCancelled else { throw StellaDeviceError.cancelled }
         try await StellaAppLock.requireUnlocked()
+        guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: StellaCommunicationTools.enabledKey) else { throw StellaDeviceError.cancelled }
         let root = try presenter()
         let composer = MFMailComposeViewController()
         composer.mailComposeDelegate = self
