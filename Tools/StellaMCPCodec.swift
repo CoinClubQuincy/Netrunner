@@ -19,13 +19,25 @@ enum StellaMCPMethod: String, CaseIterable {
     case discover = "server/discover"
     case list = "resources/list"
     case read = "resources/read"
+    case tools = "tools/list"
+    case call = "tools/call"
 }
 
 enum StellaMCPCodec {
     static let version = "2026-07-28"
     static let limit = 128 * 1024
 
-    static func request(_ method: StellaMCPMethod, id: String, uri: String? = nil) throws -> Data {
+    static func selectedArguments(name: String, json: String) throws -> [String: Any] {
+        guard (1...128).contains(name.utf8.count),
+              name.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0) }),
+              json.utf8.count <= 2048,
+              let args = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            throw StellaMCPError.invalid
+        }
+        return args
+    }
+    static func request(_ method: StellaMCPMethod, id: String, uri: String? = nil,
+                        toolName: String? = nil, toolArguments: String? = nil) throws -> Data {
         guard UUID(uuidString: id) != nil else { throw StellaMCPError.invalid }
         var params: [String: Any] = ["_meta": [
             "io.modelcontextprotocol/protocolVersion": version,
@@ -39,6 +51,11 @@ enum StellaMCPCodec {
                   parsed.user == nil, parsed.password == nil else { throw StellaMCPError.invalid }
             params["uri"] = uri
         } else if uri != nil { throw StellaMCPError.invalid }
+        if method == .call {
+            guard let toolName, let toolArguments else { throw StellaMCPError.invalid }
+            params["name"] = toolName
+            params["arguments"] = try selectedArguments(name: toolName, json: toolArguments)
+        } else if toolName != nil || toolArguments != nil { throw StellaMCPError.invalid }
         return try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id,
             "method": method.rawValue, "params": params], options: [.sortedKeys])
     }
@@ -60,7 +77,7 @@ enum StellaMCPCodec {
         guard object["id"] as? String == id, object["method"] == nil else { throw StellaMCPError.response }
         if object["error"] != nil { throw StellaMCPError.remoteError }
         guard let result = object["result"] as? [String: Any] else { throw StellaMCPError.response }
-        if result["inputRequests"] != nil || result["resultType"] as? String == "input_required" {
+        if result["inputRequests"] != nil || (result["resultType"] != nil && result["resultType"] as? String != "complete") {
             throw StellaMCPError.unsupported
         }
         return result
@@ -116,6 +133,30 @@ enum StellaMCPCodec {
             }
             let text = String(decoding: try JSONSerialization.data(withJSONObject: Array(visible), options: [.sortedKeys]), as: UTF8.self)
             return String(text.prefix(12000)) + "\nFirst page only; additional resources may exist. Configure a URI in settings before reading."
+        case .tools:
+            guard let tools = result["tools"] as? [[String: Any]] else { throw StellaMCPError.response }
+            let names = tools.prefix(30).compactMap { item -> String? in
+                guard let name = item["name"] as? String,
+                      (try? selectedArguments(name: name, json: "{}")) != nil else { return nil }
+                return name
+            }
+            return String(decoding: try JSONEncoder().encode(names), as: UTF8.self) + "\nFirst page only. Configure and review an operation yourself in settings; listing does not register tools."
+        case .call:
+            if result["isError"] != nil {
+                guard let error = result["isError"] as? Bool else { throw StellaMCPError.response }
+                if error { throw StellaMCPError.remoteError }
+            }
+            guard let contents = result["content"] as? [[String: Any]], contents.count <= 30 else { throw StellaMCPError.response }
+            let text = contents.compactMap { item -> String? in
+                guard item["type"] as? String == "text" else { return nil }
+                return item["text"] as? String
+            }.joined(separator: "\n\n")
+            var preview = text
+            if let structured = result["structuredContent"] {
+                let data = try JSONSerialization.data(withJSONObject: structured, options: [.fragmentsAllowed, .sortedKeys])
+                preview += "\n" + String(decoding: data, as: UTF8.self)
+            }
+            return "MCP server reported completion. External effects are not independently verified.\n" + String(preview.prefix(10000)) + "\nNon-text content was not opened or decoded."
         case .read:
             guard let selectedURI, let contents = result["contents"] as? [[String: Any]],
                   !contents.isEmpty, contents.count <= 12 else { throw StellaMCPError.response }
