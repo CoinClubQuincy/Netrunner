@@ -59,6 +59,7 @@ enum StellaMCP {
             guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw StellaMCPError.denied }
         }
         if let old = profile() {
+            UserDefaults.standard.set(false, forKey: enabledKey)
             do { try StellaOAuthSession.remove(old.id) }
             catch { _ = SecItemDelete(query(next.id) as CFDictionary); throw error }
             let status = SecItemDelete(query(old.id) as CFDictionary)
@@ -73,6 +74,7 @@ enum StellaMCP {
     static func remove() throws {
         _ = try StellaAppLock.sessionTicket()
         guard !StellaOAuthSession.shared.busy else { throw StellaOAuthError.busy }
+        UserDefaults.standard.set(false, forKey: enabledKey)
         if let old = profile() {
             try StellaOAuthSession.remove(old.id)
             let status = SecItemDelete(query(old.id) as CFDictionary)
@@ -95,13 +97,13 @@ enum StellaMCP {
     private static func check(_ expected: StellaMCPProfile, ticket: UUID) async throws {
         try Task.checkCancellation()
         try await StellaAppLock.validateTicket(ticket)
+        guard !(await StellaOAuthSession.shared.busy) else { throw StellaOAuthError.busy }
         guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey),
               profile() == expected else { throw StellaMCPError.denied }
     }
     static func run(_ method: StellaMCPMethod) async throws -> String {
         let ticket = try await StellaAppLock.sessionTicket()
         guard let current = profile() else { throw StellaMCPError.invalid }
-        guard await !StellaOAuthSession.shared.busy else { throw StellaOAuthError.busy }
         try await check(current, ticket: ticket)
         let target = try url(current)
         let id = UUID().uuidString
@@ -189,7 +191,7 @@ struct StellaMCPSettings: View {
                 do {
                     try StellaMCP.save(endpoint: endpoint, uri: uri, token: token)
                     token = ""
-                    status = "Saved."
+                    status = "Saved. Enable MCP again if replacing a profile."
                 } catch { status = error.localizedDescription }
             }
             Button("Remove MCP configuration", role: .destructive) { removing = true }
