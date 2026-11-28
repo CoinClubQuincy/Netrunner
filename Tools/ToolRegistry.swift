@@ -338,5 +338,6 @@ class ToolRegistry {
         StellaMediaMotion.register(into: self)
         StellaBLETools.register(into: self)
         StellaAppActions.register(into: self)
+        StellaCommunicationTools.register(into: self)
     }
 }
