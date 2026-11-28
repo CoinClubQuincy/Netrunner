@@ -307,5 +307,6 @@ class ToolRegistry {
         NetRunnerWorkflowTools.register(into: self)
         StellaKnowledgeTools.register(into: self)
         StellaDeviceActions.register(into: self)
+        StellaSystemRouter.register(into: self)
     }
 }
