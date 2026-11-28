@@ -43,31 +43,35 @@
 		<string>_netrunner-arc._tcp</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>PhoneClaw reads calendar events only when you ask for schedule summaries, availability checks, or local planning analysis.</string>
+	<string>NetRunner reads calendar events only when you ask for schedule summaries, availability checks, or local planning analysis.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>PhoneClaw uses Calendar access to create events and read schedules only when you ask for local planning analysis.</string>
+	<string>NetRunner uses Calendar access to create events and read schedules only when you ask for local planning analysis.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-	<string>PhoneClaw needs to create calendar events</string>
+	<string>NetRunner needs to create calendar events</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>NetRunner requires Face ID to unlock Stella and private tools.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>PhoneClaw uses the camera in LIVE mode to perceive your surroundings</string>
+	<string>NetRunner uses the camera in LIVE mode to perceive your surroundings</string>
 	<key>NSContactsUsageDescription</key>
-	<string>PhoneClaw needs to store contact information</string>
+	<string>NetRunner needs to store contact information</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>PhoneClaw reads Health data (steps, distance, active energy, heart rate, sleep, workouts, weight, and HRV) locally to generate summaries and insights. Nothing leaves your device.</string>
+	<string>NetRunner reads Health data (steps, distance, active energy, heart rate, sleep, workouts, weight, and HRV) locally to generate summaries and insights. Nothing leaves your device.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>PhoneClaw does not write Health data. This permission description is included because HealthKit access requires a write-purpose string for App Store validation.</string>
+	<string>NetRunner does not write Health data. This permission description is included because HealthKit access requires a write-purpose string for App Store validation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Stella requests a one-time location fix only after you enable location access and approve the request.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NetRunner uses local network access to connect to your explicitly configured Arc gateway or paired Mac.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Stella reads bounded motion and fitness history when you enable and approve a request.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Stella reads Music playback metadata and performs approved playback controls.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>PhoneClaw uses the microphone for LIVE voice conversations, including an active LIVE session that can continue while the app is in the background.</string>
+	<string>NetRunner uses the microphone for LIVE voice conversations, including an active LIVE session that can continue while the app is in the background.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>PhoneClaw needs Reminders access to create reminders</string>
+	<string>NetRunner needs Reminders access to create reminders</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>PhoneClaw needs access to Reminders</string>
+	<string>NetRunner needs access to Reminders</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>
