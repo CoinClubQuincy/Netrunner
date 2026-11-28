@@ -64,6 +64,10 @@
 	<string>NetRunner uses local network access to connect to your explicitly configured Arc gateway or paired Mac.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Stella connects to a Bluetooth LE accessory you select and reads its configured characteristic after approval.</string>
+	<key>NSHomeKitUsageDescription</key>
+	<string>Stella reads the Home accessory you select and controls only a selected light after your approval.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>Stella reads text and web links from an NFC tag you select. It does not write tags or open links.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Stella reads bounded motion and fitness history when you enable and approve a request.</string>
 	<key>NSAppleMusicUsageDescription</key>
