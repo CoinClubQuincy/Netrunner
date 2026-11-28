@@ -100,6 +100,10 @@ struct ContentView: View {
 
     // MARK: - Voice Input Mode
     @State private var isVoiceInputMode = false
+    @State private var isTapRecording = false
+    @State private var tapStartTask: Task<Void, Never>?
+    @State private var showNRSettings = false
+    @Environment(\.nrShowsChatHeader) private var showsChatHeader
     @State private var isHoldRecording = false
     @State private var holdStartTask: Task<Bool, Never>?
     @State private var holdASRWarmupTask: Task<Void, Never>?
@@ -240,7 +244,7 @@ struct ContentView: View {
     }
 
     private var shouldShowStarterActions: Bool {
-        visibleConversationIsEmpty
+        false && visibleConversationIsEmpty
             && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && selectedImages.isEmpty
             && importedAudioSnapshot == nil
@@ -251,7 +255,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
+            if showsChatHeader { topBar } else if let hint = activeTopStatusHint { compactHintRow(hint) }
 
             ZStack {
                 chatList
@@ -328,15 +332,7 @@ struct ContentView: View {
         .onOpenURL { url in
             handleExternalLaunchURL(url)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenHistory)) { _ in
-            engine.flushPendingSessionSave()
-            showHistory = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenSettings)) { _ in showConfigurations = true }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenGraphStudio)) { _ in showGraphStudio = true }
-        .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { note in
-            if let text = note.userInfo?["text"] as? String, !text.isEmpty { sendPromptFromShell(text) }
-        }
+        .modifier(shellHooks)
         .onChange(of: engine.messages.isEmpty) { wasEmpty, isEmpty in
             // 新会话: 卸载 hold-to-talk ASR 以释放内存 (zh ~160MB / en ~180MB). 下次按住说话会 lazy 重新加载.
             // 注意 onChange 只在**变化**时 fire, 初次 render 不会触发. wasEmpty 参数
@@ -766,10 +762,16 @@ struct ContentView: View {
     //   - LIVE 按钮 → 中央 orb 已有 "进入 LIVE" 入口
     private var topBar: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(engine.isModelLoaded ? Theme.accentGreen : Theme.textTertiary)
-                    .frame(width: 7, height: 7)
+            HStack(spacing: 6) {
+                Button { NotificationCenter.default.post(name: .nrOpenDrawer, object: nil) } label: {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open navigation")
                 Text("Stella")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -792,13 +794,10 @@ struct ContentView: View {
 
             Spacer(minLength: 12)
 
-            HStack(spacing: 8) {
-                newSessionTopBarButton
-                thinkingModeButton
-                modelSwitchTopBarButton
-            }
+            newSessionTopBarButton
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 4)
+        .padding(.trailing, 12)
         .frame(height: 50)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
         .animation(.easeInOut(duration: 0.18), value: activeTopStatusHint)
@@ -1205,6 +1204,20 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    private var shellHooks: NRShellHooks {
+        NRShellHooks(
+            openHistory: { engine.flushPendingSessionSave(); showHistory = true },
+            openSettings: { showNRSettings = true },
+            openModels: { showConfigurations = true },
+            openModelSwitcher: { showModelSwitcher = true },
+            openGraphStudio: { showGraphStudio = true },
+            newSession: { engine.flushPendingSessionSave(); engine.startNewSession() },
+            sendPrompt: { sendPromptFromShell($0) },
+            showSettings: $showNRSettings,
+            engine: engine
+        )
+    }
+
     private func sendPromptFromShell(_ prompt: String) {
         inputText = prompt
         pendingContextFollowUpAct = nil
@@ -1269,7 +1282,7 @@ struct ContentView: View {
                         removal: .opacity
                     ))
             }
-            if showAttachmentTray {
+            if false && showAttachmentTray {
                 HStack {
                     attachmentTray
                     Spacer(minLength: 0)
@@ -1282,12 +1295,6 @@ struct ContentView: View {
                 ))
             }
             inputBar
-            Text("Private deliberation · no side effects without approval")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textTertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, UIScale.pillHorizontalMargin + 4)
-                .padding(.bottom, 6)
         }
         .background(alignment: .bottom) {
             inputAreaBackground
@@ -1379,6 +1386,20 @@ struct ContentView: View {
                 showAttachmentTray = false
                 showFilePicker = true
             }
+
+            attachmentTrayButton(title: "Paste", systemImage: "doc.on.clipboard") {
+                showAttachmentTray = false
+                if let text = UIPasteboard.general.string, !text.isEmpty {
+                    inputText = String(text.prefix(8000))
+                } else {
+                    showTransientTopNotice("Clipboard has no text.")
+                }
+            }
+
+            attachmentTrayButton(title: "Live", systemImage: "waveform") {
+                showAttachmentTray = false
+                enterLiveMode()
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
@@ -1423,6 +1444,68 @@ struct ContentView: View {
     // 设计稿:整个输入框是一个 white capsule,内部 [+] | text | [waveform/send]
     // 三个子元素都"贴着"胶囊内壁,而不是各自独立按钮并排。左右按钮 chip 形
     // (圆形浅底),输入框无自身背景。
+    private func compactHintRow(_ hint: TopStatusHint) -> some View {
+        HStack {
+            Spacer()
+            if hint.id == "no-model-download" {
+                Button { showConfigurations = true } label: { topStatusHintView(hint) }.buttonStyle(.plain)
+            } else {
+                topStatusHintView(hint)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var hasTranscriptForReview: Bool {
+        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func toggleTapToTalk() {
+        if isTapRecording { finishTapToTalk(); return }
+        guard liveVoiceModelsReady else { showVoiceModelsRequiredPrompt(); return }
+        if !holdToTalkASR.isAvailable {
+            asrIsWarming = true
+            let asr = holdToTalkASR
+            holdASRWarmupTask = Task.detached {
+                await asr.initialize()
+                await MainActor.run { asrIsWarming = false }
+            }
+        }
+        isTapRecording = true
+        captureOrigin = .holdToTalk
+        #if canImport(UIKit)
+        holdHaptic.impactOccurred()
+        #endif
+        tapStartTask = Task { await audioCapture.startCapture() }
+    }
+
+    private func finishTapToTalk() {
+        isTapRecording = false
+        Task {
+            _ = await tapStartTask?.value
+            tapStartTask = nil
+            guard let snapshot = audioCapture.stopCapture() else { return }
+            _ = audioCapture.consumeLatestSnapshot()
+            guard snapshot.duration >= 0.45 else { return }
+            _ = await holdASRWarmupTask?.value
+            holdASRWarmupTask = nil
+            asrIsWarming = true
+            let transcript = await Task.detached {
+                await holdToTalkASR.transcribe(samples: snapshot.pcm, sampleRate: Int(snapshot.sampleRate))
+            }.value
+            asrIsWarming = false
+            let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            let blank: Set<String> = ["", "[BLANK_AUDIO]", "(silence)", "(no speech)", "[音乐]", "[Music]", "[ Music ]", "(Music)"]
+            guard !blank.contains(trimmed) else {
+                showTransientTopNotice("Didn't catch that. Tap the mic and try again.")
+                return
+            }
+            // Review step: never auto-send. Speaking again replaces the transcript.
+            inputText = trimmed
+        }
+    }
+
     private var inputAreaBackground: some View {
         Group {
             if !visibleConversationIsEmpty {
@@ -1441,73 +1524,73 @@ struct ContentView: View {
         }
     }
 
+    // NetRunner: the only input is one speech button. No text field, no keyboard.
+    // Tap to talk, tap to stop; the transcript appears for review; send or re-speak.
     private var inputBar: some View {
-        HStack(spacing: UIScale.chipTextSpacing) {
-            // 左:+ 附件菜单 — 圆形 chip
-            Button {
-                isInputFocused = false
-                showAttachmentTray.toggle()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: UIScale.chipIconSize, weight: .regular))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: UIScale.chipDiameter, height: UIScale.chipDiameter)
-                    .background(
-                        showAttachmentTray ? Theme.bgHover.opacity(0.88) : Theme.bgHover,
-                        in: Circle()
-                    )
-                    .rotationEffect(.degrees(showAttachmentTray ? 45 : 0))
-                    .animation(.easeInOut(duration: 0.18), value: showAttachmentTray)
-            }
-            .buttonStyle(.plain)
-            #if canImport(PhotosUI)
-            .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
-            #endif
-            .fileImporter(
-                isPresented: $showFilePicker,
-                allowedContentTypes: [.audio, .pdf, .plainText, .data],
-                allowsMultipleSelection: false
-            ) { result in
-                handleImportedFile(result)
-            }
-
-            // 中间槽常驻, 内部状态淡入淡出, 避免 TextField / hold-to-talk sibling 硬切。
-            ZStack(alignment: .leading) {
-                if isVoiceInputMode {
-                    holdToTalkButton
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                } else {
-                    composerTextField
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+        VStack(spacing: 10) {
+            if hasTranscriptForReview && !isTapRecording {
+                HStack(alignment: .top, spacing: 10) {
+                    Text(inputText)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(5)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { inputText = "" } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.textSecondary).frame(width: 32, height: 32)
+                            .background(Theme.bgHover, in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("Discard")
+                    Button {
+                        guard canSend else { showTransientTopNotice(modelUnavailableNoticeText); return }
+                        Task { await send(includeAudio: false) }
+                    } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.bg).frame(width: 32, height: 32)
+                            .background(Theme.textPrimary, in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("Send")
                 }
+                .padding(12)
+                .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
+                .padding(.horizontal, 16)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(.easeInOut(duration: 0.18), value: isVoiceInputMode)
-
-            // 右侧 mic + LIVE 视觉分级:
-            //   mic = 内嵌图标 (无 chip 底), 辅助输入开关, "藏在文字旁"
-            //   LIVE = 圆 chip, 主操作入口, "落在胶囊右端"
-            // 两者收成一簇(更紧的间距), 跟左侧 textfield 仍隔 chipTextSpacing.
-            HStack(spacing: UIScale.trailingClusterSpacing) {
-                modeToggleButton
-                trailingDynamicButton
+            if canCancelGeneration {
+                Button { engine.cancelActiveGeneration() } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 18))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 60, height: 60)
+                        .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                }.buttonStyle(.plain).accessibilityLabel("Stop Stella")
+            } else {
+                Button { toggleTapToTalk() } label: {
+                    Image(systemName: isTapRecording ? "stop.fill" : "mic.fill")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Theme.accent, in: Circle())
+                        .opacity(asrIsWarming ? 0.45 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(asrIsWarming)
+                .accessibilityLabel(isTapRecording ? "Stop and transcribe" : "Speak to Stella")
             }
+            Text(micCaption)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
         }
-        .padding(.horizontal, UIScale.chipInnerMargin)
-        .padding(.vertical, (UIScale.pillHeight - UIScale.chipDiameter) / 2)
-        .background(Theme.bgElevated, in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(Theme.borderSubtle.opacity(colorScheme == .dark ? 0.56 : 0.18), lineWidth: 1)
-        )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0 : 0.035),
-            radius: colorScheme == .dark ? 0 : 10,
-            x: 0,
-            y: colorScheme == .dark ? 0 : 3
-        )
-        .padding(.horizontal, UIScale.pillHorizontalMargin)
-        .padding(.vertical, UIScale.inputBarBottomGap)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var micCaption: String {
+        if isTapRecording { return "Listening · tap to finish" }
+        if asrIsWarming { return "Transcribing…" }
+        if canCancelGeneration { return "Stella is thinking" }
+        if !liveVoiceModelsReady { return "Tap to set up offline speech" }
+        if hasTranscriptForReview { return "Tap the mic to say it again" }
+        return "Tap to speak"
     }
 
     private var composerTextField: some View {
@@ -1786,7 +1869,6 @@ struct ContentView: View {
                                 print("[UI] Hold-to-talk: silent / no-speech audio (\"\(trimmed)\"), ignoring")
                                 return
                             }
-                            print("[UI] Hold-to-talk ASR transcript: \"\(trimmed)\"")
                             inputText = trimmed
                             // Hold-to-talk 是"用语音口述文字"的语义, 录的音频只是 ASR 的输入,
                             // 不是给模型的附件. send() 默认会把 audioCapture 里的 snapshot
@@ -2770,5 +2852,32 @@ private struct ModelSwitcherSheet: View {
         engine.config.selectedModelID = model.id
         engine.reloadModel()   // 持久化 + reconcile + coordinator.load(选中模型)
         dismiss()
+    }
+}
+
+
+struct NRShellHooks: ViewModifier {
+    let openHistory: () -> Void
+    let openSettings: () -> Void
+    let openModels: () -> Void
+    let openModelSwitcher: () -> Void
+    let openGraphStudio: () -> Void
+    let newSession: () -> Void
+    let sendPrompt: (String) -> Void
+    @Binding var showSettings: Bool
+    let engine: AgentEngine
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenHistory)) { _ in openHistory() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenSettings)) { _ in openSettings() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenModels)) { _ in openModels() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenModelSwitcher)) { _ in openModelSwitcher() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenGraphStudio)) { _ in openGraphStudio() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrNewSession)) { _ in newSession() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { note in
+                if let text = note.userInfo?["text"] as? String, !text.isEmpty { sendPrompt(text) }
+            }
+            .sheet(isPresented: $showSettings) { NRSettingsView(engine: engine) }
     }
 }

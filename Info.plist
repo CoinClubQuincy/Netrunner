@@ -6,8 +6,6 @@
 	<array>
 		<string>com.coinclubquincy.netrunner.liveland-continuation</string>
 	</array>
-	<key>UIUserInterfaceStyle</key>
-	<string>Dark</string>
 	<key>CFBundleDisplayName</key>
 	<string>NetRunner</string>
 	<key>CFBundleExecutable</key>
@@ -40,10 +38,31 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NFCReaderUsageDescription</key>
+	<string>Stella reads text and web links from an NFC tag you select. It does not write tags or open links.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Stella reads Music playback metadata and performs approved playback controls.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Stella connects to a Bluetooth LE accessory you select and reads its configured characteristic after approval.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_phoneclaw-llm._tcp</string>
 		<string>_netrunner-arc._tcp</string>
+		<string>_http._tcp</string>
+		<string>_https._tcp</string>
+		<string>_ssh._tcp</string>
+		<string>_sftp-ssh._tcp</string>
+		<string>_smb._tcp</string>
+		<string>_afpovertcp._tcp</string>
+		<string>_ipp._tcp</string>
+		<string>_printer._tcp</string>
+		<string>_airplay._tcp</string>
+		<string>_raop._tcp</string>
+		<string>_hap._tcp</string>
+		<string>_googlecast._tcp</string>
+		<string>_companion-link._tcp</string>
+		<string>_workstation._tcp</string>
+		<string>_device-info._tcp</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>NetRunner reads calendar events only when you ask for schedule summaries, availability checks, or local planning analysis.</string>
@@ -51,32 +70,26 @@
 	<string>NetRunner uses Calendar access to create events and read schedules only when you ask for local planning analysis.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>NetRunner needs to create calendar events</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>NetRunner requires Face ID to unlock Stella and private tools.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>NetRunner uses the camera in LIVE mode to perceive your surroundings</string>
 	<key>NSContactsUsageDescription</key>
 	<string>NetRunner needs to store contact information</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>NetRunner requires Face ID to unlock Stella and private tools.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>NetRunner reads Health data (steps, distance, active energy, heart rate, sleep, workouts, weight, and HRV) locally to generate summaries and insights. Nothing leaves your device.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>NetRunner does not write Health data. This permission description is included because HealthKit access requires a write-purpose string for App Store validation.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Stella requests a one-time location fix only after you enable location access and approve the request.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>NetRunner uses local network access to connect to your explicitly configured Arc gateway or paired Mac.</string>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Stella connects to a Bluetooth LE accessory you select and reads its configured characteristic after approval.</string>
 	<key>NSHomeKitUsageDescription</key>
 	<string>Stella reads the Home accessory you select and controls only a selected light after your approval.</string>
-	<key>NFCReaderUsageDescription</key>
-	<string>Stella reads text and web links from an NFC tag you select. It does not write tags or open links.</string>
-	<key>NSMotionUsageDescription</key>
-	<string>Stella reads bounded motion and fitness history when you enable and approve a request.</string>
-	<key>NSAppleMusicUsageDescription</key>
-	<string>Stella reads Music playback metadata and performs approved playback controls.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>NetRunner uses your local network to reach your configured ARC gateway or paired Mac, and, in Quickhack, to list services your devices announce on networks you own.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Stella requests a one-time location fix only after you enable location access and approve the request.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>NetRunner uses the microphone for LIVE voice conversations, including an active LIVE session that can continue while the app is in the background.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Stella reads bounded motion and fitness history when you enable and approve a request.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>NetRunner needs Reminders access to create reminders</string>
 	<key>NSRemindersUsageDescription</key>
@@ -108,5 +121,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 </dict>
 </plist>

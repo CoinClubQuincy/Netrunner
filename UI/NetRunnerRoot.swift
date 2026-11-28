@@ -1,21 +1,35 @@
 import Foundation
 import SwiftUI
 import UIKit
+import LocalAuthentication
 
-// MARK: - NetRunner root (UX reference v2, 2026-11-29)
+// MARK: - NetRunner presentation layer (founder correction 2026-11-29)
 //
-// Three primary projections of one shared Stella conversation:
-//   Stella Chat · Multi-Terminal · Cyberdeck Map
-// Supporting capabilities live in the drawer and open through Stella.
-// Data rule: panes show only real local state (graph drafts saved on this
-// phone, this iPhone's observations). Slots without a registered session say
-// so. Nothing here dispatches work; edits go through the shared conversation.
+// Stella: header, conversation, one speech button. Nothing else.
+// Multi-Terminal: shared Stella + 2-4 plain full-height columns (Kanban-simple), 1px dividers.
+//   Tap a column title to expand it; the graph icon flips that column to its map.
+// Cyberdeck Map: black canvas, small nodes, thin links (Obsidian-style web).
+// Settings: native list. Quickhack: plain list of tools; controls appear only inside a tool.
+// Data rule: only real local state. Anything not connected says so.
 
 extension Notification.Name {
     static let nrOpenHistory = Notification.Name("netrunner.openHistory")
     static let nrOpenSettings = Notification.Name("netrunner.openSettings")
+    static let nrOpenModels = Notification.Name("netrunner.openModels")
+    static let nrOpenModelSwitcher = Notification.Name("netrunner.openModelSwitcher")
     static let nrOpenGraphStudio = Notification.Name("netrunner.openGraphStudio")
+    static let nrOpenDrawer = Notification.Name("netrunner.openDrawer")
+    static let nrOpenQuickhack = Notification.Name("netrunner.openQuickhack")
+    static let nrNewSession = Notification.Name("netrunner.newSession")
     static let nrSendPrompt = Notification.Name("netrunner.sendPrompt")
+}
+
+private struct NRShowsChatHeaderKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var nrShowsChatHeader: Bool {
+        get { self[NRShowsChatHeaderKey.self] }
+        set { self[NRShowsChatHeaderKey.self] = newValue }
+    }
 }
 
 enum NRMode: String, CaseIterable, Identifiable {
@@ -30,12 +44,10 @@ enum NRMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// A pane's subject. Only real, local sources.
 enum NRPaneSource: Identifiable, Equatable {
     case device
     case graph(NetRunnerGoalGraph)
     case empty(Int)
-
     var id: String {
         switch self {
         case .device: return "device"
@@ -45,9 +57,16 @@ enum NRPaneSource: Identifiable, Equatable {
     }
     var title: String {
         switch self {
-        case .device: return "This iPhone"
+        case .device: return "iPhone"
         case .graph(let g): return g.title
-        case .empty: return "Unassigned"
+        case .empty: return "Empty"
+        }
+    }
+    var agent: String {
+        switch self {
+        case .device: return "Stella · local"
+        case .graph: return "Plan draft"
+        case .empty: return "No session linked"
         }
     }
 }
@@ -55,9 +74,7 @@ enum NRPaneSource: Identifiable, Equatable {
 @MainActor
 final class NRWorkspaceModel: ObservableObject {
     @Published var graphs: [NetRunnerGoalGraph] = []
-    @Published var loadError: String?
-    @Published var selectedProject: String?
-    @Published var paneView: [String: Bool] = [:] // true = map
+    @Published var paneView: [String: Bool] = [:]
 
     static func storeURL() throws -> URL {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -70,241 +87,152 @@ final class NRWorkspaceModel: ObservableObject {
             let file = try Self.storeURL()
             guard FileManager.default.fileExists(atPath: file.path) else { graphs = []; return }
             let data = try Data(contentsOf: file)
-            guard data.count <= 8 * 1024 * 1024 else { throw NetRunnerGoalGraph.Invalid.graph }
+            guard data.count <= 8 * 1024 * 1024 else { return }
             let stored = try JSONDecoder().decode([NetRunnerGoalGraph].self, from: data)
             try stored.forEach { try $0.validate() }
             try StellaAppLock.validateTicket(ticket)
             graphs = Array(stored.prefix(24))
-            loadError = nil
         } catch {
-            loadError = "Graph drafts unavailable: " + error.localizedDescription
+            graphs = []
         }
     }
 
     func sources(count: Int) -> [NRPaneSource] {
-        var s: [NRPaneSource] = graphs.map { .graph($0) }
-        s.append(.device)
-        if let sel = selectedProject, let i = s.firstIndex(where: { $0.id == sel }) {
-            let item = s.remove(at: i); s.insert(item, at: 0)
-        }
-        var out = Array(s.prefix(count))
+        var out: [NRPaneSource] = graphs.map { .graph($0) } + [.device]
+        out = Array(out.prefix(count))
         var n = 0
         while out.count < count { out.append(.empty(n)); n += 1 }
         return out
     }
 }
 
+// MARK: - Root
+
 struct NetRunnerRoot: View {
     @State private var mode: NRMode = .stella
     @State private var showDrawer = false
+    @State private var showQuickhack = false
     @State private var paneCount = 3
-    @State private var phoneShowsChat = true
+    @State private var phonePage = 0 // 0 = Stella, 1 = columns
+    @State private var expanded: String?
+    @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
     @StateObject private var workspace = NRWorkspaceModel()
-    @StateObject private var net = LockTerminalProbe()
-    @Environment(\.horizontalSizeClass) private var hSize
-
-    private var isWide: Bool { hSize == .regular }
-    private var offline: Bool { net.networkLine.value.contains("OFFLINE") }
 
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 700
             VStack(spacing: 0) {
-                topBar(wide: wide)
-                if mode != .stella && !wide {
-                    phoneSwitcher
-                }
+                if mode != .stella { workBar(wide: wide) }
                 content(width: geo.size.width, wide: wide)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .overlay { drawerOverlay }
         }
-        .task {
-            net.start(biometryMethod: "", biometryMessage: "")
-            await workspace.reload()
-        }
+        .overlay { drawerOverlay }
+        .fullScreenCover(isPresented: $showQuickhack) { NRQuickhackView() }
+        .task { await workspace.reload() }
         .onChange(of: mode) { _, _ in Task { await workspace.reload() } }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenDrawer)) { _ in showDrawer = true }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in if quickhackEnabled { showQuickhack = true } }
+        .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
+        .environment(\.nrShowsChatHeader, mode == .stella)
+        #if DEBUG
+        .task { await NRSnapshotTour.runIfRequested(setMode: { setMode($0) }, setPage: { phonePage = $0 }) }
+        #endif
     }
 
-    // MARK: Top bar
-
-    private func topBar(wide: Bool) -> some View {
-        HStack(spacing: 10) {
-            Button { withAnimation(.easeOut(duration: 0.2)) { showDrawer = true } } label: {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open navigation")
-
+    private func workBar(wide: Bool) -> some View {
+        HStack(spacing: 2) {
+            iconButton("line.3.horizontal", "Open navigation") { showDrawer = true }
             Text(mode.title)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-
-            if wide {
-                HStack(spacing: 2) {
-                    ForEach(NRMode.allCases) { m in modeButton(m) }
-                }
-                .padding(.leading, 8)
+            Spacer()
+            if !wide {
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { phonePage = phonePage == 0 ? 1 : 0 }
+                } label: {
+                    Text(phonePage == 0 ? "Columns" : "Stella")
+                        .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 10).frame(height: 44)
+                }.buttonStyle(.plain)
             }
-
-            Spacer(minLength: 6)
-
-            Text(offline ? "OFFLINE · PRIVATE" : "LOCAL · PRIVATE")
-                .font(Theme.mono(10, weight: .medium)).tracking(1)
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.border, lineWidth: 1))
-
-            if mode != .stella {
-                HStack(spacing: 4) {
-                    ForEach(2...4, id: \.self) { n in
-                        Button { paneCount = n } label: {
-                            Text("\(n)").font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(paneCount == n ? Theme.textPrimary : Theme.textSecondary)
-                                .frame(width: 30, height: 30)
-                                .background(paneCount == n ? Theme.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(n) panes")
-                    }
+            Menu {
+                Picker("Columns", selection: $paneCount) {
+                    ForEach(2...4, id: \.self) { Text("\($0) columns").tag($0) }
                 }
+            } label: {
+                Image(systemName: "square.split.2x1")
+                    .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel("Number of columns")
         }
-        .padding(.leading, 4)
-        .padding(.trailing, 14)
-        .frame(height: 52)
+        .padding(.leading, 4).padding(.trailing, 6)
+        .frame(height: 48)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 
-    private func modeButton(_ m: NRMode) -> some View {
-        Button { withAnimation(.easeOut(duration: 0.18)) { setMode(m) } } label: {
-            Text(m.title).font(.system(size: 14, weight: mode == m ? .medium : .regular))
-                .foregroundStyle(mode == m ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, 10).frame(height: 32)
-                .background(mode == m ? Theme.bgHover : .clear, in: RoundedRectangle(cornerRadius: 7))
-        }
-        .buttonStyle(.plain)
+    private func iconButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17)).foregroundStyle(Theme.textPrimary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
-    private var phoneSwitcher: some View {
-        HStack(spacing: 4) {
-            segment("Stella chat", on: phoneShowsChat) { phoneShowsChat = true }
-            segment(mode == .map ? "Map" : "Terminals / map", on: !phoneShowsChat) { phoneShowsChat = false }
-        }
-        .padding(4)
-        .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-    }
-
-    private func segment(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: { withAnimation(.easeOut(duration: 0.18)) { action() } }) {
-            Text(title).font(.system(size: 15, weight: on ? .medium : .regular))
-                .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
-                .frame(maxWidth: .infinity).frame(height: 38)
-                .background(on ? Theme.bgHover : .clear, in: RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Content
-    // One ContentView instance for the life of the session; its frame changes with the mode.
-
+    // One ContentView for the whole session; only its frame changes.
     @ViewBuilder
     private func content(width: CGFloat, wide: Bool) -> some View {
-        let chatVisible = mode == .stella || wide || phoneShowsChat
-        let panesVisible = mode != .stella && (wide || !phoneShowsChat)
-        let chatWidth: CGFloat = mode == .stella ? width : (wide ? min(340, width * 0.32) : width)
+        let chatVisible = mode == .stella || wide || phonePage == 0
+        let panesVisible = mode != .stella && (wide || phonePage == 1)
+        let chatWidth: CGFloat = mode == .stella || !wide ? width : min(360, width * 0.3)
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if mode != .stella { projectDirectory }
-                ContentView()
-            }
-            .frame(width: chatVisible ? chatWidth : 0)
-            .opacity(chatVisible ? 1 : 0)
-            .clipped()
-            .allowsHitTesting(chatVisible)
-            .accessibilityHidden(!chatVisible)
-
+            ContentView()
+                .frame(width: chatVisible ? chatWidth : 0)
+                .opacity(chatVisible ? 1 : 0)
+                .clipped()
+                .allowsHitTesting(chatVisible)
+                .accessibilityHidden(!chatVisible)
             if panesVisible {
-                if mode != .stella && wide { Rectangle().fill(Theme.border).frame(width: 1) }
+                if wide { Rectangle().fill(Theme.border).frame(width: 1) }
                 panes(wide: wide)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var projectDirectory: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("PROJECTS / CHAT DIRECTORY")
-                .font(Theme.mono(10, weight: .medium)).tracking(1.5)
-                .foregroundStyle(Theme.textTertiary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(workspace.sources(count: workspace.graphs.count + 1).filter {
-                        if case .empty = $0 { return false }; return true
-                    }) { s in
-                        let on = workspace.selectedProject == s.id
-                        Button { workspace.selectedProject = on ? nil : s.id } label: {
-                            Text(s.title).font(.system(size: 13, weight: on ? .medium : .regular))
-                                .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
-                                .lineLimit(1)
-                                .padding(.horizontal, 10).frame(height: 30)
-                                .background(on ? Theme.bgHover : .clear, in: RoundedRectangle(cornerRadius: 7))
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-            Text("Shared strategic conversation · selecting a project focuses it, it does not split the chat")
-                .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-    }
-
     @ViewBuilder
     private func panes(wide: Bool) -> some View {
-        let sources = workspace.sources(count: paneCount)
-        if wide {
+        let all = workspace.sources(count: paneCount)
+        let sources = expanded.flatMap { id in all.filter { $0.id == id } }.flatMap { $0.isEmpty ? nil : $0 } ?? all
+        if wide || sources.count == 1 {
             HStack(spacing: 0) {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { Rectangle().fill(Theme.border).frame(width: 1) }
-                    NRPane(source: s, showsMap: binding(for: s, index: i))
-                        .frame(maxWidth: .infinity)
+                    column(s, i).frame(maxWidth: .infinity)
                 }
             }
         } else {
             TabView {
-                ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
-                    NRPane(source: s, showsMap: binding(for: s, index: i))
-                }
+                ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in column(s, i) }
             }
-            .tabViewStyle(.page(indexDisplayMode: .always))
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
     }
 
-    private func binding(for s: NRPaneSource, index: Int) -> Binding<Bool> {
-        Binding(
-            get: { workspace.paneView[s.id] ?? (mode == .map && index == 0) },
-            set: { workspace.paneView[s.id] = $0 }
-        )
+    private func column(_ s: NRPaneSource, _ i: Int) -> some View {
+        NRPane(source: s,
+               showsMap: Binding(get: { workspace.paneView[s.id] ?? (mode == .map) },
+                                 set: { workspace.paneView[s.id] = $0 }),
+               isExpanded: expanded == s.id,
+               toggleExpand: { withAnimation(.easeOut(duration: 0.2)) { expanded = expanded == s.id ? nil : s.id } })
     }
 
     private func setMode(_ m: NRMode) {
         mode = m
-        if m == .map {
-            phoneShowsChat = false
-            if let first = workspace.sources(count: 1).first { workspace.paneView[first.id] = true }
-        } else if m == .multi {
-            phoneShowsChat = false
-        }
+        expanded = nil
+        phonePage = m == .stella ? 0 : 1
+        for s in workspace.sources(count: paneCount) { workspace.paneView[s.id] = (m == .map) }
     }
 
     // MARK: Drawer
@@ -312,13 +240,10 @@ struct NetRunnerRoot: View {
     @ViewBuilder private var drawerOverlay: some View {
         ZStack(alignment: .leading) {
             if showDrawer {
-                Color.black.opacity(0.6).ignoresSafeArea()
-                    .onTapGesture { closeDrawer() }
+                Color.black.opacity(0.55).ignoresSafeArea()
+                    .onTapGesture { showDrawer = false }
                     .transition(.opacity)
-                drawer
-                    .frame(width: 300)
-                    .transition(.move(edge: .leading))
-                    .gesture(DragGesture().onEnded { if $0.translation.width < -40 { closeDrawer() } })
+                drawer.frame(width: 280).transition(.move(edge: .leading))
             }
         }
         .animation(.easeOut(duration: 0.2), value: showDrawer)
@@ -326,448 +251,613 @@ struct NetRunnerRoot: View {
 
     private var drawer: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(">_ NETRUNNER").font(Theme.mono(14, weight: .bold)).tracking(2).foregroundStyle(Theme.accent)
-                Spacer()
-                Button { closeDrawer() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary).frame(width: 44, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel("Close navigation")
-            }
-            .padding(.leading, 20).padding(.trailing, 6).padding(.top, 8)
-            rule
-            eyebrow("PRIMARY")
-            drawerRow("Stella Chat", "sparkle", on: mode == .stella) { setMode(.stella) }
-            drawerRow("Multi-Terminal", "rectangle.split.3x1", on: mode == .multi) { setMode(.multi) }
-            drawerRow("Cyberdeck Map", "point.3.connected.trianglepath.dotted", on: mode == .map) { setMode(.map) }
-            rule
-            eyebrow("SUPPORTING CAPABILITIES")
-            drawerRow("Graph drafts", "square.and.pencil", on: false) { post(.nrOpenGraphStudio) }
-            drawerRow("Knowledge & history", "clock.arrow.circlepath", on: false) { post(.nrOpenHistory) }
-            drawerRow("Settings", "slider.horizontal.3", on: false) { post(.nrOpenSettings) }
-            Text("Internet, devices and infrastructure are reached through Stella, not separate tabs.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                .padding(.horizontal, 20).padding(.top, 8)
-                .fixedSize(horizontal: false, vertical: true)
+            Text("NETRUNNER")
+                .font(Theme.mono(13, weight: .semibold)).tracking(3)
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
+            row("Stella", on: mode == .stella) { setMode(.stella) }
+            row("Multi-Terminal", on: mode == .multi) { setMode(.multi) }
+            row("Cyberdeck Map", on: mode == .map) { setMode(.map) }
+            Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
+            row("History", on: false) { post(.nrOpenHistory) }
+            row("Settings", on: false) { post(.nrOpenSettings) }
+            if quickhackEnabled { row("Quickhack", on: false) { showQuickhack = true } }
             Spacer()
-            rule
-            drawerRow("Lock NetRunner", "lock", on: false) { StellaAppLock.shared.lock() }
-            Text("Three primary interfaces · one persistent conversation")
-                .font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
-                .padding(.horizontal, 20).padding(.bottom, 14)
+            row("Lock", on: false) { StellaAppLock.shared.lock() }
+                .padding(.bottom, 12)
         }
-        .frame(maxHeight: .infinity)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.bgElevated.ignoresSafeArea())
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).ignoresSafeArea() }
     }
 
-    private var rule: some View { Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 10) }
-
-    private func eyebrow(_ t: String) -> some View {
-        Text(t).font(Theme.mono(10, weight: .medium)).tracking(1.5)
-            .foregroundStyle(Theme.textTertiary).padding(.horizontal, 20).padding(.bottom, 4)
-    }
-
-    private func drawerRow(_ title: String, _ symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button {
-            closeDrawer()
+            showDrawer = false
             action()
         } label: {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).font(.system(size: 15)).frame(width: 22)
-                    .foregroundStyle(on ? Theme.accent : Theme.textSecondary)
-                Text(title).font(.system(size: 16, weight: on ? .medium : .regular))
-                    .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
-                Spacer()
-            }
-            .padding(.horizontal, 20).frame(height: 46)
-            .background(on ? Theme.bgHover : .clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+            Text(title)
+                .font(.system(size: 17, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 22).frame(height: 46)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
-    private func closeDrawer() { withAnimation(.easeOut(duration: 0.2)) { showDrawer = false } }
     private func post(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: nil) }
 }
 
-// MARK: - Pane
+// MARK: - Column (terminal or map)
 
 struct NRPane: View {
     let source: NRPaneSource
     @Binding var showsMap: Bool
+    var isExpanded: Bool = false
+    var toggleExpand: () -> Void = {}
     @StateObject private var probe = LockTerminalProbe()
-    @State private var selectedNode: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Group {
-                if showsMap { mapBody } else { terminalBody }
+            HStack(spacing: 4) {
+                Button(action: toggleExpand) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(source.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.textPrimary).lineLimit(1)
+                        Text(source.agent)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textTertiary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(source.title), \(isExpanded ? "collapse" : "expand")")
+                Button { showsMap.toggle() } label: {
+                    Image(systemName: showsMap ? "terminal" : "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 14))
+                        .foregroundStyle(showsMap ? Theme.textPrimary : Theme.textTertiary)
+                        .frame(width: 40, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsMap ? "Show terminal" : "Show map")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Rectangle().fill(Theme.border).frame(height: 1)
-            Text(footer)
-                .font(Theme.mono(10, weight: .medium)).tracking(1)
-                .foregroundStyle(Theme.textTertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12).frame(height: 30)
+            .padding(.leading, 14).padding(.trailing, 4)
+            .frame(height: 54)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+            if showsMap { mapBody } else { terminal }
         }
         .background(Theme.bg)
         .task { if case .device = source { probe.start(biometryMethod: "", biometryMessage: "") } }
         .onDisappear { probe.stop() }
     }
 
-    private var footer: String {
-        switch source {
-        case .device: return "LOCAL OBSERVATION · THIS IPHONE"
-        case .graph: return "LOCAL DRAFT · NOT DISPATCHED"
-        case .empty: return "NO SESSION REGISTERED"
-        }
-    }
-
-    private var identity: (String, String, Color) {
-        switch source {
-        case .device: return ("Stella · Local tools", "Observing", Theme.accentGreen)
-        case .graph(let g):
-            let accepted = g.nodes.filter { $0.state == .accepted }.count
-            let blocked = g.nodes.contains { $0.state == .blocked }
-            if blocked { return ("Planning draft", "Blocked node", Theme.warning) }
-            return ("Planning draft", "\(accepted) / \(g.nodes.count) nodes accepted", Theme.textSecondary)
-        case .empty: return ("No executor", "Waiting for an ARC session", Theme.textTertiary)
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(source.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                Spacer()
-                Circle().fill(identity.2).frame(width: 7, height: 7)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(identity.0).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                Text(identity.1).font(.system(size: 13)).foregroundStyle(identity.2)
-            }
-            HStack(spacing: 4) {
-                toggle("Terminal", on: !showsMap) { showsMap = false }
-                toggle("Map", on: showsMap) { showsMap = true }
-            }
-            .padding(3)
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 1))
-        }
-        .padding(12)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-    }
-
-    private func toggle(_ t: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(t).font(.system(size: 14, weight: on ? .medium : .regular))
-                .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
-                .frame(maxWidth: .infinity).frame(height: 34)
-                .background(on ? Theme.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
-        }.buttonStyle(.plain)
-    }
-
-    // Terminal: real lines only.
     private var lines: [(String, Color)] {
         switch source {
         case .device:
-            var l: [(String, Color)] = [("$ observe --local", Theme.textPrimary)]
-            for s in [probe.networkLine] + probe.lines where s.id != "arc" && s.id != "feed" && s.id != "bio" {
-                let c: Color = s.level == .ok ? Theme.accentGreen : s.level == .warn ? Theme.warning : s.level == .fail ? Theme.accent : Theme.textSecondary
-                l.append(("[\(s.level.rawValue.trimmingCharacters(in: .whitespaces))] \(s.label.lowercased()): \(s.value.lowercased())", c))
+            var l: [(String, Color)] = [("$ status", Theme.textPrimary)]
+            for s in [probe.networkLine] + probe.lines where !["arc", "feed", "bio"].contains(s.id) {
+                l.append(("\(s.label.lowercased())  \(s.value.lowercased())",
+                          s.level == .warn ? Theme.warning : s.level == .fail ? Theme.accent : Theme.textSecondary))
             }
             return l
         case .graph(let g):
-            var l: [(String, Color)] = [("$ graph open \"\(g.title)\"", Theme.textPrimary)]
+            var l: [(String, Color)] = [("$ plan \(g.title.lowercased())", Theme.textPrimary)]
             for n in g.nodes {
-                let c: Color = n.state == .accepted ? Theme.accentGreen : n.state == .blocked || n.state == .rejected ? Theme.warning : Theme.textSecondary
-                l.append(("[\(n.state.rawValue.uppercased())] \(n.kind.rawValue) · \(n.title)", c))
+                l.append(("\(n.state.rawValue)  \(n.title)",
+                          n.state == .accepted ? Theme.accentGreen : n.state == .blocked ? Theme.warning : Theme.textSecondary))
             }
-            l.append(("no execution session · draft only", Theme.textTertiary))
+            l.append(("draft only · nothing dispatched", Theme.textTertiary))
             return l
         case .empty:
-            return [("$ session list", Theme.textPrimary),
-                    ("no authorized session is registered for this pane", Theme.textTertiary),
-                    ("connect an ARC session adapter to stream a real transcript here", Theme.textTertiary)]
+            return [("no session", Theme.textTertiary),
+                    ("link a Claude Code, ChatGPT or ARC session in Settings", Theme.textTertiary)]
         }
     }
 
-    private var terminalBody: some View {
+    private var terminal: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.0).font(Theme.mono(13)).foregroundStyle(line.1)
+                    Text(line.0).font(Theme.mono(12)).foregroundStyle(line.1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                 }
-                if case .graph(let g) = source { evidence(g) }
-                Text("_").font(Theme.mono(13, weight: .bold)).foregroundStyle(Theme.accent)
             }
-            .padding(12)
+            .padding(14)
         }
     }
 
-    private func evidence(_ g: NetRunnerGoalGraph) -> some View {
-        VStack(spacing: 0) {
-            row("Execution evidence", nil, bold: true)
-            Rectangle().fill(Theme.border).frame(height: 1)
-            row("Accepted nodes", "\(g.nodes.filter { $0.state == .accepted }.count) / \(g.nodes.count)")
-            Rectangle().fill(Theme.border).frame(height: 1)
-            row("Scope", "not dispatched")
-        }
-        .background(Theme.bgElevated)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .padding(.top, 6)
-    }
-
-    private func row(_ l: String, _ r: String?, bold: Bool = false) -> some View {
-        HStack {
-            Text(l).font(.system(size: 13, weight: bold ? .semibold : .regular)).foregroundStyle(bold ? Theme.textPrimary : Theme.textSecondary)
-            Spacer()
-            if let r { Text(r).font(.system(size: 13)).foregroundStyle(Theme.textSecondary) }
-        }.padding(.horizontal, 12).frame(height: 38)
-    }
-
-    // Map: vertical anchored layout of the real graph.
     @ViewBuilder private var mapBody: some View {
-        switch source {
-        case .graph(let g): graphMap(g)
-        default:
-            VStack(alignment: .leading, spacing: 10) {
-                Text("GRAPH · NONE").font(Theme.mono(10, weight: .medium)).tracking(1.5).foregroundStyle(Theme.textTertiary)
-                Text("No goal graph for this pane yet. Ask Stella to draft starting and end conditions, or open Graph drafts from the menu.")
-                    .font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.padding(14)
+        if case .graph(let g) = source {
+            NRWebGraph(graph: g)
+        } else {
+            Text("No plan yet. Ask Stella to draft one.")
+                .font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
+                .multilineTextAlignment(.center).padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
 
-    private func ordered(_ g: NetRunnerGoalGraph) -> [NetRunnerGraphNode] {
-        g.nodes.filter { $0.kind == .start } + g.nodes.filter { $0.kind == .middle } + g.nodes.filter { $0.kind == .end }
+// MARK: - Cyberdeck Map (web graph)
+
+struct NRWebGraph: View {
+    let graph: NetRunnerGoalGraph
+
+    private struct GNode: Identifiable { let id: UUID; let title: String; let kind: Kind; let node: NetRunnerGraphNode? }
+    private enum Kind { case objective, start, middle, sub, end }
+    private struct GEdge { let a: UUID; let b: UUID; let style: Style }
+    private enum Style { case link, execution, conditional, feedback }
+
+    @State private var pos: [UUID: CGPoint] = [:]
+    @State private var dragOrigin: [UUID: CGPoint] = [:]
+    @State private var selected: UUID?
+    @State private var collapsed: Set<UUID> = []
+    @State private var scale: CGFloat = 1
+    @State private var baseScale: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var basePan: CGSize = .zero
+
+    private var objectiveID: UUID { graph.id }
+
+    private var allNodes: [GNode] {
+        var n = [GNode(id: objectiveID, title: graph.title, kind: .objective, node: nil)]
+        for g in graph.nodes {
+            let k: Kind = g.kind == .start ? .start : g.kind == .end ? .end : (g.parent == nil ? .middle : .sub)
+            n.append(GNode(id: g.id, title: g.title, kind: k, node: g))
+        }
+        return n
     }
 
-    private func graphMap(_ g: NetRunnerGoalGraph) -> some View {
-        let nodes = ordered(g)
-        let hasReassess = g.edges.contains { $0.condition == .failure || $0.condition == .reassess }
-        let sel = nodes.first { $0.id == selectedNode }
-        return VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("GRAPH · LOCAL DRAFT").font(Theme.mono(10, weight: .medium)).tracking(1.5)
-                        .foregroundStyle(Theme.textTertiary).padding(.bottom, 12)
-                    HStack(alignment: .top, spacing: 10) {
-                        if hasReassess {
-                            Rectangle().strokeBorder(Theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                                .frame(width: 12).padding(.vertical, 30)
-                        }
-                        VStack(spacing: 0) {
-                            ForEach(Array(nodes.enumerated()), id: \.element.id) { i, n in
-                                if i > 0 { Rectangle().fill(Theme.border).frame(width: 1, height: 16) }
-                                nodeCard(n)
-                            }
-                        }
-                    }
-                    if hasReassess {
-                        Text("↺ Reassess on evidence mismatch").font(.system(size: 12)).foregroundStyle(Theme.accent).padding(.top, 10)
+    private var hidden: Set<UUID> {
+        var h = Set<UUID>()
+        var frontier = collapsed
+        while !frontier.isEmpty {
+            let kids = Set(graph.nodes.filter { $0.parent.map(frontier.contains) ?? false }.map(\.id))
+            frontier = kids.subtracting(h); h.formUnion(kids)
+        }
+        return h
+    }
+
+    private var allEdges: [GEdge] {
+        var e: [GEdge] = []
+        for g in graph.nodes {
+            e.append(GEdge(a: g.parent ?? objectiveID, b: g.id, style: .link))
+        }
+        for x in graph.edges {
+            let s: Style
+            switch x.condition {
+            case .advance: s = .execution
+            case .dependency: s = .link
+            case .success: s = .conditional
+            case .failure, .reassess: s = .feedback
+            }
+            e.append(GEdge(a: x.from, b: x.to, style: s))
+        }
+        return e
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            let hide = hidden
+            let nodes = allNodes.filter { !hide.contains($0.id) }
+            let edges = allEdges.filter { !hide.contains($0.a) && !hide.contains($0.b) }
+            ZStack {
+                Theme.bg
+                    .contentShape(Rectangle())
+                    .onTapGesture { selected = nil }
+                Canvas { ctx, _ in
+                    for e in edges {
+                        guard let a = screen(pos[e.a], size), let b = screen(pos[e.b], size) else { continue }
+                        var p = Path(); p.move(to: a)
+                        if e.style == .feedback {
+                            let m = CGPoint(x: (a.x + b.x) / 2 + (b.y - a.y) * 0.3, y: (a.y + b.y) / 2 - (b.x - a.x) * 0.3)
+                            p.addQuadCurve(to: b, control: m)
+                        } else { p.addLine(to: b) }
+                        let on = selected == e.a || selected == e.b
+                        let color: Color = e.style == .feedback ? Theme.accent : e.style == .conditional ? Theme.warning : Theme.textSecondary
+                        let dash: [CGFloat] = e.style == .conditional ? [3, 3] : []
+                        ctx.stroke(p, with: .color(color.opacity(on ? 0.9 : (e.style == .link ? 0.25 : 0.5))),
+                                   style: StrokeStyle(lineWidth: on ? 1.2 : 0.8, dash: dash))
                     }
                 }
-                .padding(14)
-            }
-            .background(dots)
-            if let n = sel {
-                Rectangle().fill(Theme.border).frame(height: 1)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("SELECTED NODE").font(Theme.mono(10, weight: .medium)).tracking(1.5).foregroundStyle(Theme.textTertiary)
-                    Text(n.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                    Text(n.plan.isEmpty ? "No plan text yet." : n.plan).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(3)
-                    if !n.acceptance.isEmpty {
-                        Text("Acceptance: " + n.acceptance).font(.system(size: 12)).foregroundStyle(Theme.textTertiary).lineLimit(2)
-                    }
-                    HStack(spacing: 8) {
-                        pill("+ Condition via Stella") {
-                            ask("For the \"\(g.title)\" graph, help me add a condition to the node \"\(n.title)\". Ask me what evidence should trigger it.")
-                        }
-                        pill("Challenge") {
-                            ask("Challenge the node \"\(n.title)\" in the \"\(g.title)\" graph. What assumptions could be wrong, and what would falsify it?")
-                        }
-                    }.padding(.top, 4)
+                .allowsHitTesting(false)
+                ForEach(nodes) { n in
+                    if let p = screen(pos[n.id], size) { nodeView(n).position(p) }
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .gesture(SimultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { scale = min(3, max(0.4, baseScale * $0.magnification)) }
+                    .onEnded { _ in baseScale = scale },
+                DragGesture(minimumDistance: 10)
+                    .onChanged { pan = CGSize(width: basePan.width + $0.translation.width, height: basePan.height + $0.translation.height) }
+                    .onEnded { _ in basePan = pan }
+            ))
+            .overlay(alignment: .bottom) { inspector }
+            .onAppear { if pos.isEmpty { pos = layout(size) } }
+            .onChange(of: graph) { _, _ in pos = layout(size) }
+            .clipped()
         }
     }
 
-    private func nodeCard(_ n: NetRunnerGraphNode) -> some View {
-        let on = n.id == selectedNode
-        let stroke: Color = on ? Theme.accent : n.kind == .start ? Theme.accentGreen.opacity(0.7) : Theme.border
-        return Button { selectedNode = on ? nil : n.id } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(n.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(2)
-                Text("\(n.role.rawValue) · \(n.state.rawValue)").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            }
-            .frame(maxWidth: 240, alignment: .leading)
-            .padding(12)
-            .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(stroke, style: StrokeStyle(lineWidth: 1, dash: n.kind == .end ? [4, 3] : [])))
+    private func screen(_ p: CGPoint?, _ size: CGSize) -> CGPoint? {
+        guard let p else { return nil }
+        return CGPoint(x: size.width / 2 + p.x * scale + pan.width, y: size.height / 2 + p.y * scale + pan.height)
+    }
+
+    private func radius(_ k: Kind) -> CGFloat {
+        switch k { case .objective: return 9; case .middle: return 6; case .start, .end: return 5.5; case .sub: return 4 }
+    }
+
+    private func color(_ n: GNode) -> Color {
+        if n.node?.state == .blocked || n.node?.state == .rejected { return Theme.warning }
+        if n.node?.state == .accepted { return Theme.accentGreen }
+        switch n.kind {
+        case .objective, .end: return Theme.textPrimary
+        case .start: return Theme.accentGreen.opacity(0.85)
+        case .middle: return Theme.textSecondary
+        case .sub: return Theme.textTertiary
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(n.title), \(n.kind.rawValue), \(n.state.rawValue)")
     }
 
-    private func pill(_ t: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(t).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 12).frame(height: 36)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 1))
-        }.buttonStyle(.plain)
-    }
-
-    private var dots: some View {
-        Canvas { ctx, size in
-            var y: CGFloat = 8
-            while y < size.height {
-                var x: CGFloat = 8
-                while x < size.width {
-                    ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.2, height: 1.2)), with: .color(Theme.border))
-                    x += 14
+    private func nodeView(_ n: GNode) -> some View {
+        let r = radius(n.kind)
+        let on = selected == n.id
+        let hasKids = graph.nodes.contains { $0.parent == n.id }
+        return VStack(spacing: 4) {
+            ZStack {
+                if n.kind == .end {
+                    Circle().strokeBorder(color(n), lineWidth: 1.2).frame(width: r * 2, height: r * 2)
+                } else {
+                    Circle().fill(color(n)).frame(width: r * 2, height: r * 2)
                 }
-                y += 14
+                if on { Circle().strokeBorder(Theme.accent, lineWidth: 1.2).frame(width: r * 2 + 8, height: r * 2 + 8) }
+                if collapsed.contains(n.id) {
+                    Circle().strokeBorder(Theme.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        .frame(width: r * 2 + 8, height: r * 2 + 8)
+                }
             }
+            Text(n.title)
+                .font(.system(size: n.kind == .objective ? 12 : 10, weight: n.kind == .objective ? .semibold : .regular))
+                .foregroundStyle(on || n.kind == .objective ? Theme.textPrimary : Theme.textSecondary)
+                .lineLimit(1).fixedSize()
         }
+        .padding(10)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            guard hasKids else { return }
+            if collapsed.contains(n.id) { collapsed.remove(n.id) } else { collapsed.insert(n.id) }
+        }
+        .onTapGesture { selected = n.id }
+        .highPriorityGesture(DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                guard n.kind != .objective else { return }
+                let origin = dragOrigin[n.id] ?? pos[n.id] ?? .zero
+                dragOrigin[n.id] = origin
+                pos[n.id] = CGPoint(x: origin.x + v.translation.width / scale, y: origin.y + v.translation.height / scale)
+            }
+            .onEnded { _ in dragOrigin[n.id] = nil })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(n.title), \(n.node?.state.rawValue ?? "objective")")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder private var inspector: some View {
+        if let id = selected, let n = allNodes.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(kindLabel(n)).font(Theme.mono(10, weight: .medium)).tracking(1.4).foregroundStyle(Theme.textTertiary)
+                Text(n.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                if let g = n.node {
+                    if !g.plan.isEmpty { Text(g.plan).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(3) }
+                    if !g.acceptance.isEmpty { Text("Done when: " + g.acceptance).font(.system(size: 12)).foregroundStyle(Theme.textTertiary).lineLimit(2) }
+                }
+                HStack(spacing: 18) {
+                    link("Challenge") { ask("Challenge \"\(n.title)\" in the \(graph.title) plan. What could be wrong, and what would prove it?") }
+                    link("Revise with Stella") { ask("Help me revise \"\(n.title)\" in the \(graph.title) plan. Ask me what should change.") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Theme.bgElevated)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+        }
+    }
+
+    private func kindLabel(_ n: GNode) -> String {
+        let k: String
+        switch n.kind {
+        case .objective: k = "OBJECTIVE"
+        case .start: k = "STARTING CONDITION"
+        case .middle: k = "PLAN"
+        case .sub: k = "SUBPLAN"
+        case .end: k = "END CONDITION"
+        }
+        return n.node.map { "\(k) · \($0.state.rawValue.uppercased())" } ?? k
+    }
+
+    private func link(_ t: String, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) { Text(t).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent).frame(height: 36) }
+            .buttonStyle(.plain)
     }
 
     private func ask(_ text: String) {
         NotificationCenter.default.post(name: .nrSendPrompt, object: nil, userInfo: ["text": text])
     }
+
+    /// Deterministic force-directed layout, origin at the canvas center.
+    private func layout(_ size: CGSize) -> [UUID: CGPoint] {
+        let nodes = allNodes
+        let edges = allEdges
+        let span = max(120, min(size.width, size.height) * 0.36)
+        var p: [UUID: CGPoint] = [:]
+        for (i, n) in nodes.enumerated() {
+            if n.kind == .objective { p[n.id] = .zero; continue }
+            let a = Double(i) * 2.399963
+            let r = span * CGFloat(0.35 + 0.65 * Double(i) / Double(max(1, nodes.count)))
+            p[n.id] = CGPoint(x: CGFloat(cos(a)) * r, y: CGFloat(sin(a)) * r)
+        }
+        let ideal = span * 0.42
+        for _ in 0..<260 {
+            var f: [UUID: CGPoint] = [:]
+            for i in 0..<nodes.count {
+                for j in (i + 1)..<nodes.count {
+                    let a = p[nodes[i].id]!, b = p[nodes[j].id]!
+                    var dx = a.x - b.x, dy = a.y - b.y
+                    if abs(dx) + abs(dy) < 0.01 { dx = 0.5; dy = 0.3 }
+                    let d2 = max(dx * dx + dy * dy, 1), d = sqrt(d2)
+                    let k = ideal * ideal / d2 * 1.2
+                    f[nodes[i].id, default: .zero].x += dx / d * k; f[nodes[i].id, default: .zero].y += dy / d * k
+                    f[nodes[j].id, default: .zero].x -= dx / d * k; f[nodes[j].id, default: .zero].y -= dy / d * k
+                }
+            }
+            for e in edges {
+                guard let a = p[e.a], let b = p[e.b] else { continue }
+                let dx = b.x - a.x, dy = b.y - a.y, d = max(sqrt(dx * dx + dy * dy), 1)
+                let k = (d - ideal) * 0.06
+                f[e.a, default: .zero].x += dx / d * k; f[e.a, default: .zero].y += dy / d * k
+                f[e.b, default: .zero].x -= dx / d * k; f[e.b, default: .zero].y -= dy / d * k
+            }
+            for n in nodes where n.kind != .objective {
+                var q = p[n.id]!
+                let fv = f[n.id] ?? .zero
+                q.x += max(-5, min(5, fv.x - q.x * 0.01))
+                q.y += max(-5, min(5, fv.y - q.y * 0.01))
+                p[n.id] = q
+            }
+        }
+        return p
+    }
 }
 
-// MARK: - Stella opening briefing (Human Node, local evidence only)
+// MARK: - Stella's opening (Human Node, local evidence only)
 
 struct StellaBriefingView: View {
     let engine: AgentEngine
     let onPrompt: (String) -> Void
     let onOpenModels: () -> Void
-
-    @StateObject private var probe = LockTerminalProbe()
     @StateObject private var work = NRWorkspaceModel()
 
     private var previous: Date? { UserDefaults.standard.object(forKey: "netrunner.lock.previousUnlockAt") as? Date }
-    private var offline: Bool { probe.networkLine.value.contains("OFFLINE") }
+    private var modelInstalled: Bool { engine.modelCanLoad(engine.catalog.selectedModel.id) }
     private var lastConversation: ChatSessionSummary? {
         engine.sessionStore.sessionSummaries
             .filter { $0.id != engine.sessionStore.currentSessionID }
             .max(by: { $0.updatedAt < $1.updatedAt })
     }
-    private var modelName: String { engine.catalog.selectedModel.displayName }
-    private var modelInstalled: Bool { engine.modelCanLoad(engine.catalog.selectedModel.id) }
 
-    private var opening: String {
+    private var heading: String { previous == nil ? "Hi, I'm Stella." : "Welcome back." }
+
+    private var update: String {
+        if !modelInstalled { return "I can't think on this iPhone yet because my model isn't downloaded." }
         var parts: [String] = []
-        if let p = previous { parts.append("Welcome back. Your last session was \(LockTerminalProbe.ago(p).lowercased()).") }
-        else { parts.append("Welcome to NetRunner.") }
-        if !modelInstalled {
-            parts.append("I can't think offline yet: \(modelName) isn't on this phone. That's the first thing to fix.")
-        } else if work.graphs.isEmpty {
-            parts.append("There are no plans on this device yet. Tell me an objective and I'll help you define where we're starting and what done looks like.")
-        } else {
-            parts.append("I have \(work.graphs.count) local plan\(work.graphs.count == 1 ? "" : "s"). Nothing has been dispatched.")
+        if !work.graphs.isEmpty {
+            parts.append("You have \(work.graphs.count) plan\(work.graphs.count == 1 ? "" : "s") drafted. Nothing is running.")
         }
-        parts.append("No ARC feed is linked, so I can only speak to what's on this phone.")
+        if let last = lastConversation { parts.append("We last talked about \u{201C}\(last.title)\u{201D}.") }
+        if parts.isEmpty { parts.append("Nothing new has reached me. No projects are linked yet.") }
         return parts.joined(separator: " ")
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Where should we focus?")
-                    .font(.system(size: 28, weight: .semibold))
+        VStack(alignment: .leading, spacing: 14) {
+            Text(heading)
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+            Text(update)
+                .font(.system(size: 17))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+            if !modelInstalled {
+                Button(action: onOpenModels) {
+                    Text("Download model").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.accent)
+                }.buttonStyle(.plain)
+            } else {
+                Text("What should we focus on?")
+                    .font(.system(size: 17))
                     .foregroundStyle(Theme.textPrimary)
-                    .padding(.bottom, 18)
-                Text("STELLA").font(Theme.mono(10, weight: .medium)).tracking(1.5)
-                    .foregroundStyle(Theme.textTertiary).padding(.bottom, 6)
-                Text(opening)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 18)
-
-                VStack(spacing: 0) {
-                    cardRow(title: "Human Node · briefing", status: nil, color: Theme.textPrimary, header: true)
-                    line
-                    Button(action: modelInstalled ? {} : onOpenModels) {
-                        cardRow(title: modelName,
-                                status: engine.isModelLoaded ? "Ready" : modelInstalled ? "Loading" : "Download",
-                                color: engine.isModelLoaded ? Theme.accentGreen : modelInstalled ? Theme.warning : Theme.accent)
-                    }.buttonStyle(.plain).disabled(modelInstalled)
-                    line
-                    cardRow(title: "Network", status: offline ? "Air-gapped" : "Connected",
-                            color: Theme.textSecondary)
-                    line
-                    cardRow(title: "Local plans", status: work.graphs.isEmpty ? "None" : "\(work.graphs.count) draft\(work.graphs.count == 1 ? "" : "s")",
-                            color: work.graphs.isEmpty ? Theme.textTertiary : Theme.textSecondary)
-                    if let last = lastConversation {
-                        line
-                        Button { engine.loadSession(id: last.id) } label: {
-                            cardRow(title: last.title, status: "Resume", color: Theme.warning)
-                        }.buttonStyle(.plain)
-                    }
-                    line
-                    cardRow(title: "ARC", status: "Not linked", color: Theme.textTertiary)
-                }
-                .background(Theme.bgElevated)
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                VStack(spacing: 8) {
-                    suggestion("Help me define an objective: where we are and what done looks like")
-                    suggestion("Challenge my plan for today")
-                    suggestion("Check this phone's storage, battery and network")
-                }
-                .padding(.top, 22)
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 22)
-            .padding(.bottom, 24)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            Spacer()
         }
-        .task {
-            probe.start(biometryMethod: "", biometryMessage: "")
-            await work.reload()
-        }
-        .onDisappear { probe.stop() }
-    }
-
-    private var line: some View { Rectangle().fill(Theme.border).frame(height: 1) }
-
-    private func cardRow(title: String, status: String?, color: Color, header: Bool = false) -> some View {
-        HStack {
-            Text(title).font(.system(size: 15, weight: header ? .semibold : .regular))
-                .foregroundStyle(Theme.textPrimary).lineLimit(1)
-            Spacer(minLength: 12)
-            if let status { Text(status).font(.system(size: 15)).foregroundStyle(color) }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        .contentShape(Rectangle())
-    }
-
-    private func suggestion(_ text: String) -> some View {
-        Button { onPrompt(text) } label: {
-            HStack {
-                Text(text).font(.system(size: 15)).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textTertiary)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 28)
+        .padding(.top, 48)
+        .frame(maxWidth: 680, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .task { await work.reload() }
     }
 }
+
+// MARK: - Settings (native list)
+
+struct NRSettingsView: View {
+    @Bindable var engine: AgentEngine
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
+    @State private var authMessage = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    NavigationLink("Intelligence & Models") { NRIntelligenceSettings(engine: engine) }
+                    NavigationLink("Memory & Knowledge") { NRMemorySettings(engine: engine, close: { dismiss() }) }
+                    NavigationLink("Voice & Accessibility") { NRVoiceSettings(engine: engine) }
+                }
+                Section {
+                    NavigationLink("ARC & Cloud") { RemoteMacSettingsView(engine: engine) }
+                    NavigationLink("Accounts & Integrations") { SkillsManagerView(engine: engine) }
+                    NavigationLink("Devices & Hardware") { NRDevicesSettings() }
+                }
+                Section {
+                    NavigationLink("Privacy & Security") { NRPrivacySettings(close: { dismiss() }) }
+                    Toggle("Quickhack Mode", isOn: Binding(get: { quickhackEnabled }, set: setQuickhack))
+                        .tint(Theme.accent)
+                } footer: {
+                    Text(authMessage.isEmpty ? "Adds tools for networks and devices you own or are authorized to test. Off by default." : authMessage)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func setQuickhack(_ on: Bool) {
+        guard on else { quickhackEnabled = false; return }
+        let ctx = LAContext()
+        var err: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            authMessage = "Quickhack needs Face ID or a passcode on this iPhone."
+            return
+        }
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Enable Quickhack Mode") { ok, _ in
+            Task { @MainActor in
+                quickhackEnabled = ok
+                authMessage = ok ? "Open Quickhack from the menu." : "Quickhack stays off. Authentication didn't succeed."
+            }
+        }
+    }
+}
+
+private struct NRIntelligenceSettings: View {
+    @Bindable var engine: AgentEngine
+    var body: some View {
+        List {
+            Section("On this iPhone") {
+                LabeledContent("Model", value: engine.catalog.selectedModel.displayName)
+                LabeledContent("Status", value: engine.isModelLoaded ? "Loaded" : engine.modelCanLoad(engine.catalog.selectedModel.id) ? "Downloaded" : "Not downloaded")
+                Toggle("Think before answering", isOn: $engine.config.enableThinking).tint(Theme.accent)
+            }
+            Section {
+                NavigationLink("Models, downloads & providers") { ConfigurationsView(engine: engine) }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("Intelligence & Models")
+    }
+}
+
+private struct NRMemorySettings: View {
+    let engine: AgentEngine
+    let close: () -> Void
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Conversations", value: "\(engine.sessionStore.sessionSummaries.count)")
+                Button("Open history") {
+                    close()
+                    NotificationCenter.default.post(name: .nrOpenHistory, object: nil)
+                }
+                Button("Plan drafts") {
+                    close()
+                    NotificationCenter.default.post(name: .nrOpenGraphStudio, object: nil)
+                }
+            } footer: { Text("Conversations and plans stay on this iPhone and are excluded from backups.") }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("Memory & Knowledge")
+    }
+}
+
+private struct NRVoiceSettings: View {
+    let engine: AgentEngine
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Offline speech", value: LiveModelDefinition.isAvailable ? "Installed" : "Not installed")
+                NavigationLink("Download speech models") { ConfigurationsView(engine: engine) }
+            } footer: { Text("Speech is transcribed on this iPhone. You review each transcript before it is sent. NetRunner has no keyboard input.") }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("Voice & Accessibility")
+    }
+}
+
+private struct NRDevicesSettings: View {
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("NFC", value: NRHardware.nfcAvailable ? "Available" : "Not available")
+                LabeledContent("Bluetooth", value: "Asked on first use")
+                LabeledContent("Local network", value: "Asked on first use")
+                LabeledContent("Radio accessories", value: "None paired")
+            } footer: { Text("Sub-GHz, infrared and 125 kHz RFID need an external accessory. The iPhone has no such radios.") }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("Devices & Hardware")
+    }
+}
+
+private struct NRPrivacySettings: View {
+    let close: () -> Void
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("App lock", value: StellaAppLock.shared.method)
+                Button("Lock now") { close(); StellaAppLock.shared.lock() }
+            }
+            Section {
+                LabeledContent("Data leaving this iPhone", value: "Only to services you connect")
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("Privacy & Security")
+    }
+}
+
+// MARK: - Debug screenshot tour (evidence capture; DEBUG builds only)
+#if DEBUG
+enum NRSnapshotTour {
+    /// Launch with `-nrSnapshotTour YES`. After the owner unlocks with Face ID, captures
+    /// each screen to Documents/nr-snapshots/*.png for `devicectl device copy from`.
+    @MainActor
+    static func runIfRequested(setMode: @escaping (NRMode) -> Void, setPage: @escaping (Int) -> Void) async {
+        guard UserDefaults.standard.bool(forKey: "nrSnapshotTour") else { return }
+        while !StellaAppLock.shared.unlocked { try? await Task.sleep(nanoseconds: 300_000_000) }
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("nr-snapshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func shot(_ name: String) async {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+                  let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first else { return }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            try? image.pngData()?.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+        await shot("1-stella")
+        setMode(.multi); await shot("2-multi-columns")
+        setPage(0); await shot("3-multi-stella")
+        setMode(.map); await shot("4-map")
+        setMode(.stella)
+        NotificationCenter.default.post(name: .nrOpenSettings, object: nil); await shot("5-settings")
+    }
+}
+#endif
