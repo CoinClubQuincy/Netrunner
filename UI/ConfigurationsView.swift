@@ -14,10 +14,9 @@ struct ConfigurationsView: View {
     @State private var showPrivacyPolicy = false
     @State private var showRemoteMac = false
     @AppStorage(NetRunnerNetworkPolicy.webKey) private var netRunnerWebAllowed = false
-    @AppStorage(NetRunnerNetworkPolicy.remoteInferenceKey) private var netRunnerRemoteInferenceAllowed = false
 
     // 本地编辑状态（确认后才应用）
-    @State private var selectedModelID = ModelDescriptor.defaultModel.id
+    @State private var selectedModelID = ModelDescriptor.gemma4E2B.id
     @State private var preferredBackend: String = ModelConfig.defaultPreferredBackend   // "gpu" / "cpu"
     @State private var enableSpeculativeDecoding: Bool = false
     @State private var systemPrompt: String = ""
@@ -332,6 +331,7 @@ struct ConfigurationsView: View {
     private var agentGroupContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                Text("Stella — local intelligence harness").font(.headline)
                 systemPromptSection
                 navRow(tr("技能", "Skills", "スキル"), icon: "puzzlepiece.extension") { showSkillsManager = true }
             }
@@ -364,7 +364,7 @@ struct ConfigurationsView: View {
                 NetRunnerOperationsSettings()
                 NetRunnerArcJobsView()
                 Toggle("Allow public web tools", isOn: $netRunnerWebAllowed)
-                Toggle("Allow Mac inference and discovery", isOn: $netRunnerRemoteInferenceAllowed)
+                Text("Stella uses a local model. Arc is an optional execution backend, not an inference provider.").font(.caption)
                 Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
                 languageSection
                 navRow(tr("隐私政策", "Privacy Policy", "プライバシー"), icon: "hand.raised") { showPrivacyPolicy = true }
