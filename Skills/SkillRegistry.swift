@@ -134,6 +134,7 @@ class SkillRegistry {
         registerBuiltIn(id: "web-search")
         registerBuiltIn(id: "arc-status")
         registerBuiltIn(id: "offline-workspace")
+        registerBuiltIn(id: "approved-shortcuts")
 
         validateRegisteredSkills()
     }
