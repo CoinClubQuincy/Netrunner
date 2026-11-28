@@ -207,6 +207,7 @@
 		D3A1B2C3D4E5F607182900FA /* StellaAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901FA /* StellaAppIntents.swift */; };
 		D3A1B2C3D4E5F607182900FB /* StellaArcDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901FB /* StellaArcDiscovery.swift */; };
 		D3A1B2C3D4E5F607182900FC /* StellaAppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901FC /* StellaAppLock.swift */; };
+		D3A1B2C3D4E5F607182900FD /* StellaMediaMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901FD /* StellaMediaMotion.swift */; };
 		D3A1B2C3D4E5F60718290002 /* AppPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */; };
 		D3A1B2C3D4E5F60718290003 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290103 /* Stores.swift */; };
 		D3A1B2C3D4E5F60718290004 /* Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F60718290104 /* Helpers.swift */; };
@@ -407,6 +408,7 @@
 		D3A1B2C3D4E5F607182901FA /* StellaAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StellaAppIntents.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901FB /* StellaArcDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StellaArcDiscovery.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901FC /* StellaAppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StellaAppLock.swift; sourceTree = "<group>"; };
+		D3A1B2C3D4E5F607182901FD /* StellaMediaMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StellaMediaMotion.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPermissions.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290103 /* Stores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F60718290104 /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
@@ -810,6 +812,7 @@
 				D3A1B2C3D4E5F607182901FA /* StellaAppIntents.swift */,
 				D3A1B2C3D4E5F607182901FB /* StellaArcDiscovery.swift */,
 				D3A1B2C3D4E5F607182901FC /* StellaAppLock.swift */,
+				D3A1B2C3D4E5F607182901FD /* StellaMediaMotion.swift */,
 				D3A1B2C3D4E5F60718290102 /* AppPermissions.swift */,
 				D3A1B2C3D4E5F60718290103 /* Stores.swift */,
 				D3A1B2C3D4E5F60718290104 /* Helpers.swift */,
@@ -1253,6 +1256,7 @@
 				D3A1B2C3D4E5F607182900FA /* StellaAppIntents.swift in Sources */,
 				D3A1B2C3D4E5F607182900FB /* StellaArcDiscovery.swift in Sources */,
 				D3A1B2C3D4E5F607182900FC /* StellaAppLock.swift in Sources */,
+				D3A1B2C3D4E5F607182900FD /* StellaMediaMotion.swift in Sources */,
 				D3A1B2C3D4E5F60718290002 /* AppPermissions.swift in Sources */,
 				D3A1B2C3D4E5F60718290003 /* Stores.swift in Sources */,
 				D3A1B2C3D4E5F60718290004 /* Helpers.swift in Sources */,
