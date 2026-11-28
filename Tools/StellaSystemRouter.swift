@@ -110,6 +110,7 @@ enum StellaSystemRouter {
                     "network_isolation": NetRunnerNetworkPolicy.isolated,
                     "arc_enabled": !NetRunnerNetworkPolicy.isolated && defaults.bool(forKey: ArcBridge.enabledKey),
                     "configured_apis_enabled": !NetRunnerNetworkPolicy.isolated && defaults.bool(forKey: NetRunnerEndpoints.enabledKey),
+                    "mcp_enabled": !NetRunnerNetworkPolicy.isolated && defaults.bool(forKey: StellaMCP.enabledKey),
                     "public_web_enabled": NetRunnerNetworkPolicy.webAllowed,
                     "location_enabled": defaults.bool(forKey: StellaDeviceActions.locationKey),
                     "local_notifications_enabled": defaults.bool(forKey: StellaDeviceActions.notificationKey),
