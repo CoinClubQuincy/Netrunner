@@ -84,6 +84,8 @@ final class StellaAppLock: ObservableObject {
         StellaArcDiscovery.shared.cancel()
         StellaBLEReader.shared.cancel()
         StellaCommunicationPresenter.shared.dismissOnLock()
+        StellaHome.shared.clear()
+        StellaNFCReader.shared.clear()
         Task {
             for activity in Activity<LiveLandActivityAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
