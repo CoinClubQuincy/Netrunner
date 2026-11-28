@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.kellyvv.phoneclaw.liveland-continuation</string>
+		<string>com.coinclubquincy.netrunner.liveland-continuation</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>NetRunner</string>
@@ -13,7 +13,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleName</key>
-	<string>PhoneClaw</string>
+	<string>NetRunner</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -22,10 +22,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.kellyvv.phoneclaw</string>
+			<string>com.coinclubquincy.netrunner</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>phoneclaw</string>
+				<string>netrunner</string>
 			</array>
 		</dict>
 	</array>
