@@ -14,6 +14,7 @@ final class StellaAppLock: ObservableObject {
     @Published private(set) var method = "Biometrics"
     private var context: LAContext?
     private var attempt: UUID?
+    private var session: UUID?
     private let privacyTag = 7309182
     private init() {}
 
@@ -52,10 +53,12 @@ final class StellaAppLock: ObservableObject {
             // Authentication can temporarily make the app inactive. Never accept
             // a success delivered after the app entered the background.
             unlocked = accepted && UIApplication.shared.applicationState != .background
+            session = unlocked ? UUID() : nil
             if !unlocked { message = "Authentication was not completed." }
         } catch {
             guard attempt == id else { return }
             unlocked = false
+            session = nil
             message = "Authentication not completed. Retry with \(method). If locked out, restore biometrics using iOS Settings."
         }
         if attempt == id {
@@ -71,6 +74,7 @@ final class StellaAppLock: ObservableObject {
         context = nil
         authenticating = false
         unlocked = false
+        session = nil
         message = ""
         // Deep links/shortcuts may open the app but cannot queue microphone actions
         // across a locked session.
@@ -105,10 +109,24 @@ final class StellaAppLock: ObservableObject {
         }
     }
 
-    static func requireUnlocked() async throws {
-        let allowed = await MainActor.run {
-            shared.unlocked && UIApplication.shared.applicationState == .active
+    static func sessionTicket() throws -> UUID {
+        guard shared.unlocked, UIApplication.shared.applicationState == .active,
+              let ticket = shared.session else {
+            throw NSError(domain: "StellaAuthentication", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unlock NetRunner with Face ID or Touch ID before using tools."])
         }
+        return ticket
+    }
+
+    static func validateTicket(_ ticket: UUID) throws {
+        guard shared.unlocked, shared.session == ticket, UIApplication.shared.applicationState != .background else {
+            throw NSError(domain: "StellaAuthentication", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "The authenticated session ended. Any in-flight result is no longer available in this session. Check external effects separately."])
+        }
+    }
+
+    static func requireUnlocked() async throws {
+        let allowed = (try? sessionTicket()) != nil
         guard allowed else {
             throw NSError(domain: "StellaAuthentication", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Unlock NetRunner with Face ID or Touch ID before using tools."])
