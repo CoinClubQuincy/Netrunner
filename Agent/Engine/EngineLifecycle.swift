@@ -210,6 +210,31 @@ extension AgentEngine {
         }
     }
 
+    // Persist the same Stella prompt file that startup reads. No remote sync.
+    func saveStellaSystemPrompt(_ content: String) throws {
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              content.utf8.count <= 32768 else {
+            throw NSError(domain: "StellaPrompt", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "The Stella system prompt must be nonempty and at most 32 KB."])
+        }
+        let fm = FileManager.default
+        let dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                             appropriateFor: nil, create: true)
+            .appendingPathComponent("PhoneClaw", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        // Keep the shared upstream directory unchanged; only the new prompt file is excluded.
+        var file = dir.appendingPathComponent("STELLA_SYSPROMPT.md")
+        #if os(iOS)
+        try Data(content.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+        #else
+        try Data(content.utf8).write(to: file, options: [.atomic])
+        #endif
+        try file.setResourceValues(values)
+        config.systemPrompt = content
+    }
+
     func applySamplingConfig() {
         inference.samplingTopK = config.topK
         inference.samplingTopP = Float(config.topP)
@@ -223,6 +248,9 @@ extension AgentEngine {
 
     @discardableResult
     func applyModelSelection() -> Bool {
+        if config.selectedModelID.hasPrefix("remote::") {
+            config.selectedModelID = installedModelID(preferredIDs: []) ?? ModelDescriptor.gemma4E2B.id
+        }
         UserDefaults.standard.set(
             config.selectedModelID,
             forKey: ModelConfig.selectedModelDefaultsKey
@@ -288,6 +316,11 @@ extension AgentEngine {
         }
 
         guard let resolvedModelID = installedModelID(preferredIDs: [catalog.loadedModel?.id, config.selectedModelID]) else {
+            if config.selectedModelID.hasPrefix("remote::") {
+                config.selectedModelID = ModelDescriptor.gemma4E2B.id
+                _ = applyModelSelection()
+                return true
+            }
             _ = catalog.select(modelID: config.selectedModelID)
             return false
         }
