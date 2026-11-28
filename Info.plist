@@ -62,6 +62,8 @@
 	<string>Stella requests a one-time location fix only after you enable location access and approve the request.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NetRunner uses local network access to connect to your explicitly configured Arc gateway or paired Mac.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Stella connects to a Bluetooth LE accessory you select and reads its configured characteristic after approval.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Stella reads bounded motion and fitness history when you enable and approve a request.</string>
 	<key>NSAppleMusicUsageDescription</key>
