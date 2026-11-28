@@ -8,6 +8,7 @@ struct StartPhoneClawLiveModeIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        try await StellaAppLock.requireUnlocked()
         LiveLaunchRequestStore.requestVoiceLaunch()
         return .result()
     }
@@ -20,6 +21,7 @@ struct OpenLiveLandIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        try await StellaAppLock.requireUnlocked()
         LiveLaunchRequestStore.requestLiveLandLaunch()
         return .result()
     }
