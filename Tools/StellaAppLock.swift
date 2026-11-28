@@ -83,6 +83,7 @@ final class StellaAppLock: ObservableObject {
         LiveLandBackgroundContinuation.shared.end(success: false)
         StellaArcDiscovery.shared.cancel()
         StellaBLEReader.shared.cancel()
+        StellaCommunicationPresenter.shared.dismissOnLock()
         Task {
             for activity in Activity<LiveLandActivityAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
@@ -134,6 +135,7 @@ final class StellaAppLock: ObservableObject {
     }
 }
 
+@MainActor
 struct StellaLockedRoot: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var lock = StellaAppLock.shared
