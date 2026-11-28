@@ -23,18 +23,20 @@ def main():
         ("NetRunnerWorkspace.swift", "NetRunnerNativeTools.register(into: self)"),
         ("NetRunnerEndpoints.swift", "NetRunnerEndpoints.register(into: self)"),
         ("NetRunnerOperations.swift", "NetRunnerWorkflowTools.register(into: self)"),
+        ("StellaKnowledge.swift", "StellaKnowledgeTools.register(into: self)"),
+        ("StellaDeviceActions.swift", "StellaDeviceActions.register(into: self)"),
     ):
         if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
             failures.append(filename)
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
-    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations"):
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device"):
         path = root / "Skills/Library" / name / "SKILL.md"
         if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
             failures.append(name)
     with (root / "Info.plist").open("rb") as handle:
         plist = plistlib.load(handle)
-    if plist.get("CFBundleDisplayName") != "NetRunner" or not plist.get("NSLocalNetworkUsageDescription"):
+    if plist.get("CFBundleDisplayName") != "NetRunner" or not plist.get("NSLocalNetworkUsageDescription") or not plist.get("NSLocationWhenInUseUsageDescription"):
         failures.append("application metadata")
     if failures:
         print("Source preflight failed: " + ", ".join(failures))
