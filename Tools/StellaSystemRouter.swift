@@ -113,6 +113,11 @@ enum StellaSystemRouter {
                     "public_web_enabled": NetRunnerNetworkPolicy.webAllowed,
                     "location_enabled": defaults.bool(forKey: StellaDeviceActions.locationKey),
                     "local_notifications_enabled": defaults.bool(forKey: StellaDeviceActions.notificationKey),
+                    "motion_enabled": defaults.bool(forKey: StellaMediaMotion.motionKey),
+                    "music_enabled": defaults.bool(forKey: StellaMediaMotion.mediaKey),
+                    "ble_enabled": !NetRunnerNetworkPolicy.isolated && defaults.bool(forKey: StellaBLEReader.enabledKey),
+                    "approved_app_actions_enabled": !NetRunnerNetworkPolicy.isolated && defaults.bool(forKey: StellaAppActions.enabledKey),
+                    "biometric_session_required": true,
                     "registered_tool_count": ToolRegistry.shared.allToolNames.count,
                     "note": "Configuration state only. OS permissions and remote reachability are checked on use."
                 ]
