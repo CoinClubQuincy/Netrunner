@@ -299,5 +299,6 @@ class ToolRegistry {
         ContactsTools.register(into: self)
         HealthTools.register(into: self)
         WebTools.register(into: self)
+        ArcBridge.register(into: self)
     }
 }
