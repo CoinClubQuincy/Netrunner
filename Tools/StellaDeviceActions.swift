@@ -23,7 +23,7 @@ enum StellaDeviceError: LocalizedError {
 @MainActor
 enum StellaNativeConsent {
     static func presenter() -> UIViewController? {
-        guard UIApplication.shared.applicationState == .active,
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
               var view = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return nil }
