@@ -247,7 +247,31 @@ enum ArcBridge {
         return try jobResult(body, id: canonical)
     }
 
+    struct JobSummary: Decodable, Identifiable {
+        let id: String
+        let capability: String
+        let state: String
+        let created: Double
+        let updated: Double
+    }
+
+    static func recentJobs() async throws -> [JobSummary] {
+        let (body, _) = try await request("/v1/jobs")
+        guard let rows = body["jobs"] as? [[String: Any]], rows.count <= 50 else { throw ArcBridgeError.invalidResponse }
+        let data = try JSONSerialization.data(withJSONObject: rows)
+        let results = try JSONDecoder().decode([JobSummary].self, from: data)
+        guard results.allSatisfy({ UUID(uuidString: $0.id) != nil &&
+            ["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].contains($0.state) &&
+            $0.created.isFinite && $0.updated.isFinite }) else { throw ArcBridgeError.invalidResponse }
+        return results
+    }
+
     static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "arc-job-list", description: "List recent Arc observation job IDs and lifecycle states.",
+            parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
+                let rows = try await recentJobs()
+                return successPayload(result: rows.map { $0.id + " " + $0.capability + " " + $0.state }.joined(separator: "\n"))
+            }))
         registry.register(RegisteredTool(name: "arc-job-submit", description: "Queue one advertised read-only Arc observation.",
             parameters: "capability: exact observation ID", requiredParameters: ["capability"], skipFollowUp: true, execute: { args in
                 guard let id = args["capability"] as? String, args.count == 1 else { throw ArcBridgeError.invalidResponse }
@@ -343,5 +367,54 @@ struct ArcBridgeSettings: View {
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .onAppear { endpoint = savedEndpoint; tailnet = savedTailnet }
+    }
+}
+
+
+// Foreground-only polling of job metadata. No new jobs are started automatically.
+struct NetRunnerArcJobsView: View {
+    @AppStorage(ArcBridge.enabledKey) private var enabled = false
+    @State private var polling = false
+    @State private var rows: [ArcBridge.JobSummary] = []
+    @State private var detail = ""
+    @State private var message = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Arc observation jobs").font(.headline)
+            Toggle("Refresh job status every 5 seconds", isOn: $polling).disabled(!enabled)
+            Button("Refresh once") { Task { await refresh() } }.disabled(!enabled)
+            ForEach(rows.prefix(20)) { row in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.capability + " · " + row.state).font(.caption)
+                    Text(row.id).font(.caption2).textSelection(.enabled)
+                    Button("Read result") {
+                        Task {
+                            do { detail = try await ArcBridge.inspectJob(row.id) }
+                            catch { message = error.localizedDescription }
+                        }
+                    }.disabled(!enabled)
+                }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+            if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
+        }
+        .task(id: polling && enabled) {
+            guard polling && enabled else { return }
+            while !Task.isCancelled && polling && enabled {
+                await refresh()
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) }
+                catch { return }
+            }
+        }
+        .onDisappear { polling = false }
+        .onChange(of: enabled) { _, value in
+            if !value { polling = false; rows = []; detail = ""; message = "" }
+        }
+    }
+
+    private func refresh() async {
+        guard enabled else { return }
+        do { rows = try await ArcBridge.recentJobs(); message = "" }
+        catch { message = error.localizedDescription }
     }
 }
