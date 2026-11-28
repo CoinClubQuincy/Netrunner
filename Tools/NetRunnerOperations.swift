@@ -134,6 +134,7 @@ actor NetRunnerWorkflows {
     }
 
     func advance(_ id: String) async throws -> NetRunnerWorkflow {
+        try await StellaAppLock.requireUnlocked()
         guard active.isEmpty else { throw NetRunnerWorkflowError.busy }
         var rows = try read()
         guard let index = rows.firstIndex(where: { $0.id == id }) else { throw NetRunnerWorkflowError.missing }
