@@ -300,5 +300,6 @@ class ToolRegistry {
         HealthTools.register(into: self)
         WebTools.register(into: self)
         ArcBridge.register(into: self)
+        NetRunnerNativeTools.register(into: self)
     }
 }
