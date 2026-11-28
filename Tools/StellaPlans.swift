@@ -93,7 +93,7 @@ actor StellaPlanStore {
     func advance(_ id: UUID, expectedStep: String, retry: Bool = false) async throws -> StellaPlan {
         let session = try await StellaAppLock.sessionTicket()
         guard active == nil else { throw StellaPlanError.busy }
-        var rows = try read()
+        let rows = try read()
         guard let i = rows.firstIndex(where: { $0.id == id }) else { throw StellaPlanError.missing }
         guard let j = StellaPlanRules.next(rows[i].records, retry: retry), rows[i].records[j].step.id == expectedStep else { throw StellaPlanError.notReady }
         active = id
@@ -114,6 +114,7 @@ actor StellaPlanStore {
             try Task.checkCancellation()
             try await StellaAppLock.validateTicket(session)
             let value = try await execute(operation)
+            try Task.checkCancellation()
             try await StellaAppLock.validateTicket(session)
             state = StellaSystemRouter.isSuccess(value) ? .succeeded : .failed
             output = String(value.prefix(12000))
