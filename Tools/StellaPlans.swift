@@ -80,6 +80,7 @@ actor StellaPlanStore {
 
     // Only the UI invokes advance. Model-created plans cannot self-execute.
     func advance(_ id: UUID, expectedStep: String, retry: Bool = false) async throws -> StellaPlan {
+        try await StellaAppLock.requireUnlocked()
         guard active == nil else { throw StellaPlanError.busy }
         var rows = try read()
         guard let i = rows.firstIndex(where: { $0.id == id }) else { throw StellaPlanError.missing }
