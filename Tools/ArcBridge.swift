@@ -32,7 +32,8 @@ enum NetRunnerNetworkPolicy {
     static let webKey = "netrunner.network.web"
     static let remoteInferenceKey = "netrunner.network.remoteInference"
     static var webAllowed: Bool { UserDefaults.standard.bool(forKey: webKey) }
-    static var remoteInferenceAllowed: Bool { UserDefaults.standard.bool(forKey: remoteInferenceKey) }
+    // Stella inference is strictly on-device; Arc remains an execution-only backend.
+    static var remoteInferenceAllowed: Bool { false }
 }
 
 enum ArcBridge {
