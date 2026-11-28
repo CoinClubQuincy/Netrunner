@@ -13,9 +13,11 @@ struct ConfigurationsView: View {
     @State private var showSkillsManager = false
     @State private var showPrivacyPolicy = false
     @State private var showRemoteMac = false
+    @AppStorage(NetRunnerNetworkPolicy.webKey) private var netRunnerWebAllowed = false
+    @AppStorage(NetRunnerNetworkPolicy.isolationKey) private var netRunnerIsolated = true
 
     // 本地编辑状态（确认后才应用）
-    @State private var selectedModelID = ModelDescriptor.defaultModel.id
+    @State private var selectedModelID = ModelDescriptor.gemma4E2B.id
     @State private var preferredBackend: String = ModelConfig.defaultPreferredBackend   // "gpu" / "cpu"
     @State private var enableSpeculativeDecoding: Bool = false
     @State private var systemPrompt: String = ""
@@ -330,6 +332,7 @@ struct ConfigurationsView: View {
     private var agentGroupContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                Text("Stella — local intelligence harness").font(.headline)
                 systemPromptSection
                 navRow(tr("技能", "Skills", "スキル"), icon: "puzzlepiece.extension") { showSkillsManager = true }
             }
@@ -355,6 +358,31 @@ struct ConfigurationsView: View {
     private var generalGroupContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                Toggle("Isolate Stella network tools", isOn: $netRunnerIsolated)
+                Text("On by default. Blocks new Arc, configured API, public web tool requests, MCP and Arc discovery. Does not disable iOS radios, already-running requests, model downloads, file providers or actions performed by other apps.").font(.caption)
+                ArcBridgeSettings()
+                StellaDiscoverySettings()
+                NetRunnerWorkspaceSettings()
+                NetRunnerShortcutsSettings()
+                NetRunnerEndpointSettings()
+                StellaMCPSettings()
+                NetRunnerOperationsSettings()
+                StellaKnowledgeSettings()
+                StellaDeviceSettings()
+                StellaPermissionCenter()
+                StellaBLESettings()
+                StellaAppActionSettings()
+                StellaCommunicationSettings()
+                StellaHomeSettings()
+                StellaNFCSettings()
+                StellaAuditSettings()
+                Button("Lock NetRunner now") { StellaAppLock.shared.lock() }
+                StellaPlanSettings()
+                NetRunnerArcJobsView()
+                NetRunnerArcEventView()
+                Toggle("Allow public web tools", isOn: $netRunnerWebAllowed).disabled(netRunnerIsolated)
+                Text("Stella uses a local model. Arc is an optional execution backend, not an inference provider.").font(.caption)
+                Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
                 languageSection
                 navRow(tr("隐私政策", "Privacy Policy", "プライバシー"), icon: "hand.raised") { showPrivacyPolicy = true }
                 aboutRow
@@ -1667,7 +1695,8 @@ struct ConfigurationsView: View {
         let modelChanged = engine.config.selectedModelID != selectedModelID
         let backendChanged = engine.config.preferredBackend != preferredBackend
 
-        guard let selectedModel = engine.availableModels.first(where: { $0.id == selectedModelID }),
+        guard !selectedModelID.hasPrefix("remote::"),
+              let selectedModel = engine.availableModels.first(where: { $0.id == selectedModelID }),
               !selectedModel.requiresLocalArtifact || engine.installer.artifactPath(for: selectedModel) != nil else {
             modelSelectionMessage = tr(
                 "请选择已下载模型，或先下载当前模型。",
@@ -1688,7 +1717,8 @@ struct ConfigurationsView: View {
         let mtpChanged = engine.config.enableSpeculativeDecoding != effectiveSpeculativeDecoding
 
         modelSelectionMessage = nil
-        engine.config.systemPrompt = systemPrompt
+        do { try engine.saveStellaSystemPrompt(systemPrompt) }
+        catch { modelSelectionMessage = error.localizedDescription; return false }
         engine.config.preferredBackend = preferredBackend
         engine.config.enableSpeculativeDecoding = effectiveSpeculativeDecoding
 

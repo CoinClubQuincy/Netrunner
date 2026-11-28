@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""NetRunner source preflight. Does not sign, install, or contact Arc."""
+import argparse
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
+    parser.add_argument("--swift-tests", action="store_true", help="Compile and run standalone pure Swift plan tests.")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    project = (root / "PhoneClaw.xcodeproj/project.pbxproj").read_text()
+    registry = (root / "Tools/ToolRegistry.swift").read_text()
+    skills = (root / "Skills/SkillRegistry.swift").read_text()
+    failures = []
+    for filename, registration in (
+        ("ArcBridge.swift", "ArcBridge.register(into: self)"),
+        ("NetRunnerWorkspace.swift", "NetRunnerNativeTools.register(into: self)"),
+        ("NetRunnerEndpoints.swift", "NetRunnerEndpoints.register(into: self)"),
+        ("NetRunnerOperations.swift", "NetRunnerWorkflowTools.register(into: self)"),
+        ("StellaKnowledge.swift", "StellaKnowledgeTools.register(into: self)"),
+        ("StellaDeviceActions.swift", "StellaDeviceActions.register(into: self)"),
+        ("StellaSystemRouter.swift", "StellaSystemRouter.register(into: self)"),
+        ("StellaPlans.swift", "StellaPlanTools.register(into: self)"),
+        ("StellaArcDiscovery.swift", "StellaDiscoveryTools.register(into: self)"),
+        ("StellaMediaMotion.swift", "StellaMediaMotion.register(into: self)"),
+        ("StellaBLE.swift", "StellaBLETools.register(into: self)"),
+        ("StellaAppActions.swift", "StellaAppActions.register(into: self)"),
+        ("StellaCommunications.swift", "StellaCommunicationTools.register(into: self)"),
+        ("StellaHome.swift", "StellaHomeTools.register(into: self)"),
+        ("StellaNFC.swift", "StellaNFCTools.register(into: self)"),
+        ("StellaMCP.swift", "StellaMCP.register(into: self)"),
+    ):
+        if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
+            failures.append(filename)
+    if not (root / "Tools/StellaToolAudit.swift").is_file() or "StellaToolAudit.swift in Sources" not in project or registry.count("StellaToolAudit.shared.begin(name)") != 2:
+        failures.append("StellaToolAudit.swift or handler coverage")
+    for name in ("StellaOAuthCodec.swift", "StellaOAuth.swift"):
+        if not (root / "Tools" / name).is_file() or name + " in Sources" not in project:
+            failures.append(name)
+    if not (root / "Tools/StellaMCPCodec.swift").is_file() or "StellaMCPCodec.swift in Sources" not in project:
+        failures.append("StellaMCPCodec.swift")
+    if not (root / "Tools/StellaAPIFields.swift").is_file() or "StellaAPIFields.swift in Sources" not in project:
+        failures.append("StellaAPIFields.swift")
+    if not (root / "Tools/StellaPlanRules.swift").is_file() or "StellaPlanRules.swift in Sources" not in project:
+        failures.append("StellaPlanRules.swift")
+    if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
+        failures.append("native tool registration")
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp"):
+        path = root / "Skills/Library" / name / "SKILL.md"
+        if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
+            failures.append(name)
+    with (root / "Info.plist").open("rb") as handle:
+        plist = plistlib.load(handle)
+    if plist.get("CFBundleDisplayName") != "NetRunner" or not plist.get("NSLocalNetworkUsageDescription") or not plist.get("NSLocationWhenInUseUsageDescription"):
+        failures.append("application metadata")
+    if not any("com.coinclubquincy.netrunner.oauth" in entry.get("CFBundleURLSchemes", []) for entry in plist.get("CFBundleURLTypes", [])):
+        failures.append("OAuth redirect scheme")
+    if "_netrunner-arc._tcp" not in plist.get("NSBonjourServices", []):
+        failures.append("Arc Bonjour service declaration")
+    for key in ("NSFaceIDUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSMotionUsageDescription", "NSAppleMusicUsageDescription", "NSHomeKitUsageDescription", "NFCReaderUsageDescription"):
+        if not plist.get(key):
+            failures.append(key)
+    lock_path = root / "Tools/StellaAppLock.swift"
+    if not lock_path.is_file() or "StellaAppLock.swift in Sources" not in project:
+        failures.append("biometric lock target membership")
+    else:
+        lock = lock_path.read_text()
+        app = (root / "App/PhoneClawApp.swift").read_text()
+        if ("StellaLockedRoot()" not in app or ".deviceOwnerAuthenticationWithBiometrics" not in lock
+                or "didEnterBackgroundNotification" not in lock or "validateTicket" not in registry
+                or plist.get("UIFileSharingEnabled") is not False):
+            failures.append("biometric entry points or file sharing")
+    with (root / "PhoneClaw.entitlements").open("rb") as handle:
+        entitlements = plistlib.load(handle)
+    if entitlements.get("com.apple.developer.homekit") is not True or "TAG" not in entitlements.get("com.apple.developer.nfc.readersession.formats", []):
+        failures.append("HomeKit and Core NFC entitlements")
+    if failures:
+        print("Source preflight failed: " + ", ".join(failures))
+        return 1
+    if re.search(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*com\.kellyvv\.phoneclaw", project):
+        print("NOTICE: upstream bundle identifiers remain; reconcile signing, widget, app-group and background-task identifiers before a private install.")
+    if not (root / "Tools/StellaAppIntents.swift").is_file() or "StellaAppIntents.swift in Sources" not in project:
+        print("Missing Stella App Intents source registration.")
+        return 1
+    if "PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner;" not in project or "PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner.LiveActivityWidget;" not in project:
+        print("Missing NetRunner application or widget identity.")
+        return 1
+    launch = (root / "LiveLand/App/LiveLaunchRouting.swift").read_text()
+    background = (root / "LiveLand/Core/LiveLandBackgroundContinuation.swift").read_text()
+    widget = (root / "LiveLand/Widget/PhoneClawLiveActivityWidget.swift").read_text()
+    shortcuts = (root / "LiveLand/App/LiveLandShortcuts.swift").read_text()
+    if ('static let scheme = "netrunner"' not in launch or "netrunner://liveland" not in widget
+            or "com.coinclubquincy.netrunner.liveland-continuation" not in background
+            or "com.coinclubquincy.netrunner.liveland-continuation" not in plist.get("BGTaskSchedulerPermittedIdentifiers", [])
+            or not any("netrunner" in entry.get("CFBundleURLSchemes", []) for entry in plist.get("CFBundleURLTypes", []))
+            or "OpenStellaIntent()" not in shortcuts or "StellaAvailableStorageIntent()" not in shortcuts):
+        print("Stella identity and shortcut wiring mismatch.")
+        return 1
+    print("Source preflight passed. This is not a security audit or compile result.")
+    if args.swift_tests:
+        swiftc = shutil.which("swiftc")
+        if not swiftc:
+            print("swiftc is required for the standalone tests.")
+            return 2
+        with tempfile.TemporaryDirectory(prefix="netrunner-tests-") as tmp:
+            binary = Path(tmp) / "plan-tests"
+            command = [swiftc, str(root / "Tools/StellaPlanRules.swift"),
+                       str(root / "Tests/NetRunnerStandalone/StellaPlanRulesTests.swift"),
+                       "-o", str(binary)]
+            result = subprocess.run(command, cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-api-tests-") as tmp:
+            binary = Path(tmp) / "api-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/StellaAPIFields.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaAPIFieldTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-mcp-tests-") as tmp:
+            binary = Path(tmp) / "mcp-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/StellaMCPCodec.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaMCPCodecTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-oauth-tests-") as tmp:
+            binary = Path(tmp) / "oauth-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/StellaOAuthCodec.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaOAuthCodecTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+    if args.xcode_build:
+        if sys.platform != "darwin" or not shutil.which("xcodebuild"):
+            print("Xcode is required on macOS.")
+            return 2
+        workspace = root / "PhoneClaw.xcworkspace"
+        if not workspace.exists():
+            print("Run pod install first, following upstream build instructions.")
+            return 2
+        cmd = ["xcodebuild", "-workspace", str(workspace), "-scheme", "PhoneClaw",
+               "-configuration", "Debug", "-destination", "generic/platform=iOS",
+               "CODE_SIGNING_ALLOWED=NO", "build"]
+        return subprocess.run(cmd, cwd=root).returncode
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

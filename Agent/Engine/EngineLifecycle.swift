@@ -150,7 +150,7 @@ extension AgentEngine {
         guard let supportDir = fm.urls(for: .applicationSupportDirectory,
                                         in: .userDomainMask).first else { return }
         let dir  = supportDir.appendingPathComponent("PhoneClaw", isDirectory: true)
-        let file = dir.appendingPathComponent("SYSPROMPT.md")
+        let file = dir.appendingPathComponent("STELLA_SYSPROMPT.md")
 
         if !fm.fileExists(atPath: dir.path) {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -210,6 +210,31 @@ extension AgentEngine {
         }
     }
 
+    // Persist the same Stella prompt file that startup reads. No remote sync.
+    func saveStellaSystemPrompt(_ content: String) throws {
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              content.utf8.count <= 32768 else {
+            throw NSError(domain: "StellaPrompt", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "The Stella system prompt must be nonempty and at most 32 KB."])
+        }
+        let fm = FileManager.default
+        let dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                             appropriateFor: nil, create: true)
+            .appendingPathComponent("PhoneClaw", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        // Keep the shared upstream directory unchanged; only the new prompt file is excluded.
+        var file = dir.appendingPathComponent("STELLA_SYSPROMPT.md")
+        #if os(iOS)
+        try Data(content.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+        #else
+        try Data(content.utf8).write(to: file, options: [.atomic])
+        #endif
+        try file.setResourceValues(values)
+        config.systemPrompt = content
+    }
+
     func applySamplingConfig() {
         inference.samplingTopK = config.topK
         inference.samplingTopP = Float(config.topP)
@@ -223,6 +248,9 @@ extension AgentEngine {
 
     @discardableResult
     func applyModelSelection() -> Bool {
+        if config.selectedModelID.hasPrefix("remote::") {
+            config.selectedModelID = installedModelID(preferredIDs: []) ?? ModelDescriptor.gemma4E2B.id
+        }
         UserDefaults.standard.set(
             config.selectedModelID,
             forKey: ModelConfig.selectedModelDefaultsKey
@@ -235,7 +263,7 @@ extension AgentEngine {
     }
 
     func modelCanLoad(_ modelID: String) -> Bool {
-        guard let model = availableModels.first(where: { $0.id == modelID }) else {
+        guard !modelID.hasPrefix("remote::"), let model = availableModels.first(where: { $0.id == modelID }) else {
             return false
         }
         return modelHasRunnableArtifact(model)
@@ -252,12 +280,16 @@ extension AgentEngine {
             return model.id
         }
 
+        for id in [ModelDescriptor.gemma4E2B.id, ModelDescriptor.gemma4E4B.id] {
+            if let model = availableModels.first(where: { $0.id == id }), modelCanBeAutoSelected(model) { return model.id }
+        }
         return availableModels.first { model in
             modelCanBeAutoSelected(model)
         }?.id
     }
 
     private func modelHasRunnableArtifact(_ model: ModelDescriptor) -> Bool {
+        guard !model.id.hasPrefix("remote::") else { return false }
         if !model.requiresLocalArtifact {
             return true
         }
@@ -265,7 +297,7 @@ extension AgentEngine {
     }
 
     private func modelCanBeAutoSelected(_ model: ModelDescriptor) -> Bool {
-        guard model.artifactKind != .foundationModels else {
+        guard !model.id.hasPrefix("remote::"), model.artifactKind != .foundationModels else {
             return false
         }
         return modelHasRunnableArtifact(model)
@@ -284,6 +316,11 @@ extension AgentEngine {
         }
 
         guard let resolvedModelID = installedModelID(preferredIDs: [catalog.loadedModel?.id, config.selectedModelID]) else {
+            if config.selectedModelID.hasPrefix("remote::") {
+                config.selectedModelID = ModelDescriptor.gemma4E2B.id
+                _ = applyModelSelection()
+                return true
+            }
             _ = catalog.select(modelID: config.selectedModelID)
             return false
         }

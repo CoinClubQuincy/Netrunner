@@ -24,7 +24,7 @@ class ModelConfig {
     var temperature = 1.0
     var enableThinking = UserDefaults.standard.bool(forKey: enableThinkingDefaultsKey)
     var selectedModelID = UserDefaults.standard.string(forKey: selectedModelDefaultsKey)
-        ?? ModelDescriptor.defaultModel.id
+        ?? ModelDescriptor.gemma4E2B.id
     /// 推理后端偏好: `"gpu"` (Metal, 默认) 或 `"cpu"`. 只 LiteRT 后端有意义;
     /// MLX / 其他后端忽略。切换后会 reload 引擎 (~3-7s), 具体 UX 见 ConfigurationsView。
     var preferredBackend: String = ModelConfig.resolvePreferredBackend()

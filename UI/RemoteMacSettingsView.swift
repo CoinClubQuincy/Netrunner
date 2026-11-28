@@ -56,9 +56,11 @@ struct RemoteMacSettingsView: View {
                         if let status {
                             statusLine(status)
                         }
-                        macSection
-                        if !remoteModels.isEmpty {
-                            remoteModelsSection
+                        if NetRunnerNetworkPolicy.remoteInferenceAllowed {
+                            macSection
+                            if !remoteModels.isEmpty { remoteModelsSection }
+                        } else {
+                            Text("Remote model inference is disabled. Enable it explicitly in General settings.").font(.caption)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -69,6 +71,7 @@ struct RemoteMacSettingsView: View {
             }
         }
         .onAppear {
+            guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { return }
             engine.lan.startDiscovery()
             Task { await engine.refreshRemoteModels() }
         }

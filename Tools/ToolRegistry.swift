@@ -53,8 +53,52 @@ struct RegisteredTool {
         self.aliases = aliases
         self.isParameterless = isParameterless
         self.skipFollowUp = skipFollowUp
+        #if os(iOS)
+        // Protect direct handler callers as well as ToolRegistry.execute().
+        // Reject results belonging to a previous unlocked session.
+        self.execute = { args in
+            let ticket = try await StellaAppLock.sessionTicket()
+            let receipt = try await StellaToolAudit.shared.begin(name)
+            let result: String
+            do {
+                try await StellaAppLock.validateTicket(ticket)
+                try Task.checkCancellation()
+                result = try await execute(args)
+                try await StellaAppLock.validateTicket(ticket)
+            } catch {
+                try? await StellaToolAudit.shared.finish(receipt, outcome: .unknown)
+                throw error
+            }
+            do { try await StellaToolAudit.shared.finish(receipt, outcome: StellaToolAudit.outcome(result)) }
+            catch { throw StellaToolAudit.recordFailure() }
+            try await StellaAppLock.validateTicket(ticket)
+            return result
+        }
+        if let handler = executeCanonical {
+            self.executeCanonical = { args in
+                let ticket = try await StellaAppLock.sessionTicket()
+                let receipt = try await StellaToolAudit.shared.begin(name)
+                let result: CanonicalToolResult
+                do {
+                    try await StellaAppLock.validateTicket(ticket)
+                    try Task.checkCancellation()
+                    result = try await handler(args)
+                    try await StellaAppLock.validateTicket(ticket)
+                } catch {
+                    try? await StellaToolAudit.shared.finish(receipt, outcome: .unknown)
+                    throw error
+                }
+                do {
+                    try await StellaToolAudit.shared.finish(receipt, outcome: result.success ? .handlerReportedSuccess : .handlerReportedFailure)
+                } catch { throw StellaToolAudit.recordFailure() }
+                try await StellaAppLock.validateTicket(ticket)
+                return result
+            }
+        } else { self.executeCanonical = nil }
+        #else
         self.execute = execute
         self.executeCanonical = executeCanonical
+        #endif
     }
 
     func validates(arguments: [String: Any]) -> Bool {
@@ -205,6 +249,9 @@ class ToolRegistry {
     }
 
     func execute(name: String, args: [String: Any]) async throws -> String {
+        #if os(iOS)
+        try await StellaAppLock.requireUnlocked()
+        #endif
         guard let tool = find(name: name) else {
             return "{\"success\": false, \"error\": \"未知工具: \(name)\"}"
         }
@@ -212,6 +259,9 @@ class ToolRegistry {
     }
 
     func executeCanonical(name: String, args: [String: Any]) async throws -> CanonicalToolResult {
+        #if os(iOS)
+        try await StellaAppLock.requireUnlocked()
+        #endif
         guard let tool = find(name: name) else {
             let payload = failurePayload(error: "未知工具: \(name)")
             return canonicalToolResult(toolName: name, toolResult: payload)
@@ -299,5 +349,23 @@ class ToolRegistry {
         ContactsTools.register(into: self)
         HealthTools.register(into: self)
         WebTools.register(into: self)
+        ArcBridge.register(into: self)
+        NetRunnerNativeTools.register(into: self)
+        NetRunnerShortcuts.register(into: self)
+        NetRunnerEndpoints.register(into: self)
+        NetRunnerLocalDiagnostics.register(into: self)
+        NetRunnerWorkflowTools.register(into: self)
+        StellaKnowledgeTools.register(into: self)
+        StellaDeviceActions.register(into: self)
+        StellaSystemRouter.register(into: self)
+        StellaPlanTools.register(into: self)
+        StellaDiscoveryTools.register(into: self)
+        StellaMediaMotion.register(into: self)
+        StellaBLETools.register(into: self)
+        StellaAppActions.register(into: self)
+        StellaCommunicationTools.register(into: self)
+        StellaHomeTools.register(into: self)
+        StellaNFCTools.register(into: self)
+        StellaMCP.register(into: self)
     }
 }

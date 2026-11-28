@@ -22,7 +22,7 @@ struct PhoneClawLiveActivityWidgetBundle: WidgetBundle {
     }
 }
 
-let phoneClawLiveLandLaunchURL = URL(string: "phoneclaw://liveland")!
+let phoneClawLiveLandLaunchURL = URL(string: "netrunner://liveland")!
 
 private enum LiveTheme {
     static let surface = Color(red: 0.055, green: 0.052, blue: 0.070)

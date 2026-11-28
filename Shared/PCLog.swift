@@ -18,8 +18,8 @@ import os
 
 enum PCLog {
 
-    private static let logger = Logger(subsystem: "PhoneClaw", category: "App")
-    private static let debugLogger = Logger(subsystem: "PhoneClaw", category: "Debug")
+    private static let logger = Logger(subsystem: "NetRunner", category: "App")
+    private static let debugLogger = Logger(subsystem: "NetRunner", category: "Debug")
 
     // MARK: - [Debug] Free-form (Agent layer free text)
     //
@@ -28,7 +28,10 @@ enum PCLog {
     // 调用方一般直接走顶层 `func log(...)` (AgentEngine.swift),内部转发到这里。
 
     static func debug(_ message: String) {
-        debugLogger.debug("\(message, privacy: .public)")
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "stella.diagnostics.verbose") else { return }
+        debugLogger.debug("\(message, privacy: .private)")
+        #endif
     }
 
     // MARK: - [Model] Load / Unload

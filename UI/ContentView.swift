@@ -301,6 +301,15 @@ struct ContentView: View {
                 return
             }
             engine.flushPendingSessionSave()
+            if newPhase == .background {
+                engine.cancelActiveGeneration()
+                _ = audioCapture.stopCapture()
+                stopLiveLand()
+                showLiveMode = false
+                pendingLiveLandEntryAfterModelLoad = false
+                pendingVoiceEntryAfterModelLoad = false
+                return
+            }
             if showLiveLand {
                 if newPhase == .background {
                     liveLandRuntime.prepareForAppBackground()
@@ -351,6 +360,13 @@ struct ContentView: View {
             handleRuntimeStateChange(newState)
         }
         .onDisappear {
+            if !StellaAppLock.shared.unlocked || UIApplication.shared.applicationState == .background {
+                engine.cancelActiveGeneration()
+                engine.flushPendingSessionSave()
+                _ = audioCapture.stopCapture()
+                stopLiveLand()
+                showLiveMode = false
+            }
             topNoticeDismissTask?.cancel()
             topNoticeDismissTask = nil
         }
@@ -875,7 +891,7 @@ struct ContentView: View {
         let glyphOpacity: Double = hasModel ? 0.96 : UIScale.gearIconOpacity
 
         return Button(action: { showModelSwitcher = true }) {
-            Text("M")
+            Text("S")
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint)
                 .opacity(glyphOpacity)
@@ -895,7 +911,7 @@ struct ContentView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(tr("切换模型", "Switch model", "モデル切替")))
+        .accessibilityLabel(Text(tr("Stella 设置", "Stella model settings", "Stella 設定")))
         .accessibilityValue(Text(hasModel ? tr("已选择模型", "Model selected", "モデル選択済み") : tr("未选择模型", "No model", "モデル未選択")))
     }
 
@@ -1964,6 +1980,7 @@ struct ContentView: View {
     }
 
     private func enterLiveMode(showLoadingNotice: Bool = true) {
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active else { return }
         guard liveVoiceModelsReady else {
             showVoiceModelsRequiredPrompt()
             return
@@ -1996,6 +2013,7 @@ struct ContentView: View {
     }
 
     private func enterLiveLand(showLoadingNotice: Bool = true) {
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active else { return }
         guard liveVoiceModelsReady else {
             showVoiceModelsRequiredPrompt()
             return
@@ -2581,7 +2599,7 @@ private struct ModelSwitcherSheet: View {
 
     /// 已配对 Mac 的远程模型 (refreshRemoteModels 灌进 catalog 的)。
     private var remoteModels: [ModelDescriptor] {
-        engine.availableModels.filter { $0.id.hasPrefix("remote::") }
+        [] // Stella does not use remote inference.
     }
 
     private var isEmpty: Bool { localModels.isEmpty && systemModels.isEmpty && remoteModels.isEmpty }
@@ -2591,7 +2609,7 @@ private struct ModelSwitcherSheet: View {
             Theme.bg.ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("切换模型", "Switch Model", "モデル切替"))
+                Text(tr("Stella 设置", "Stella · Advanced Model Settings", "Stella 設定"))
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .opacity(0.72)
