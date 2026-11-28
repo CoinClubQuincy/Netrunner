@@ -56,6 +56,8 @@ struct RemoteMacSettingsView: View {
                         if let status {
                             statusLine(status)
                         }
+                        ArcBridgeSettings()
+                        Divider()
                         macSection
                         if !remoteModels.isEmpty {
                             remoteModelsSection
