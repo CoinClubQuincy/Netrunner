@@ -19,6 +19,8 @@ enum StellaOAuthCodecTests {
         check(q.contains(URLQueryItem(name: "code_challenge_method", value: "S256")), "PKCE method")
         check(q.contains(URLQueryItem(name: "resource", value: config.resource)), "resource binding")
         check(q.contains(URLQueryItem(name: "redirect_uri", value: StellaOAuthCodec.redirect)), "redirect binding")
+        let plus = try StellaOAuthCodec.authorizationURL(config, state: "test+state", challenge: "challenge")
+        check(plus.absoluteString.contains("state=test%2Bstate"), "literal plus encoded")
         let redirect = StellaOAuthCodec.redirect
         let valid = URL(string: redirect + "?code=abc&state=test-state")!
         check(try StellaOAuthCodec.callbackCode(valid, state: "test-state", issuer: config.issuer) == "abc", "exact callback")
@@ -41,6 +43,8 @@ enum StellaOAuthCodecTests {
         rejects("boolean expiry") { _ = try StellaOAuthCodec.token(Data(#"{"token_type":"Bearer","access_token":"x","expires_in":true}"#.utf8)) }
         rejects("unsupported token type") { _ = try StellaOAuthCodec.token(Data(#"{"token_type":"DPoP","access_token":"x","expires_in":60}"#.utf8)) }
         rejects("injected header") { _ = try StellaOAuthCodec.token(Data(#"{"token_type":"Bearer","access_token":"x\nbad","expires_in":60}"#.utf8)) }
+        rejects("invalid expiration") { _ = try StellaOAuthCodec.token(Data(#"{"token_type":"Bearer","access_token":"x","expires_in":0}"#.utf8)) }
+        rejects("duplicate code") { _ = try StellaOAuthCodec.callbackCode(URL(string: redirect + "?code=x&code=y&state=test-state")!, state: "test-state", issuer: config.issuer) }
         print("PASS: Stella OAuth codec")
     }
 }
