@@ -24,7 +24,7 @@ Status: partial source implementation; no release certification. This register d
 
 | ID | Priority | Gap | Required implementation / completion criterion |
 |---|---|---|---|
-| NR-14 | P0 | Universal route selection | Unified typed capability metadata with local/Arc selection, explicit host preference and no silent privilege escalation; test local-first across multiple skills |
+| NR-14 | P0 | Universal route selection | Partial: typed Stella system router selects phone, Arc or both for status/storage/inventory; passive network path local only. General capability metadata and wider orchestration remain open. |
 | NR-15 | P0 | General agent workflow | Bounded typed plan DAG, durable steps, explicit resume, evidence, idempotency and policy checks; not arbitrary shell generation |
 | NR-16 | P0 | General remote administration | Owner-authorized administrative SSH session with host-key verification and credential isolation; Arc policy remains authoritative; no autonomous unrestricted execution bridge |
 | NR-17 | P0 | Service discovery | User-initiated discovery of explicitly approved advertised services; pairing and trusted identity verification; no network discovery implied by passive path inspection |
@@ -32,9 +32,9 @@ Status: partial source implementation; no release certification. This register d
 | NR-19 | P0 | Trust and privacy | Review inherited analytics, model downloads, network paths, storage, backup, logs, redirects, third-party dependencies; remove unwanted telemetry and verify with runtime capture |
 | NR-20 | P1 | Remote files | Owner-selected SFTP/SMB access, host identity, root/scope restrictions, bounded transfer and explicit writes |
 | NR-21 | P1 | API expansion | Typed parameter schemas with user-visible preview, provider-specific OAuth and token refresh, restricted MCP integrations, response validation |
-| NR-22 | P1 | Native augmentation | User-permitted notifications, location, motion, HomeKit/Matter, Bluetooth, app intents, share extension, media interfaces and accessibility-compatible UI; implement only supported public APIs and actual use cases |
+| NR-22 | P1 | Native augmentation | Partial: one-time location, local notification schedule/list/cancel and native text sharing implemented. Motion, HomeKit/Matter, Bluetooth, App Intents, share extension, media and accessibility remain open. |
 | NR-23 | P1 | Shortcut callbacks | Authenticated or correlated return handling where supported; distinguish launch from completion |
-| NR-24 | P1 | Knowledge engine | Local full-text index, chunk provenance, search coverage, user-managed memory, export/erase; current search is bounded file scan |
+| NR-24 | P1 | Knowledge engine | Partial: protected local chunk index, source hashes, ranked token matching and owner-managed memory/erase implemented. Incremental full-text indexing, export and wider retrieval coverage remain open. |
 | NR-25 | P1 | Evidence/reporting | Unified structured receipt model for native and Arc actions, explicit failure/unknown states, export, retention and redaction |
 | NR-26 | P1 | Defensive security review | Scope/asset registry, configuration and dependency assessment, evidence review and lab isolation; no claim of an implemented active exploit or autonomous penetration testing system |
 | NR-27 | P1 | Arc administration expansion | Additional reviewed typed capabilities governed by Arc's own registry, policy, targets and approvals; existing gateway exposes observations only |
@@ -54,3 +54,7 @@ Run the mobile source preflight from the development branch and execute the Xcod
 ## Stella migration (founder addition)
 
 Stella is the one on-device conversational harness and NetRunner supplies its runtime and tools. The existing AgentEngine is reused, Gemma 4 E2B is the new compact default, remote inference is disabled, and text/live voice identity is updated. NR-32: finish local model selection and identity validation, including older saved state, prompt path persistence, multimodal and voice flows. NR-33: complete dependency-verified removal of legacy server-only Stella source, residency units, credentials and exclusively owned model weights; preserve Arc institutional authority and shared data. See [STELLA_MIGRATION.md](STELLA_MIGRATION.md). Legacy source cutover is staged separately, not deployed. No resource savings have been measured.
+
+## Integrated mobile source additions
+
+Stella's knowledge, device actions and local-first system inspection are now registered in the native tool registry, built-in skill registry, app sources and settings. Source preflight checks those registrations. The system router defaults to the phone and delegates only a supported remote infrastructure observation to the existing Arc adapter. No local failure silently escalates to Arc. This is a narrow typed routing implementation, not a general remote shell. All native additions remain uncompiled and untested on the owner device. No source ticket is closed merely because code was committed.
