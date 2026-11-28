@@ -12,6 +12,7 @@ struct NetRunnerEndpoint: Codable, Identifiable, Equatable {
     var method: String
     var body: String
     var authenticated: Bool
+    var editableFields: [String]? = nil
 }
 
 enum NetRunnerEndpointError: LocalizedError {
@@ -105,6 +106,7 @@ enum NetRunnerEndpoints {
                 throw NetRunnerEndpointError.invalid
             }
         }
+        _ = try StellaAPIFields.validate(item.editableFields ?? [], template: item.body, method: item.method)
         return url
     }
 
@@ -150,7 +152,7 @@ enum NetRunnerEndpoints {
 
     #if canImport(UIKit)
     @MainActor
-    private static func confirm(_ item: NetRunnerEndpoint) async -> Bool {
+    private static func confirm(_ item: NetRunnerEndpoint, rendered: String) async -> Bool {
         guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                   .first(where: { $0.activationState == .foregroundActive }),
@@ -159,7 +161,7 @@ enum NetRunnerEndpoints {
         guard !(presenter is UIAlertController), presenter.viewIfLoaded?.window != nil else { return false }
         return await withCheckedContinuation { continuation in
             let alert = UIAlertController(title: "Execute configured API operation?",
-                message: item.method + " " + item.name + "\n" + item.url + "\nThe saved request will be sent exactly as configured.",
+                message: item.method + " " + item.name + "\n" + item.url + (item.method == "POST" ? "\n\n" + rendered : "") + "\n\nReview the request before sending.",
                 preferredStyle: .alert)
             var resolved = false
             func finish(_ approved: Bool) {
@@ -178,13 +180,16 @@ enum NetRunnerEndpoints {
     }
     #endif
 
-    static func run(_ name: String) async throws -> String {
-        try await StellaAppLock.requireUnlocked()
+    static func run(_ name: String, arguments: String? = nil) async throws -> String {
+        let ticket = try await StellaAppLock.sessionTicket()
         guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey) else { throw NetRunnerEndpointError.disabled }
         guard let item = list().first(where: { $0.name == name }) else { throw NetRunnerEndpointError.missing }
         let url = try validate(item)
+        let rendered = try StellaAPIFields.render(template: item.body, method: item.method, allowed: item.editableFields ?? [], arguments: arguments)
+        // Do not send a body that cannot be fully displayed for review.
+        guard rendered.utf8.count <= 2048 else { throw NetRunnerEndpointError.tooLarge }
         #if canImport(UIKit)
-        guard await confirm(item) else { throw NetRunnerEndpointError.denied }
+        guard await confirm(item, rendered: rendered) else { throw NetRunnerEndpointError.denied }
         #else
         throw NetRunnerEndpointError.denied
         #endif
@@ -198,7 +203,7 @@ enum NetRunnerEndpoints {
             request.setValue("application/json, text/plain", forHTTPHeaderField: "Accept")
             if item.authenticated { request.setValue("Bearer " + (try credential(item.id)), forHTTPHeaderField: "Authorization") }
             if item.method == "POST" {
-                request.httpBody = Data(item.body.utf8)
+                request.httpBody = Data(rendered.utf8)
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
             let cfg = URLSessionConfiguration.ephemeral
@@ -208,7 +213,8 @@ enum NetRunnerEndpoints {
             let session = URLSession(configuration: cfg, delegate: EndpointNoRedirect(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey), !Task.isCancelled else { throw NetRunnerEndpointError.disabled }
-            try await StellaAppLock.requireUnlocked()
+            try await StellaAppLock.validateTicket(ticket)
+            guard list().contains(item) else { throw NetRunnerEndpointError.denied }
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 throw NetRunnerEndpointError.http
@@ -218,6 +224,7 @@ enum NetRunnerEndpoints {
                 guard data.count < 65536 else { throw NetRunnerEndpointError.tooLarge }
                 data.append(byte)
             }
+            try await StellaAppLock.validateTicket(ticket)
             try await NetRunnerJournal.shared.record("api:" + item.id, outcome: "HTTP " + String(http.statusCode))
             let preview = String(String(decoding: data, as: UTF8.self).prefix(12000))
             return successPayload(result: "HTTP \(http.statusCode) received. Downstream effects are not independently verified.\n" + preview,
@@ -231,12 +238,20 @@ enum NetRunnerEndpoints {
     static func register(into registry: ToolRegistry) {
         registry.register(RegisteredTool(name: "api-list-configured", description: "List owner-configured API operation names and methods.",
             parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
-                successPayload(result: list().map { $0.name + " [" + $0.method + "]" }.joined(separator: "\n"))
+                successPayload(result: list().map { item in
+                    let fields = (try? StellaAPIFields.validate(item.editableFields ?? [], template: item.body, method: item.method)) ?? [:]
+                    return item.name + " [" + item.method + "] " + fields.keys.sorted().map { $0 + ":" + (fields[$0] ?? "") }.joined(separator: ", ")
+                }.joined(separator: "\n"))
             }))
         registry.register(RegisteredTool(name: "api-run-configured", description: "Execute exactly one owner-configured HTTPS operation after confirmation.",
             parameters: "name: exact configured operation name", requiredParameters: ["name"], skipFollowUp: true, execute: { args in
                 guard let name = args["name"] as? String, args.count == 1 else { throw NetRunnerEndpointError.invalid }
                 return try await run(name)
+            }))
+        registry.register(RegisteredTool(name: "api-run-parameterized", description: "Run a configured POST with exactly its owner-enabled scalar fields and confirmation.",
+            parameters: "name: configured operation; arguments: JSON object string containing all enabled fields", requiredParameters: ["name", "arguments"], skipFollowUp: true, execute: { args in
+                guard args.count == 2, let name = args["name"] as? String, let arguments = args["arguments"] as? String else { throw NetRunnerEndpointError.invalid }
+                return try await run(name, arguments: arguments)
             }))
         registry.register(RegisteredTool(name: "netrunner-journal", description: "Read recent local API and Arc execution metadata.",
             parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
@@ -254,6 +269,7 @@ struct NetRunnerEndpointSettings: View {
     @State private var url = ""
     @State private var method = "GET"
     @State private var bodyText = "{}"
+    @State private var editableFields = ""
     @State private var token = ""
     @State private var message = ""
 
@@ -261,7 +277,7 @@ struct NetRunnerEndpointSettings: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Configured API operations").font(.headline)
             Toggle("Allow configured APIs", isOn: $enabled)
-            Text("Only exact owner-configured HTTPS requests. Every call requires confirmation. Do not put credentials in URLs or request bodies.").font(.caption)
+            Text("Only owner-configured HTTPS requests. POST may expose selected existing scalar JSON fields; every call requires full request review. Do not put credentials in URLs or request bodies.").font(.caption)
             ForEach(rows) { item in
                 HStack {
                     Text(item.name + " [" + item.method + "]")
@@ -275,14 +291,19 @@ struct NetRunnerEndpointSettings: View {
             TextField("Operation name", text: $name)
             TextField("HTTPS URL", text: $url).textInputAutocapitalization(.never).autocorrectionDisabled()
             Picker("Method", selection: $method) { Text("GET").tag("GET"); Text("POST").tag("POST") }
-            if method == "POST" { TextEditor(text: $bodyText).frame(minHeight: 80) }
+            if method == "POST" {
+                TextEditor(text: $bodyText).frame(minHeight: 80)
+                TextField("Optional editable JSON keys, comma separated", text: $editableFields)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
             SecureField("Optional bearer credential", text: $token)
             Button("Add operation") {
                 do {
                     try NetRunnerEndpoints.add(NetRunnerEndpoint(id: UUID().uuidString, name: name, url: url,
-                        method: method, body: method == "POST" ? bodyText : "", authenticated: !token.isEmpty), token: token)
+                        method: method, body: method == "POST" ? bodyText : "", authenticated: !token.isEmpty,
+                        editableFields: method == "POST" ? editableFields.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } : []), token: token)
                     rows = NetRunnerEndpoints.list()
-                    name = ""; url = ""; token = ""; bodyText = "{}"; message = "Saved."
+                    name = ""; url = ""; token = ""; bodyText = "{}"; editableFields = ""; message = "Saved."
                 } catch { message = error.localizedDescription }
             }
             if !message.isEmpty { Text(message).font(.caption) }
