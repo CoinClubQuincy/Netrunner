@@ -303,5 +303,7 @@ class ToolRegistry {
         NetRunnerNativeTools.register(into: self)
         NetRunnerShortcuts.register(into: self)
         NetRunnerEndpoints.register(into: self)
+        NetRunnerLocalDiagnostics.register(into: self)
+        NetRunnerWorkflowTools.register(into: self)
     }
 }
