@@ -74,7 +74,17 @@ actor NetRunnerWorkspace {
         defer { if accessed { source.stopAccessingSecurityScopedResource() } }
         let dest = try file(source.lastPathComponent)
         guard !FileManager.default.fileExists(atPath: dest.path) else { throw NetRunnerWorkspaceError.exists }
-        let data = try boundedRead(source)
+        // Document providers (including an SMB server selected in Files) may
+        // vend a coordinated copy rather than an immediately local file.
+        var coordinationError: NSError?
+        var readResult: Result<Data, Error>?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: source, options: [],
+            error: &coordinationError) { url in
+                readResult = Result { try self.boundedRead(url) }
+            }
+        if let coordinationError { throw coordinationError }
+        guard let readResult else { throw NetRunnerWorkspaceError.missing }
+        let data = try readResult.get()
         try data.write(to: dest, options: [.withoutOverwriting, .completeFileProtection])
         return dest.lastPathComponent
     }
@@ -215,6 +225,10 @@ actor NetRunnerWorkspace {
         try FileManager.default.removeItem(at: url)
     }
 
+    func readForOwnerExport(_ name: String) throws -> Data {
+        try boundedRead(file(name))
+    }
+
     func exportURL(_ name: String) throws -> URL {
         let url = try file(name)
         try check(url)
@@ -307,6 +321,20 @@ enum NetRunnerNativeTools {
 }
 
 // Import/delete/export require direct user interaction, not model-supplied paths.
+struct NetRunnerWorkspaceExport: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    let bytes: Data
+    init(bytes: Data) { self.bytes = bytes }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents,
+              bytes.count <= NetRunnerWorkspace.maxBytes else { throw NetRunnerWorkspaceError.tooLarge }
+        self.bytes = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: bytes)
+    }
+}
+
 struct NetRunnerWorkspaceSettings: View {
     @State private var files: [String] = []
     @State private var importing = false
@@ -314,12 +342,17 @@ struct NetRunnerWorkspaceSettings: View {
     @State private var message = ""
     @State private var pendingDelete: String?
     @State private var selectedExport: URL?
+    @State private var fileDocument: NetRunnerWorkspaceExport?
+    @State private var exportName = ""
+    @State private var exportType: UTType = .data
+    @State private var exporting = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Offline workspace").font(.headline)
             Text("Import files you want the agent to access. Copies stay in the app container and are excluded from backups.")
                 .font(.caption)
             Button("Import documents or images") { importing = true }
+            Text("In the Files picker, you can choose local storage or a file provider you configured, including a connected SMB server. NetRunner does not establish a server session; the selected provider may use the network even in Stella isolation mode.").font(.caption)
             PhotosPicker(selection: $selectedPhoto, matching: .images) {
                 Text("Import selected photo")
             }
@@ -327,9 +360,27 @@ struct NetRunnerWorkspaceSettings: View {
                 HStack {
                     Text(name).lineLimit(1)
                     Spacer()
-                    Button("Export") {
+                    Button("Save to Files") {
                         Task {
-                            do { selectedExport = try await NetRunnerWorkspace.shared.exportURL(name) }
+                            do {
+                                let ticket = try await StellaAppLock.sessionTicket()
+                                let data = try await NetRunnerWorkspace.shared.readForOwnerExport(name)
+                                try await StellaAppLock.validateTicket(ticket)
+                                exportName = name
+                                exportType = UTType(filenameExtension: URL(fileURLWithPath: name).pathExtension) ?? .data
+                                fileDocument = NetRunnerWorkspaceExport(bytes: data)
+                                exporting = true
+                            } catch { message = error.localizedDescription }
+                        }
+                    }
+                    Button("Share") {
+                        Task {
+                            do {
+                                let ticket = try await StellaAppLock.sessionTicket()
+                                let url = try await NetRunnerWorkspace.shared.exportURL(name)
+                                try await StellaAppLock.validateTicket(ticket)
+                                selectedExport = url
+                            }
                             catch { message = error.localizedDescription }
                         }
                     }
@@ -342,6 +393,14 @@ struct NetRunnerWorkspaceSettings: View {
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .task { await reload() }
+        .fileExporter(isPresented: $exporting, document: fileDocument, contentType: exportType,
+                      defaultFilename: exportName) { result in
+            fileDocument = nil
+            switch result {
+            case .success: message = "The selected Files provider accepted the export."
+            case .failure: message = "File export did not complete."
+            }
+        }
         .onChange(of: selectedPhoto) { _, item in
             guard let item else { return }
             Task {
@@ -360,8 +419,10 @@ struct NetRunnerWorkspaceSettings: View {
             Task {
                 do {
                     let urls = try result.get()
+                    let ticket = try await StellaAppLock.sessionTicket()
                     var imported = 0
                     for url in urls.prefix(20) {
+                        try await StellaAppLock.validateTicket(ticket)
                         do { _ = try await NetRunnerWorkspace.shared.importFile(url); imported += 1 }
                         catch { message = error.localizedDescription }
                     }
