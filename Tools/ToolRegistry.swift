@@ -205,6 +205,9 @@ class ToolRegistry {
     }
 
     func execute(name: String, args: [String: Any]) async throws -> String {
+        #if os(iOS)
+        try await StellaAppLock.requireUnlocked()
+        #endif
         guard let tool = find(name: name) else {
             return "{\"success\": false, \"error\": \"未知工具: \(name)\"}"
         }
@@ -212,6 +215,9 @@ class ToolRegistry {
     }
 
     func executeCanonical(name: String, args: [String: Any]) async throws -> CanonicalToolResult {
+        #if os(iOS)
+        try await StellaAppLock.requireUnlocked()
+        #endif
         guard let tool = find(name: name) else {
             let payload = failurePayload(error: "未知工具: \(name)")
             return canonicalToolResult(toolName: name, toolResult: payload)
