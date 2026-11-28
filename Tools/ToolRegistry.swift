@@ -302,5 +302,6 @@ class ToolRegistry {
         ArcBridge.register(into: self)
         NetRunnerNativeTools.register(into: self)
         NetRunnerShortcuts.register(into: self)
+        NetRunnerEndpoints.register(into: self)
     }
 }
