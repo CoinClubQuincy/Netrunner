@@ -150,7 +150,7 @@ extension AgentEngine {
         guard let supportDir = fm.urls(for: .applicationSupportDirectory,
                                         in: .userDomainMask).first else { return }
         let dir  = supportDir.appendingPathComponent("PhoneClaw", isDirectory: true)
-        let file = dir.appendingPathComponent("SYSPROMPT.md")
+        let file = dir.appendingPathComponent("STELLA_SYSPROMPT.md")
 
         if !fm.fileExists(atPath: dir.path) {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -235,7 +235,7 @@ extension AgentEngine {
     }
 
     func modelCanLoad(_ modelID: String) -> Bool {
-        guard let model = availableModels.first(where: { $0.id == modelID }) else {
+        guard !modelID.hasPrefix("remote::"), let model = availableModels.first(where: { $0.id == modelID }) else {
             return false
         }
         return modelHasRunnableArtifact(model)
@@ -252,12 +252,16 @@ extension AgentEngine {
             return model.id
         }
 
+        for id in [ModelDescriptor.gemma4E2B.id, ModelDescriptor.gemma4E4B.id] {
+            if let model = availableModels.first(where: { $0.id == id }), modelCanBeAutoSelected(model) { return model.id }
+        }
         return availableModels.first { model in
             modelCanBeAutoSelected(model)
         }?.id
     }
 
     private func modelHasRunnableArtifact(_ model: ModelDescriptor) -> Bool {
+        guard !model.id.hasPrefix("remote::") else { return false }
         if !model.requiresLocalArtifact {
             return true
         }
@@ -265,7 +269,7 @@ extension AgentEngine {
     }
 
     private func modelCanBeAutoSelected(_ model: ModelDescriptor) -> Bool {
-        guard model.artifactKind != .foundationModels else {
+        guard !model.id.hasPrefix("remote::"), model.artifactKind != .foundationModels else {
             return false
         }
         return modelHasRunnableArtifact(model)
