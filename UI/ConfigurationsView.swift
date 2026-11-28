@@ -1686,7 +1686,8 @@ struct ConfigurationsView: View {
         let modelChanged = engine.config.selectedModelID != selectedModelID
         let backendChanged = engine.config.preferredBackend != preferredBackend
 
-        guard let selectedModel = engine.availableModels.first(where: { $0.id == selectedModelID }),
+        guard !selectedModelID.hasPrefix("remote::"),
+              let selectedModel = engine.availableModels.first(where: { $0.id == selectedModelID }),
               !selectedModel.requiresLocalArtifact || engine.installer.artifactPath(for: selectedModel) != nil else {
             modelSelectionMessage = tr(
                 "请选择已下载模型，或先下载当前模型。",
@@ -1707,7 +1708,8 @@ struct ConfigurationsView: View {
         let mtpChanged = engine.config.enableSpeculativeDecoding != effectiveSpeculativeDecoding
 
         modelSelectionMessage = nil
-        engine.config.systemPrompt = systemPrompt
+        do { try engine.saveStellaSystemPrompt(systemPrompt) }
+        catch { modelSelectionMessage = error.localizedDescription; return false }
         engine.config.preferredBackend = preferredBackend
         engine.config.enableSpeculativeDecoding = effectiveSpeculativeDecoding
 
