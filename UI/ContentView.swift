@@ -328,6 +328,15 @@ struct ContentView: View {
         .onOpenURL { url in
             handleExternalLaunchURL(url)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenHistory)) { _ in
+            engine.flushPendingSessionSave()
+            showHistory = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenSettings)) { _ in showConfigurations = true }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenGraphStudio)) { _ in showGraphStudio = true }
+        .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { note in
+            if let text = note.userInfo?["text"] as? String, !text.isEmpty { sendPromptFromShell(text) }
+        }
         .onChange(of: engine.messages.isEmpty) { wasEmpty, isEmpty in
             // 新会话: 卸载 hold-to-talk ASR 以释放内存 (zh ~160MB / en ~180MB). 下次按住说话会 lazy 重新加载.
             // 注意 onChange 只在**变化**时 fire, 初次 render 不会触发. wasEmpty 参数
@@ -757,9 +766,13 @@ struct ContentView: View {
     //   - LIVE 按钮 → 中央 orb 已有 "进入 LIVE" 入口
     private var topBar: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 8) {
-                historyStatusButton
-                newSessionTopBarButton
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(engine.isModelLoaded ? Theme.accentGreen : Theme.textTertiary)
+                    .frame(width: 7, height: 7)
+                Text("Stella")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
             }
 
             Spacer(minLength: 12)
@@ -780,17 +793,14 @@ struct ContentView: View {
             Spacer(minLength: 12)
 
             HStack(spacing: 8) {
-                Button { showGraphStudio = true } label: {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                        .font(.system(size: 16)).foregroundStyle(Theme.textSecondary)
-                        .frame(width: UIScale.topStatusChipDiameter, height: UIScale.topStatusChipDiameter)
-                }.buttonStyle(.plain).accessibilityLabel("Open Graph Studio")
+                newSessionTopBarButton
                 thinkingModeButton
                 modelSwitchTopBarButton
             }
         }
-        .padding(.horizontal, Theme.inputPadH)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .frame(height: 50)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
         .animation(.easeInOut(duration: 0.18), value: activeTopStatusHint)
         .animation(.easeInOut(duration: 0.18), value: engine.config.enableThinking)
         .animation(.easeInOut(duration: 0.18), value: currentModelSupportsThinking)
@@ -1187,9 +1197,20 @@ struct ContentView: View {
     // 为了对抗旧 ZStack + safeAreaInset + 手写 keyboardLift 方案下的漂移; 那一
     // 整套方案现在已经全部删除, 不需要顶部固定偏移这种 workaround 了。
     private var welcomeView: some View {
-        BrandMarkView(size: UIScale.orbSize)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .allowsHitTesting(false)
+        StellaBriefingView(
+            engine: engine,
+            onPrompt: { prompt in sendPromptFromShell(prompt) },
+            onOpenModels: { showConfigurations = true }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func sendPromptFromShell(_ prompt: String) {
+        inputText = prompt
+        pendingContextFollowUpAct = nil
+        pendingContextFollowUpDraft = nil
+        pendingContextFollowUpTargetItemID = nil
+        Task { await send() }
     }
 
     // MARK: - Skill 快捷标签
@@ -1261,6 +1282,12 @@ struct ContentView: View {
                 ))
             }
             inputBar
+            Text("Private deliberation · no side effects without approval")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, UIScale.pillHorizontalMargin + 4)
+                .padding(.bottom, 6)
         }
         .background(alignment: .bottom) {
             inputAreaBackground

@@ -146,7 +146,7 @@ struct StellaLockedRoot: View {
     var body: some View {
         ZStack {
             if lock.unlocked {
-                ContentView()
+                NetRunnerRoot()
                     .allowsHitTesting(phase == .active)
                     .accessibilityHidden(phase != .active)
             } else {
@@ -161,7 +161,11 @@ struct StellaLockedRoot: View {
         }
         .onAppear { lock.inspect() }
         .onChange(of: lock.unlocked) { _, unlocked in
-            if unlocked { UserDefaults.standard.set(Date(), forKey: LockTerminalProbe.lastUnlockKey) }
+            if unlocked {
+                let d = UserDefaults.standard
+                if let prior = d.object(forKey: LockTerminalProbe.lastUnlockKey) { d.set(prior, forKey: "netrunner.lock.previousUnlockAt") }
+                d.set(Date(), forKey: LockTerminalProbe.lastUnlockKey)
+            }
         }
         .onChange(of: phase) { _, value in
             if value == .background { lock.lock() }
