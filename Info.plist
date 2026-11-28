@@ -26,6 +26,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>netrunner</string>
+				<string>com.coinclubquincy.netrunner.oauth</string>
 			</array>
 		</dict>
 	</array>
