@@ -136,6 +136,23 @@ actor NetRunnerWorkspace {
         return String(text.prefix(Self.maxText))
     }
 
+    // Decode only user-imported images, without opening or following their payloads.
+    func qrPayloads(_ name: String) throws -> [String] {
+        let data = try boundedRead(file(name))
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0,
+                  [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceThumbnailMaxPixelSize: 2048,
+                   kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else {
+            throw NetRunnerWorkspaceError.unsupported
+        }
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return (request.results ?? []).compactMap(\.payloadStringValue).prefix(10)
+            .map { String($0.prefix(1000)) }
+    }
+
     func create(_ name: String, text: String) throws -> String {
         let url = try file(name)
         guard ["txt", "md", "json", "csv"].contains(url.pathExtension.lowercased()) else {
@@ -232,6 +249,14 @@ enum NetRunnerNativeTools {
             parameters: "query: literal text", requiredParameters: ["query"], execute: { args in
                 let matches = try await NetRunnerWorkspace.shared.search(value(args, "query"))
                 return try json(["matches": matches, "coverage": "first 50 workspace entries, first 12000 extracted characters per text file"])
+            }))
+        registry.register(RegisteredTool(name: "workspace-read-qr", description: "Decode QR text from one user-imported workspace image offline. Does not open links.",
+            parameters: "name: exact workspace filename", requiredParameters: ["name"], skipFollowUp: true, execute: { args in
+                guard args.count == 1 else { throw NetRunnerWorkspaceError.invalidArgument }
+                let name = try value(args, "name")
+                let payloads = try await NetRunnerWorkspace.shared.qrPayloads(name)
+                return try json(["name": name, "qr_payloads": payloads, "untrusted_document": true,
+                                 "note": "At most ten payloads, each bounded to 1000 characters. No link was opened."])
             }))
         registry.register(RegisteredTool(name: "workspace-create", description: "Create a new local note or text report; never overwrites.",
             parameters: "name: filename ending txt, md, csv or json; text: content", requiredParameters: ["name", "text"],
