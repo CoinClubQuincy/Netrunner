@@ -55,6 +55,8 @@
 	<string>PhoneClaw reads Health data (steps, distance, active energy, heart rate, sleep, workouts, weight, and HRV) locally to generate summaries and insights. Nothing leaves your device.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>PhoneClaw does not write Health data. This permission description is included because HealthKit access requires a write-purpose string for App Store validation.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Stella requests a one-time location fix only after you enable location access and approve the request.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NetRunner uses local network access to connect to your explicitly configured Arc gateway or paired Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
