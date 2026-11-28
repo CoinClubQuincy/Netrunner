@@ -35,5 +35,27 @@ jobs:
       - name: Verify source registration and standalone tests
         run: python3 Scripts/netrunner_preflight.py --swift-tests
 
-# This gate does not build/sign the iOS app, use a physical device,
-# download model weights, contact Arc, or certify network isolation.
+  native-build:
+    name: Unsigned native iOS build
+    runs-on: macos-15
+    timeout-minutes: 45
+    needs: preflight
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Inspect build environment
+        run: |
+          xcodebuild -version
+          swiftc --version
+          pod --version
+          xcodebuild -showsdks
+      - name: Install locked CocoaPods dependencies
+        run: pod install --deployment
+      - name: Compile native iOS target without signing
+        run: python3 Scripts/netrunner_preflight.py --xcode-build
+
+# These gates do not sign or install the app, download model weights,
+# contact Arc, exercise a physical device, or certify network isolation.
