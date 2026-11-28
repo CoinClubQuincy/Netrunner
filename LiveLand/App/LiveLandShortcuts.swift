@@ -2,8 +2,8 @@ import AppIntents
 import Foundation
 
 struct StartPhoneClawLiveModeIntent: AppIntent {
-    static var title: LocalizedStringResource = "Start PhoneClaw LIVE Mode"
-    static var description = IntentDescription("Open PhoneClaw in the realtime LIVE voice mode.")
+    static var title: LocalizedStringResource = "Start Stella LIVE Mode"
+    static var description = IntentDescription("Open Stella in the realtime LIVE voice mode.")
     static var openAppWhenRun: Bool = true
 
     @MainActor
@@ -15,7 +15,7 @@ struct StartPhoneClawLiveModeIntent: AppIntent {
 
 struct OpenLiveLandIntent: AppIntent {
     static var title: LocalizedStringResource = "Open LiveLand"
-    static var description = IntentDescription("Open PhoneClaw and start LiveLand microphone listening in Dynamic Island.")
+    static var description = IntentDescription("Open NetRunner and start LiveLand microphone listening in Dynamic Island.")
     static var openAppWhenRun: Bool = true
 
     @MainActor
@@ -29,6 +29,12 @@ struct PhoneClawAppShortcuts: AppShortcutsProvider {
     static var shortcutTileColor: ShortcutTileColor = .orange
 
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: OpenStellaIntent(),
+                    phrases: ["Open \(.applicationName)", "Open Stella in \(.applicationName)"],
+                    shortTitle: "Open Stella", systemImageName: "bubble.left.and.bubble.right")
+        AppShortcut(intent: StellaAvailableStorageIntent(),
+                    phrases: ["Check storage with \(.applicationName)"],
+                    shortTitle: "Device storage", systemImageName: "internaldrive")
         AppShortcut(
             intent: OpenLiveLandIntent(),
             phrases: [
