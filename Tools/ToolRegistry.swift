@@ -366,5 +366,6 @@ class ToolRegistry {
         StellaCommunicationTools.register(into: self)
         StellaHomeTools.register(into: self)
         StellaNFCTools.register(into: self)
+        StellaMCP.register(into: self)
     }
 }
