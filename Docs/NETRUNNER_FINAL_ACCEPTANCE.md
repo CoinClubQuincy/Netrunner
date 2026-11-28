@@ -39,3 +39,7 @@ For every gate capture exact commit/build, device/OS, input/scope, expected and 
 - NETRUNNER_COMMAND_CENTER.md and NETRUNNER_UNIVERSAL_WORKFLOWS.md
 - netrunner-ux-reference-v2.html is useful for layout/interaction but its linear graph is obsolete; this directive governs the graph correction.
 - Both current draft PRs #2 and #3 have successful hosted source/contract and unsigned native build checks at 0b59aa4 and b9da7b9 respectively; these are baseline checks, not evidence of the full product.
+
+
+## Mandatory additional gate A16 — public AI outage continuity
+Read NETRUNNER_PROVIDER_ORCHESTRATION.md, section Mandatory provider-independent continuity. Block public inference services in controlled testing and demonstrate locally powered JR completes real engineering work initiated from Stella, resumes interrupted ChatGPT/Claude work from portable checkpoints and actual repo state, repairs a staged ARC fault, continues on local git when GitHub is unavailable, and reconciles safely on restoration. Verify no hidden public inference dependency, no duplicate side effects, no unauthorized scope expansion, and real evidence of source changes/tests. Test ARC-unreachable degradation and independent recovery path. A16 is mandatory for full certification; unsupported capability is BLOCKED, not PASS.
