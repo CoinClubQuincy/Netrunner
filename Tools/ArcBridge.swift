@@ -267,6 +267,42 @@ enum ArcBridge {
         return results
     }
 
+    struct JobEvent: Decodable, Identifiable {
+        var id: Int64 { seq }
+        let seq: Int64
+        let job_id: String
+        let capability: String
+        let state: String
+        let recorded: Double
+    }
+    struct EventBatch: Decodable {
+        let feed_id: String
+        let reset: Bool
+        let more: Bool
+        let next_cursor: Int64
+        let events: [JobEvent]
+    }
+    static func jobEvents(after cursor: Int64) async throws -> EventBatch {
+        guard cursor >= 0 else { throw ArcBridgeError.invalidResponse }
+        let (body, _) = try await request("/v1/events/" + String(cursor))
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let batch = try JSONDecoder().decode(EventBatch.self, from: data)
+        guard UUID(uuidString: batch.feed_id) != nil, batch.events.count <= 64,
+              batch.next_cursor >= 0,
+              batch.events.allSatisfy({ event in
+                  event.seq > 0 && UUID(uuidString: event.job_id) != nil &&
+                  observations.contains(where: { $0.0 == event.capability }) &&
+                  ["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].contains(event.state) &&
+                  event.recorded.isFinite
+              }),
+              zip(batch.events, batch.events.dropFirst()).allSatisfy({ $0.0.seq < $0.1.seq }),
+              batch.events.last.map({ $0.seq == batch.next_cursor }) ?? true,
+              !batch.more || !batch.events.isEmpty,
+              batch.reset || (batch.next_cursor >= cursor && batch.events.allSatisfy { $0.seq > cursor })
+              else { throw ArcBridgeError.invalidResponse }
+        return batch
+    }
+
     static func register(into registry: ToolRegistry) {
         registry.register(RegisteredTool(name: "arc-job-list", description: "List recent Arc observation job IDs and lifecycle states.",
             parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
@@ -417,5 +453,76 @@ struct NetRunnerArcJobsView: View {
         guard enabled else { return }
         do { rows = try await ArcBridge.recentJobs(); message = "" }
         catch { message = error.localizedDescription }
+    }
+}
+
+
+// Cursor-based foreground lifecycle feed. This is metadata, not raw command logs.
+struct NetRunnerArcEventView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ArcBridge.enabledKey) private var enabled = false
+    @State private var watching = false
+    @State private var cursor: Int64 = 0
+    @State private var feedID: String?
+    @State private var rows: [ArcBridge.JobEvent] = []
+    @State private var message = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Arc lifecycle evidence").font(.headline)
+            Text("Foreground-only incremental status events; not terminal output.").font(.caption)
+            Toggle("Watch job transitions", isOn: $watching).disabled(!enabled)
+            Button("Reset event view") {
+                watching = false
+                rows = []
+                cursor = 0
+                feedID = nil
+                message = "View reset. Server history remains unchanged."
+            }
+            ForEach(rows.suffix(30).reversed()) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.capability + " · " + row.state).font(.caption)
+                    Text(row.job_id).font(.caption2).textSelection(.enabled)
+                    Text(Date(timeIntervalSince1970: row.recorded).formatted()).font(.caption2)
+                }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .task(id: watching && enabled && scenePhase == .active) {
+            guard watching && enabled && scenePhase == .active else { return }
+            while !Task.isCancelled && watching && enabled && scenePhase == .active {
+                do {
+                    let batch = try await ArcBridge.jobEvents(after: cursor)
+                    try Task.checkCancellation()
+                    guard enabled && watching && scenePhase == .active else { return }
+                    if let old = feedID, old != batch.feed_id {
+                        rows = []
+                        cursor = 0
+                        feedID = batch.feed_id
+                        message = "Gateway event identity changed. Reloading retained history."
+                        try await Task.sleep(nanoseconds: 1_000_000_000)
+                        continue
+                    }
+                    if batch.reset {
+                        rows = []
+                        message = "Previous cursor expired or reset; earlier history may be unavailable."
+                    } else if !batch.events.isEmpty { message = "" }
+                    feedID = batch.feed_id
+                    rows = Array((rows + batch.events).suffix(100))
+                    cursor = batch.next_cursor
+                    try await Task.sleep(nanoseconds: batch.more ? 1_000_000_000 : 4_000_000_000)
+                } catch is CancellationError { return }
+                  catch {
+                    if !Task.isCancelled {
+                        message = "Event feed unavailable: " + error.localizedDescription
+                        watching = false
+                    }
+                    return
+                }
+            }
+        }
+        .onDisappear { watching = false }
+        .onChange(of: enabled) { _, allowed in
+            if !allowed { watching = false; rows = []; cursor = 0; feedID = nil; message = "" }
+        }
     }
 }
