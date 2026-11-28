@@ -301,5 +301,6 @@ class ToolRegistry {
         WebTools.register(into: self)
         ArcBridge.register(into: self)
         NetRunnerNativeTools.register(into: self)
+        NetRunnerShortcuts.register(into: self)
     }
 }
