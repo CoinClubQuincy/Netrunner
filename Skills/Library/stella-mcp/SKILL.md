@@ -1,6 +1,6 @@
 ---
 name: Stella MCP Resources
-description: Discover a configured MCP server and read owner-selected text resources over the modern HTTP protocol.
+description: Discover a configured MCP server, read selected resources, list tool names and invoke one owner-configured fixed operation.
 version: "1.0.0"
 icon: network
 type: network
@@ -9,6 +9,8 @@ triggers:
   - MCP server
   - MCP resources
   - read selected MCP resource
+  - list MCP tools
+  - run selected MCP operation
 allowed-tools:
   - stella-mcp-discover
   - stella-mcp-resources
