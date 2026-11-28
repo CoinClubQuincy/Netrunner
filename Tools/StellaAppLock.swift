@@ -102,7 +102,7 @@ final class StellaAppLock: ObservableObject {
                     if window.viewWithTag(privacyTag) == nil {
                         let cover = UIView(frame: window.bounds)
                         cover.tag = privacyTag
-                        cover.backgroundColor = .systemBackground
+                        cover.backgroundColor = UIColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1)
                         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                         cover.accessibilityLabel = "NetRunner privacy screen"
                         cover.isAccessibilityElement = true
@@ -150,33 +150,19 @@ struct StellaLockedRoot: View {
                     .allowsHitTesting(phase == .active)
                     .accessibilityHidden(phase != .active)
             } else {
-                VStack(spacing: 18) {
-                    Image(systemName: "lock.shield").font(.system(size: 52))
-                        .accessibilityHidden(true)
-                    Text("NetRunner").font(.largeTitle.bold())
-                    Text("Stella is locked").font(.headline)
-                    Text("Authenticate to access local intelligence, private data and connected tools.")
-                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                    Button {
-                        Task { await lock.unlock() }
-                    } label: {
-                        Label("Unlock with " + lock.method,
-                              systemImage: lock.method == "Touch ID" ? "touchid" : "faceid")
-                    }.buttonStyle(.borderedProminent).disabled(lock.authenticating || phase != .active)
-                    if lock.authenticating { ProgressView() }
-                    if !lock.message.isEmpty {
-                        Text(lock.message).font(.caption).multilineTextAlignment(.center)
-                    }
-                }.padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .systemBackground))
+                NetRunnerLockTerminal(lock: lock, interactive: phase == .active)
             }
             if phase != .active {
-                Color(uiColor: .systemBackground).ignoresSafeArea()
-                    .overlay(Image(systemName: "lock.shield").font(.largeTitle))
+                Theme.bg.ignoresSafeArea()
+                    .overlay(Text("NETRUNNER_").font(Theme.mono(15, weight: .bold)).tracking(3)
+                        .foregroundStyle(Theme.accent))
                     .accessibilityLabel("NetRunner privacy screen")
             }
         }
         .onAppear { lock.inspect() }
+        .onChange(of: lock.unlocked) { _, unlocked in
+            if unlocked { UserDefaults.standard.set(Date(), forKey: LockTerminalProbe.lastUnlockKey) }
+        }
         .onChange(of: phase) { _, value in
             if value == .background { lock.lock() }
             if value == .active && !lock.unlocked { lock.inspect() }
