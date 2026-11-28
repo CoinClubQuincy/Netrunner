@@ -1,0 +1,290 @@
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+import PDFKit
+import Vision
+import ImageIO
+#if canImport(UIKit)
+import UIKit
+#endif
+
+// User-selected imports are copied into an app-owned, offline workspace.
+// No ambient access to other applications or arbitrary filesystem paths.
+enum NetRunnerWorkspaceError: LocalizedError {
+    case invalidName, unsupported, tooLarge, missing, exists, invalidArgument
+    var errorDescription: String? {
+        switch self {
+        case .invalidName: return "Use a single workspace filename, without paths."
+        case .unsupported: return "This document format is not supported for text extraction."
+        case .tooLarge: return "The requested file exceeds the workspace size limit."
+        case .missing: return "No matching regular workspace file."
+        case .exists: return "A file with that name already exists. Choose another name."
+        case .invalidArgument: return "A required argument is invalid."
+        }
+    }
+}
+
+actor NetRunnerWorkspace {
+    static let shared = NetRunnerWorkspace()
+    static let maxBytes = 16 * 1024 * 1024
+    static let maxText = 12000
+
+    private func directory() throws -> URL {
+        var root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+            .appendingPathComponent("NetRunnerWorkspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try root.setResourceValues(values)
+        return root
+    }
+
+    private func file(_ name: String) throws -> URL {
+        guard !name.isEmpty, name.utf8.count <= 200, name != ".", name != "..",
+              !name.hasPrefix("."), !name.contains("/"), !name.contains("\\"),
+              !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            throw NetRunnerWorkspaceError.invalidName
+        }
+        return try directory().appendingPathComponent(name, isDirectory: false)
+    }
+
+    private func check(_ url: URL) throws {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw NetRunnerWorkspaceError.missing
+        }
+        guard let size = values.fileSize, size <= Self.maxBytes else { throw NetRunnerWorkspaceError.tooLarge }
+    }
+
+    private func boundedRead(_ url: URL) throws -> Data {
+        try check(url)
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: Self.maxBytes + 1) ?? Data()
+        guard data.count <= Self.maxBytes else { throw NetRunnerWorkspaceError.tooLarge }
+        return data
+    }
+
+    func importFile(_ source: URL) throws -> String {
+        let accessed = source.startAccessingSecurityScopedResource()
+        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+        let dest = try file(source.lastPathComponent)
+        guard !FileManager.default.fileExists(atPath: dest.path) else { throw NetRunnerWorkspaceError.exists }
+        let data = try boundedRead(source)
+        try data.write(to: dest, options: [.withoutOverwriting, .completeFileProtection])
+        return dest.lastPathComponent
+    }
+
+    func list() throws -> [String] {
+        let urls = try FileManager.default.contentsOfDirectory(at: directory(),
+                     includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])
+        return Array(urls.filter { (try? check($0)) != nil }.map(\.lastPathComponent).sorted().prefix(200))
+    }
+
+    func extract(_ name: String) throws -> String {
+        let url = try file(name)
+        let data = try boundedRead(url)
+        let text: String
+        switch url.pathExtension.lowercased() {
+        case "txt", "md", "csv", "json", "log", "xml", "yaml", "yml", "html", "htm":
+            guard let decoded = String(data: data, encoding: .utf8) else { throw NetRunnerWorkspaceError.unsupported }
+            text = decoded
+        case "pdf":
+            guard let pdf = PDFDocument(data: data), !pdf.isLocked else { throw NetRunnerWorkspaceError.unsupported }
+            var pages: [String] = []
+            var chars = 0
+            for index in 0..<min(pdf.pageCount, 40) {
+                let page = String((pdf.page(at: index)?.string ?? "").prefix(Self.maxText))
+                pages.append(page)
+                chars += page.count
+                if chars >= Self.maxText { break }
+            }
+            text = pages.joined(separator: "\n")
+        case "png", "jpg", "jpeg", "heic", "tiff":
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0,
+                      [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 2048,
+                       kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else {
+                throw NetRunnerWorkspaceError.unsupported
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        default: throw NetRunnerWorkspaceError.unsupported
+        }
+        return String(text.prefix(Self.maxText))
+    }
+
+    func create(_ name: String, text: String) throws -> String {
+        let url = try file(name)
+        guard ["txt", "md", "json", "csv"].contains(url.pathExtension.lowercased()) else {
+            throw NetRunnerWorkspaceError.unsupported
+        }
+        let data = Data(text.utf8)
+        guard data.count <= 256 * 1024 else { throw NetRunnerWorkspaceError.tooLarge }
+        guard !FileManager.default.fileExists(atPath: url.path) else { throw NetRunnerWorkspaceError.exists }
+        try data.write(to: url, options: [.withoutOverwriting, .completeFileProtection])
+        return name
+    }
+
+    func search(_ query: String) throws -> [[String: String]] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, query.count <= 256 else {
+            throw NetRunnerWorkspaceError.invalidArgument
+        }
+        var results: [[String: String]] = []
+        for name in try list().prefix(50) {
+            // Keep searches predictable: no implicit OCR/PDF processing across all files.
+            guard ["txt", "md", "json", "csv", "log", "xml", "yaml", "yml"].contains(
+                URL(fileURLWithPath: name).pathExtension.lowercased()) else { continue }
+            guard let text = try? extract(name),
+                  let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            let start = text.index(range.lowerBound, offsetBy: -100, limitedBy: text.startIndex) ?? text.startIndex
+            let end = text.index(range.upperBound, offsetBy: 180, limitedBy: text.endIndex) ?? text.endIndex
+            results.append(["name": name, "excerpt": String(text[start..<end])])
+            if results.count == 10 { break }
+        }
+        return results
+    }
+
+    func deleteFromUI(_ name: String) throws {
+        let url = try file(name)
+        try check(url)
+        try FileManager.default.removeItem(at: url)
+    }
+
+    func exportURL(_ name: String) throws -> URL {
+        let url = try file(name)
+        try check(url)
+        return url
+    }
+}
+
+enum NetRunnerNativeTools {
+    private static func value(_ args: [String: Any], _ key: String) throws -> String {
+        guard let v = args[key] as? String, !v.isEmpty else { throw NetRunnerWorkspaceError.invalidArgument }
+        return v
+    }
+
+    private static func json(_ value: [String: Any]) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "workspace-list", description: "List user-imported and locally created files.",
+            parameters: "{}", isParameterless: true, execute: { _ in
+                try await json(["files": NetRunnerWorkspace.shared.list()])
+            }))
+        registry.register(RegisteredTool(name: "workspace-read", description: "Read text, PDF text or offline image OCR from a workspace file.",
+            parameters: "name: exact workspace filename", requiredParameters: ["name"], execute: { args in
+                let name = try value(args, "name")
+                let text = try await NetRunnerWorkspace.shared.extract(name)
+                return try json(["name": name, "content": text, "character_limit": NetRunnerWorkspace.maxText,
+                                 "may_be_truncated": true, "untrusted_document": true])
+            }))
+        registry.register(RegisteredTool(name: "workspace-search", description: "Search a bounded collection of local text files.",
+            parameters: "query: literal text", requiredParameters: ["query"], execute: { args in
+                let matches = try await NetRunnerWorkspace.shared.search(value(args, "query"))
+                return try json(["matches": matches, "coverage": "first 50 workspace entries, first 12000 extracted characters per text file"])
+            }))
+        registry.register(RegisteredTool(name: "workspace-create", description: "Create a new local note or text report; never overwrites.",
+            parameters: "name: filename ending txt, md, csv or json; text: content", requiredParameters: ["name", "text"],
+            skipFollowUp: true, execute: { args in
+                let name = try await NetRunnerWorkspace.shared.create(value(args, "name"), text: value(args, "text"))
+                return try json(["success": true, "file": name])
+            }))
+        registry.register(RegisteredTool(name: "device-local-status", description: "Report local OS, available disk space, memory and battery.",
+            parameters: "{}", isParameterless: true, execute: { _ in
+                let process = ProcessInfo.processInfo
+                let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                let capacity = try root?.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                    .volumeAvailableCapacityForImportantUsage
+                var result: [String: Any] = ["os": process.operatingSystemVersionString,
+                    "physical_memory_bytes": process.physicalMemory, "processor_count": process.processorCount,
+                    "low_power_mode": process.isLowPowerModeEnabled, "thermal_state": process.thermalState.rawValue]
+                if let capacity { result["available_storage_bytes"] = capacity }
+                #if canImport(UIKit)
+                let battery = await MainActor.run { () -> Float in
+                    let device = UIDevice.current
+                    let previous = device.isBatteryMonitoringEnabled
+                    device.isBatteryMonitoringEnabled = true
+                    defer { device.isBatteryMonitoringEnabled = previous }
+                    return device.batteryLevel
+                }
+                if battery >= 0 { result["battery_fraction"] = battery }
+                #endif
+                return try json(result)
+            }))
+    }
+}
+
+// Import/delete/export require direct user interaction, not model-supplied paths.
+struct NetRunnerWorkspaceSettings: View {
+    @State private var files: [String] = []
+    @State private var importing = false
+    @State private var message = ""
+    @State private var pendingDelete: String?
+    @State private var selectedExport: URL?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Offline workspace").font(.headline)
+            Text("Import files you want the agent to access. Copies stay in the app container and are excluded from backups.")
+                .font(.caption)
+            Button("Import documents or images") { importing = true }
+            ForEach(files, id: \.self) { name in
+                HStack {
+                    Text(name).lineLimit(1)
+                    Spacer()
+                    Button("Export") {
+                        Task {
+                            do { selectedExport = try await NetRunnerWorkspace.shared.exportURL(name) }
+                            catch { message = error.localizedDescription }
+                        }
+                    }
+                    Button(role: .destructive) { pendingDelete = name } label: {
+                        Image(systemName: "trash")
+                    }.accessibilityLabel("Delete " + name)
+                }
+            }
+            if let selectedExport { ShareLink(item: selectedExport) { Text("Share selected file") } }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .task { await reload() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            Task {
+                do {
+                    let urls = try result.get()
+                    var imported = 0
+                    for url in urls.prefix(20) {
+                        do { _ = try await NetRunnerWorkspace.shared.importFile(url); imported += 1 }
+                        catch { message = error.localizedDescription }
+                    }
+                    message = "Imported \(imported) of \(urls.count) selected files. Existing names are not overwritten."
+                } catch { message = error.localizedDescription }
+                await reload()
+            }
+        }
+        .confirmationDialog("Delete local copy?", isPresented: Binding(get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                guard let name = pendingDelete else { return }
+                pendingDelete = nil
+                selectedExport = nil
+                Task {
+                    do { try await NetRunnerWorkspace.shared.deleteFromUI(name); await reload() }
+                    catch { message = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        }
+    }
+
+    private func reload() async {
+        do { files = try await NetRunnerWorkspace.shared.list() }
+        catch { message = error.localizedDescription }
+    }
+}
