@@ -366,6 +366,7 @@ struct ConfigurationsView: View {
                 StellaDeviceSettings()
                 StellaPlanSettings()
                 NetRunnerArcJobsView()
+                NetRunnerArcEventView()
                 Toggle("Allow public web tools", isOn: $netRunnerWebAllowed)
                 Text("Stella uses a local model. Arc is an optional execution backend, not an inference provider.").font(.caption)
                 Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
