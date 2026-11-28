@@ -301,6 +301,15 @@ struct ContentView: View {
                 return
             }
             engine.flushPendingSessionSave()
+            if newPhase == .background {
+                engine.cancelActiveGeneration()
+                _ = audioCapture.stopCapture()
+                stopLiveLand()
+                showLiveMode = false
+                pendingLiveLandEntryAfterModelLoad = false
+                pendingVoiceEntryAfterModelLoad = false
+                return
+            }
             if showLiveLand {
                 if newPhase == .background {
                     liveLandRuntime.prepareForAppBackground()
@@ -351,6 +360,11 @@ struct ContentView: View {
             handleRuntimeStateChange(newState)
         }
         .onDisappear {
+            engine.cancelActiveGeneration()
+            engine.flushPendingSessionSave()
+            _ = audioCapture.stopCapture()
+            stopLiveLand()
+            showLiveMode = false
             topNoticeDismissTask?.cancel()
             topNoticeDismissTask = nil
         }
