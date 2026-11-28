@@ -44,7 +44,8 @@ actor LiveLandActivityBridge {
     ) async {
         #if canImport(ActivityKit)
         guard #available(iOS 16.2, *) else { return }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard (try? await StellaAppLock.sessionTicket()) != nil,
+              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         guard activity == nil else { return }
         self.entryPoint = entryPoint
         await endExistingActivitiesBeforeRequest(
@@ -143,7 +144,8 @@ actor LiveLandActivityBridge {
     ) async -> Bool {
         #if canImport(ActivityKit)
         guard #available(iOS 16.2, *) else { return false }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+        guard (try? await StellaAppLock.sessionTicket()) != nil,
+              ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
 
         let state = LiveLandActivityAttributes.ContentState(
             phase: "result",
@@ -231,7 +233,7 @@ actor LiveLandActivityBridge {
     ) async {
         #if canImport(ActivityKit)
         guard #available(iOS 16.2, *) else { return }
-        guard let activity else { return }
+        guard (try? await StellaAppLock.sessionTicket()) != nil, let activity else { return }
 
         let stamps = stampTimestamps(for: phase)
         let detailLimit = detailLimit(for: phase, skillID: skillID, toolName: toolName)
