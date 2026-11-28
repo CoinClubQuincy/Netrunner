@@ -1,0 +1,73 @@
+name: NetRunner standalone verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - verification/standalone-ci
+      - feat/arc-integration
+  pull_request:
+    branches:
+      - feat/arc-integration
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netrunner-standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Source wiring and pure Swift contracts
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          python3 --version
+          swiftc --version
+      - name: Verify source registration and standalone tests
+        run: python3 Scripts/netrunner_preflight.py --swift-tests
+
+  native-build:
+    name: Unsigned native iOS build
+    runs-on: macos-26
+    timeout-minutes: 45
+    needs: preflight
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Inspect build environment
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
+          swiftc --version
+          pod --version
+          xcodebuild -showsdks
+      - name: Install locked CocoaPods dependencies
+        run: |
+          version="$(awk '/^COCOAPODS: / {print $2}' Podfile.lock)"
+          test "$version" = "1.16.2"
+          gem install cocoapods --version "$version" --user-install --no-document
+          pod_bin="$(ruby -rrubygems -e 'print Gem.user_dir')/bin/pod"
+          "$pod_bin" "_${version}_" --version
+          "$pod_bin" "_${version}_" install --deployment
+      - name: Compile native iOS target without signing
+        run: python3 Scripts/netrunner_preflight.py --xcode-build
+
+# These gates do not sign or install the app, download model weights,
+# contact Arc, exercise a physical device, or certify network isolation.

@@ -1,6 +1,10 @@
 import Foundation
 
-#if canImport(BackgroundTasks)
+// Continued processing was introduced with the iOS 26 SDK (Xcode 26 / Swift 6.2).
+// Older SDK builds keep this optional facility unavailable, rather than referencing
+// missing types. Runtime availability checks still apply on modern SDKs.
+
+#if compiler(>=6.2) && canImport(BackgroundTasks)
 import BackgroundTasks
 #endif
 
@@ -21,7 +25,7 @@ final class LiveLandBackgroundContinuation {
     private init() {}
 
     var supportsBackgroundGPU: Bool {
-        #if canImport(BackgroundTasks)
+        #if compiler(>=6.2) && canImport(BackgroundTasks)
         if #available(iOS 26.0, *) {
             return BGTaskScheduler.supportedResources.contains(.gpu)
         }
@@ -30,7 +34,7 @@ final class LiveLandBackgroundContinuation {
     }
 
     func register() {
-        #if canImport(BackgroundTasks)
+        #if compiler(>=6.2) && canImport(BackgroundTasks)
         if #available(iOS 26.0, *) {
             lock.lock()
             if registered {
@@ -55,7 +59,7 @@ final class LiveLandBackgroundContinuation {
     }
 
     func begin(title: String = "Stella LiveLand", subtitle: String = "Listening") {
-        #if canImport(BackgroundTasks)
+        #if compiler(>=6.2) && canImport(BackgroundTasks)
         guard #available(iOS 26.0, *) else {
             print("[LiveLandBackground] continuous task unavailable before iOS 26")
             return
@@ -116,7 +120,7 @@ final class LiveLandBackgroundContinuation {
     }
 
     func update(phase: String, detail: String) {
-        #if canImport(BackgroundTasks)
+        #if compiler(>=6.2) && canImport(BackgroundTasks)
         guard #available(iOS 26.0, *) else { return }
         lock.lock()
         let task = activeTask
@@ -127,7 +131,7 @@ final class LiveLandBackgroundContinuation {
     }
 
     func end(success: Bool) {
-        #if canImport(BackgroundTasks)
+        #if compiler(>=6.2) && canImport(BackgroundTasks)
         guard #available(iOS 26.0, *) else { return }
         lock.lock()
         sessionActive = false
@@ -148,7 +152,7 @@ final class LiveLandBackgroundContinuation {
         #endif
     }
 
-    #if canImport(BackgroundTasks)
+    #if compiler(>=6.2) && canImport(BackgroundTasks)
     @available(iOS 26.0, *)
     private func handle(task: BGTask) {
         guard let continuedTask = task as? BGContinuedProcessingTask else {

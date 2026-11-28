@@ -553,7 +553,7 @@ class AgentEngine {
             let remote = RemoteInferenceService()
             remote.endpointResolver = { [lan] modelID in await lan.resolveRemoteModel(modelID) }
             let foundationModels: (any InferenceService)?
-            #if canImport(FoundationModels)
+            #if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
             if #available(iOS 27.0, macOS 27.0, *) {
                 foundationModels = FoundationModelsInferenceService()
             } else {

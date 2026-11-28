@@ -1,6 +1,7 @@
 // Copyright © 2024 Apple Inc.
 
 import AVFoundation
+import Foundation
 import CoreImage.CIFilterBuiltins
 import MLX
 import MLXLMCommon
@@ -13,7 +14,24 @@ public struct ProcessedFrames {
     public let totalDuration: CMTime
 }
 
-private let context = CIContext()
+// CIContext supports concurrent rendering according to Apple's Core Image documentation.
+// Keep the context private and serialize render/cache clearing as a single operation.
+// This wrapper is Sendable because no access to the context escapes its lock.
+private final class SharedRenderContext: @unchecked Sendable {
+    private let context = CIContext()
+    private let lock = NSLock()
+
+    func render(_ image: CIImage, toBitmap bitmap: UnsafeMutableRawPointer, rowBytes: Int,
+                bounds: CGRect, format: CIFormat, colorSpace: CGColorSpace?) {
+        lock.lock()
+        defer { lock.unlock() }
+        context.render(image, toBitmap: bitmap, rowBytes: rowBytes, bounds: bounds,
+                       format: format, colorSpace: colorSpace)
+        context.clearCaches()
+    }
+}
+
+private let context = SharedRenderContext()
 
 /// Collection of methods for processing media (images, video, etc.).
 ///
@@ -173,7 +191,6 @@ public enum MediaProcessing {
             context.render(
                 image, toBitmap: ptr.baseAddress!, rowBytes: bytesPerRow, bounds: image.extent,
                 format: format, colorSpace: colorSpace)
-            context.clearCaches()
         }
 
         var array = MLXArray(data, [h, w, 4], type: Float32.self)

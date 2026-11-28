@@ -12,7 +12,7 @@ enum FoundationModelsCatalog {
             return []
         }
 
-        #if canImport(FoundationModels)
+        #if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
         if #available(iOS 27.0, macOS 27.0, *) {
             return FoundationModelsRuntimeCatalog.availableModels
         }
@@ -22,7 +22,7 @@ enum FoundationModelsCatalog {
     }
 }
 
-#if canImport(FoundationModels)
+#if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
 @available(iOS 27.0, macOS 27.0, *)
 private enum FoundationModelsRuntimeCatalog {
     static var availableModels: [ModelDescriptor] {

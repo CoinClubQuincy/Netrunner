@@ -1,7 +1,7 @@
 import Foundation
 import CoreImage
 
-#if canImport(FoundationModels)
+#if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
 import FoundationModels
 
 @available(iOS 27.0, macOS 27.0, *)

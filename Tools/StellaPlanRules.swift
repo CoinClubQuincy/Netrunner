@@ -51,6 +51,27 @@ struct StellaPlanStep: Codable, Equatable {
     let id: String
     let operation: StellaPlanOperation
     let dependencies: [String]
+    // Optional typed predicates, each bound to its own local observation.
+    var minimumAvailableStorageBytes: Int64? = nil
+    var expectedNetworkPath: StellaNetworkPathGoal? = nil
+    var expectedNotificationAuthorization: Int? = nil
+    var hasGoal: Bool { minimumAvailableStorageBytes != nil || expectedNetworkPath != nil || expectedNotificationAuthorization != nil }
+    var reviewDescription: String {
+        if let minimum = minimumAvailableStorageBytes {
+            return operation.rawValue + " — at least " + String(minimum) + " available bytes"
+        }
+        if let expected = expectedNetworkPath {
+            return operation.rawValue + " — expected OS path: " + expected.rawValue
+        }
+        if let expected = expectedNotificationAuthorization {
+            return operation.rawValue + " — expected authorization: " + String(expected)
+        }
+        return operation.rawValue
+    }
+}
+enum StellaNetworkPathGoal: String, Codable {
+    case satisfied, unsatisfied
+    case requiresConnection = "requires_connection"
 }
 enum StellaStepState: String, Codable {
     case ready, running, succeeded, failed, interrupted
@@ -59,12 +80,14 @@ struct StellaPlanRecord: Codable, Equatable {
     let step: StellaPlanStep
     var state: StellaStepState = .ready
     var output: String? = nil
+    var goalMismatch: Bool? = nil
 }
 struct StellaPlan: Codable, Identifiable {
     let id: UUID
     let created: Date
     var updated: Date
     var records: [StellaPlanRecord]
+    var recheckOf: UUID? = nil
 }
 enum StellaPlanError: LocalizedError {
     case invalid, cycle, missing, busy, capacity, notReady, declined, corrupt
@@ -90,7 +113,10 @@ enum StellaPlanRules {
             guard (1...32).contains(step.id.utf8.count),
                   step.id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }),
                   Set(step.dependencies).count == step.dependencies.count,
-                  !step.dependencies.contains(step.id), Set(step.dependencies).isSubset(of: ids)
+                  !step.dependencies.contains(step.id), Set(step.dependencies).isSubset(of: ids),
+                  step.minimumAvailableStorageBytes.map({ step.operation == .phoneStorage && $0 > 0 }) ?? true,
+                  step.expectedNetworkPath.map({ _ in step.operation == .phoneNetwork }) ?? true,
+                  step.expectedNotificationAuthorization.map({ step.operation == .phoneNotifications && (0...4).contains($0) }) ?? true
             else { throw StellaPlanError.invalid }
         }
         var visited = Set<String>()
@@ -101,6 +127,63 @@ enum StellaPlanRules {
             visited.formUnion(ready.map(\.id))
             remaining.removeAll { visited.contains($0.id) }
         }
+    }
+    // A successful tool call is not a verified goal. Parse only known local observation formats,
+    // never infer an external action from arbitrary model or remote text.
+    static func evaluate(_ step: StellaPlanStep, payload: String) -> (satisfied: Bool, explanation: String, mismatch: Bool) {
+        struct Envelope: Decodable {
+            let success: Bool
+        }
+        struct StorageEnvelope: Decodable { let result: String }
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(payload.utf8)),
+              envelope.success else { return (false, "Observation did not report success.", false) }
+        if let expected = step.expectedNetworkPath {
+            struct Path: Decodable { let status: StellaNetworkPathGoal }
+            guard step.operation == .phoneNetwork,
+                  let result = (try? JSONDecoder().decode(StorageEnvelope.self, from: Data(payload.utf8)))?.result,
+                  let path = try? JSONDecoder().decode(Path.self, from: Data(result.utf8))
+            else { return (false, "OS network path could not be verified.", false) }
+            return (path.status == expected, "OS path: observed " + path.status.rawValue +
+                    "; required " + expected.rawValue + ". This does not verify Internet reachability or radio isolation.", path.status != expected)
+        }
+        if let expected = step.expectedNotificationAuthorization {
+            let prefix = "NetRunner notification authorization: "
+            let suffix = ". 0=not determined, 1=denied, 2=authorized, 3=provisional, 4=ephemeral."
+            guard step.operation == .phoneNotifications, (0...4).contains(expected),
+                  let result = (try? JSONDecoder().decode(StorageEnvelope.self, from: Data(payload.utf8)))?.result,
+                  result.hasPrefix(prefix), result.hasSuffix(suffix),
+                  let observed = Int(result.dropFirst(prefix.count).dropLast(suffix.count)),
+                  (0...4).contains(observed),
+                  result == prefix + String(observed) + suffix
+            else { return (false, "Notification authorization could not be verified.", false) }
+            return (observed == expected, "Notification authorization: observed " + String(observed) +
+                    "; required " + String(expected) + ". This does not verify delivery.", observed != expected)
+        }
+        guard let minimum = step.minimumAvailableStorageBytes else {
+            return (true, "Observation reported success; no additional goal was specified.", false)
+        }
+        let prefix = "Phone available storage bytes (OS estimate): "
+        guard step.operation == .phoneStorage, minimum > 0,
+              let result = (try? JSONDecoder().decode(StorageEnvelope.self, from: Data(payload.utf8)))?.result,
+              result.hasPrefix(prefix) else { return (false, "Storage goal could not be verified.", false) }
+        let raw = result.dropFirst(prefix.count)
+        guard !raw.isEmpty, raw.utf8.allSatisfy({ (48...57).contains($0) }),
+              let available = Int64(raw) else { return (false, "Storage goal could not be verified.", false) }
+        return (available >= minimum, "Storage goal: observed " + String(available) +
+                " bytes; required " + String(minimum) + " bytes (OS estimate).", available < minimum)
+    }
+    static let reassessmentLimit = 3
+    static func canReassess(_ records: [StellaPlanRecord]) -> Bool {
+        (try? validate(records.map(\.step))) != nil &&
+        records.allSatisfy { $0.state == .ready && !$0.step.operation.remote } &&
+        records.contains { $0.step.hasGoal }
+    }
+    static func shouldReassess(_ records: [StellaPlanRecord], attempts: Int) -> Bool {
+        guard (1..<reassessmentLimit).contains(attempts),
+              (try? validate(records.map(\.step))) != nil,
+              records.allSatisfy({ !$0.step.operation.remote && $0.state != .interrupted && $0.state != .running }) else { return false }
+        let failures = records.filter { $0.state == .failed }
+        return failures.count == 1 && failures[0].step.hasGoal && failures[0].goalMismatch == true
     }
     static func next(_ records: [StellaPlanRecord], retry: Bool) -> Int? {
         let finished = Set(records.filter { $0.state == .succeeded }.map { $0.step.id })
