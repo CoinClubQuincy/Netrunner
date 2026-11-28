@@ -28,14 +28,4 @@ struct StellaAvailableStorageIntent: AppIntent {
         return .result(dialog: "Your phone has approximately \(formatted) of available storage.")
     }
 }
-struct StellaAppShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: OpenStellaIntent(),
-                    phrases: ["Open \(.applicationName)", "Open Stella in \(.applicationName)"],
-                    shortTitle: "Open Stella", systemImageName: "bubble.left.and.bubble.right")
-        AppShortcut(intent: StellaAvailableStorageIntent(),
-                    phrases: ["Check storage with \(.applicationName)"],
-                    shortTitle: "Device storage", systemImageName: "internaldrive")
-    }
-}
 #endif
