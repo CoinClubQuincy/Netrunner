@@ -22,12 +22,13 @@ def main():
         ("ArcBridge.swift", "ArcBridge.register(into: self)"),
         ("NetRunnerWorkspace.swift", "NetRunnerNativeTools.register(into: self)"),
         ("NetRunnerEndpoints.swift", "NetRunnerEndpoints.register(into: self)"),
+        ("NetRunnerOperations.swift", "NetRunnerWorkflowTools.register(into: self)"),
     ):
         if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
             failures.append(filename)
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
-    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api"):
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations"):
         path = root / "Skills/Library" / name / "SKILL.md"
         if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
             failures.append(name)
