@@ -30,7 +30,7 @@ final class StellaNFCReader: NSObject, ObservableObject, NFCNDEFReaderSessionDel
         ticket = token
         active = true
         message = "Hold the phone near a standard NDEF tag you own."
-        let instance = NFCNDEFReaderSession(delegate: self, queue: .main, invalidateAfterFirstRead: true)
+        let instance = NFCNDEFReaderSession(delegate: self, queue: .main, invalidateAfterFirstRead: false)
         instance.alertMessage = "Read text or a URL from your own NFC tag. Nothing will be written or opened."
         session = instance
         instance.begin()
@@ -75,6 +75,8 @@ final class StellaNFCReader: NSObject, ObservableObject, NFCNDEFReaderSessionDel
             self.records = result
             self.message = "\(result.count) bounded NDEF records read. No links opened."
             self.active = false
+            self.session = nil
+            session.invalidate()
         }
     }
     func result() throws -> String {
