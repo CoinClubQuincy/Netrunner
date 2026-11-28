@@ -1,0 +1,288 @@
+import Foundation
+import Security
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+struct NetRunnerEndpoint: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var url: String
+    var method: String
+    var body: String
+    var authenticated: Bool
+}
+
+enum NetRunnerEndpointError: LocalizedError {
+    case disabled, invalid, missing, denied, http, tooLarge, credential
+    var errorDescription: String? {
+        switch self {
+        case .disabled: return "Configured API access is disabled."
+        case .invalid: return "Invalid configured endpoint."
+        case .missing: return "No approved endpoint matches that name."
+        case .denied: return "Execution was not approved."
+        case .http: return "The endpoint did not return a successful HTTP response."
+        case .tooLarge: return "The response exceeded the allowed size."
+        case .credential: return "The configured credential is unavailable."
+        }
+    }
+}
+
+private final class EndpointNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct NetRunnerJournalEntry: Codable, Identifiable {
+    var id = UUID()
+    var date = Date()
+    let capability: String
+    let outcome: String
+    let receipt: String?
+}
+
+actor NetRunnerJournal {
+    static let shared = NetRunnerJournal()
+    private let limit = 300
+
+    private func file() throws -> URL {
+        var root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+            .appendingPathComponent("NetRunnerJournal", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try root.setResourceValues(values)
+        return root.appendingPathComponent("events.json")
+    }
+
+    func entries() throws -> [NetRunnerJournalEntry] {
+        let url = try file()
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try JSONDecoder().decode([NetRunnerJournalEntry].self, from: Data(contentsOf: url))
+    }
+
+    func record(_ capability: String, outcome: String, receipt: String? = nil) throws {
+        var rows = try entries()
+        rows.append(NetRunnerJournalEntry(capability: String(capability.prefix(120)),
+                                          outcome: String(outcome.prefix(80)),
+                                          receipt: receipt.map { String($0.prefix(120)) }))
+        try JSONEncoder().encode(Array(rows.suffix(limit))).write(to: file(), options: [.atomic, .completeFileProtection])
+    }
+}
+
+enum NetRunnerEndpoints {
+    static let enabledKey = "netrunner.endpoints.enabled"
+    static let listKey = "netrunner.endpoints.list"
+
+    static func list() -> [NetRunnerEndpoint] {
+        guard let data = UserDefaults.standard.data(forKey: listKey) else { return [] }
+        return (try? JSONDecoder().decode([NetRunnerEndpoint].self, from: data)) ?? []
+    }
+
+    private static func query(_ id: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "NetRunner.ConfiguredEndpoint",
+         kSecAttrAccount as String: id]
+    }
+
+    static func validate(_ item: NetRunnerEndpoint) throws -> URL {
+        guard UUID(uuidString: item.id) != nil, !item.name.isEmpty, item.name.count <= 80,
+              !item.name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              ["GET", "POST"].contains(item.method), item.body.utf8.count <= 16384,
+              item.method != "GET" || item.body.isEmpty,
+              let parts = URLComponents(string: item.url),
+              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.fragment == nil, parts.query == nil,
+              let url = parts.url else { throw NetRunnerEndpointError.invalid }
+        if item.method == "POST" {
+            guard let data = item.body.data(using: .utf8),
+                  (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+                throw NetRunnerEndpointError.invalid
+            }
+        }
+        return url
+    }
+
+    static func add(_ item: NetRunnerEndpoint, token: String) throws {
+        _ = try validate(item)
+        var rows = list()
+        guard rows.count < 30, !rows.contains(where: { $0.name == item.name || $0.id == item.id }) else {
+            throw NetRunnerEndpointError.invalid
+        }
+        if item.authenticated {
+            guard !token.isEmpty, token.utf8.count <= 4096,
+                  token.utf8.allSatisfy({ $0 >= 33 && $0 <= 126 }) else {
+                throw NetRunnerEndpointError.credential
+            }
+            var q = query(item.id)
+            q[kSecValueData as String] = Data(token.utf8)
+            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw NetRunnerEndpointError.credential }
+        }
+        rows.append(item)
+        do { UserDefaults.standard.set(try JSONEncoder().encode(rows), forKey: listKey) }
+        catch { _ = SecItemDelete(query(item.id) as CFDictionary); throw error }
+    }
+
+    static func remove(_ id: String) throws {
+        let rows = list().filter { $0.id != id }
+        let status = SecItemDelete(query(id) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw NetRunnerEndpointError.credential }
+        UserDefaults.standard.set(try JSONEncoder().encode(rows), forKey: listKey)
+    }
+
+    private static func credential(_ id: String) throws -> String {
+        var q = query(id)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data, let text = String(data: data, encoding: .utf8) else {
+            throw NetRunnerEndpointError.credential
+        }
+        return text
+    }
+
+    #if canImport(UIKit)
+    @MainActor
+    private static func confirm(_ item: NetRunnerEndpoint) async -> Bool {
+        guard UIApplication.shared.applicationState == .active,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                  .first(where: { $0.activationState == .foregroundActive }),
+              var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return false }
+        while let next = presenter.presentedViewController { presenter = next }
+        guard !(presenter is UIAlertController), presenter.viewIfLoaded?.window != nil else { return false }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: "Execute configured API operation?",
+                message: item.method + " " + item.name + "\n" + item.url + "\nThe saved request will be sent exactly as configured.",
+                preferredStyle: .alert)
+            var resolved = false
+            func finish(_ approved: Bool) {
+                guard !resolved else { return }
+                resolved = true
+                continuation.resume(returning: approved)
+            }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) })
+            alert.addAction(UIAlertAction(title: "Execute", style: .default) { _ in finish(true) })
+            presenter.present(alert, animated: true)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if !resolved { alert.dismiss(animated: true); finish(false) }
+            }
+        }
+    }
+    #endif
+
+    static func run(_ name: String) async throws -> String {
+        guard UserDefaults.standard.bool(forKey: enabledKey) else { throw NetRunnerEndpointError.disabled }
+        guard let item = list().first(where: { $0.name == name }) else { throw NetRunnerEndpointError.missing }
+        let url = try validate(item)
+        #if canImport(UIKit)
+        guard await confirm(item) else { throw NetRunnerEndpointError.denied }
+        #else
+        throw NetRunnerEndpointError.denied
+        #endif
+        guard !Task.isCancelled, UserDefaults.standard.bool(forKey: enabledKey),
+              list().contains(item) else { throw NetRunnerEndpointError.denied }
+        // Record intent before any network side effect. No body, token, URL or response is logged.
+        try await NetRunnerJournal.shared.record("api:" + item.id, outcome: "approved")
+        do {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            request.httpMethod = item.method
+            request.setValue("application/json, text/plain", forHTTPHeaderField: "Accept")
+            if item.authenticated { request.setValue("Bearer " + (try credential(item.id)), forHTTPHeaderField: "Authorization") }
+            if item.method == "POST" {
+                request.httpBody = Data(item.body.utf8)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.httpShouldSetCookies = false
+            cfg.urlCache = nil
+            cfg.timeoutIntervalForResource = 30
+            let session = URLSession(configuration: cfg, delegate: EndpointNoRedirect(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw NetRunnerEndpointError.http
+            }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 65536 else { throw NetRunnerEndpointError.tooLarge }
+                data.append(byte)
+            }
+            try await NetRunnerJournal.shared.record("api:" + item.id, outcome: "HTTP " + String(http.statusCode))
+            let preview = String(String(decoding: data, as: UTF8.self).prefix(12000))
+            return successPayload(result: "HTTP \(http.statusCode) received. Downstream effects are not independently verified.\n" + preview,
+                                  extras: ["untrusted_response": true])
+        } catch {
+            try? await NetRunnerJournal.shared.record("api:" + item.id, outcome: "failed_or_unknown")
+            throw error
+        }
+    }
+
+    static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "api-list-configured", description: "List owner-configured API operation names and methods.",
+            parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
+                successPayload(result: list().map { $0.name + " [" + $0.method + "]" }.joined(separator: "\n"))
+            }))
+        registry.register(RegisteredTool(name: "api-run-configured", description: "Execute exactly one owner-configured HTTPS operation after confirmation.",
+            parameters: "name: exact configured operation name", requiredParameters: ["name"], skipFollowUp: true, execute: { args in
+                guard let name = args["name"] as? String, args.count == 1 else { throw NetRunnerEndpointError.invalid }
+                return try await run(name)
+            }))
+        registry.register(RegisteredTool(name: "netrunner-journal", description: "Read recent local API and Arc execution metadata.",
+            parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
+                let rows = try await NetRunnerJournal.shared.entries()
+                let data = try JSONEncoder().encode(Array(rows.suffix(20)))
+                return successPayload(result: String(decoding: data, as: UTF8.self))
+            }))
+    }
+}
+
+struct NetRunnerEndpointSettings: View {
+    @AppStorage(NetRunnerEndpoints.enabledKey) private var enabled = false
+    @State private var rows: [NetRunnerEndpoint] = []
+    @State private var name = ""
+    @State private var url = ""
+    @State private var method = "GET"
+    @State private var bodyText = "{}"
+    @State private var token = ""
+    @State private var message = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Configured API operations").font(.headline)
+            Toggle("Allow configured APIs", isOn: $enabled)
+            Text("Only exact owner-configured HTTPS requests. Every call requires confirmation. Do not put credentials in URLs or request bodies.").font(.caption)
+            ForEach(rows) { item in
+                HStack {
+                    Text(item.name + " [" + item.method + "]")
+                    Spacer()
+                    Button("Remove", role: .destructive) {
+                        do { try NetRunnerEndpoints.remove(item.id); rows = NetRunnerEndpoints.list() }
+                        catch { message = error.localizedDescription }
+                    }
+                }
+            }
+            TextField("Operation name", text: $name)
+            TextField("HTTPS URL", text: $url).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Picker("Method", selection: $method) { Text("GET").tag("GET"); Text("POST").tag("POST") }
+            if method == "POST" { TextEditor(text: $bodyText).frame(minHeight: 80) }
+            SecureField("Optional bearer credential", text: $token)
+            Button("Add operation") {
+                do {
+                    try NetRunnerEndpoints.add(NetRunnerEndpoint(id: UUID().uuidString, name: name, url: url,
+                        method: method, body: method == "POST" ? bodyText : "", authenticated: !token.isEmpty), token: token)
+                    rows = NetRunnerEndpoints.list()
+                    name = ""; url = ""; token = ""; bodyText = "{}"; message = "Saved."
+                } catch { message = error.localizedDescription }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }.onAppear { rows = NetRunnerEndpoints.list() }
+    }
+}
