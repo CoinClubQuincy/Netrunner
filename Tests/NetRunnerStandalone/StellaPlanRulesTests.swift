@@ -45,6 +45,33 @@ enum StellaPlanRuleTests {
         require(StellaPlanRules.batch([StellaPlanRecord(step: local, state: .failed)]) == nil, "batch rejects failure")
         require(StellaPlanRules.batch([StellaPlanRecord(step: local, state: .interrupted)]) == nil, "batch rejects interruption")
         require(StellaPlanRules.batch([StellaPlanRecord(step: local, state: .succeeded)]) == [], "batch no work")
+        let goal = StellaPlanStep(id: "storage", operation: .phoneStorage, dependencies: [], minimumAvailableStorageBytes: 1024)
+        try StellaPlanRules.validate([goal])
+        require(goal.reviewDescription.contains("1024"), "goal shown during approval")
+        func observed(_ value: String) -> String {
+            return "{\"success\":true,\"result\":\"Phone available storage bytes (OS estimate): " + value + "\"}"
+        }
+        require(StellaPlanRules.evaluate(goal, payload: observed("1024")).satisfied, "equal threshold passes")
+        require(StellaPlanRules.evaluate(goal, payload: observed("1025")).satisfied, "above threshold passes")
+        require(!StellaPlanRules.evaluate(goal, payload: observed("1023")).satisfied, "below threshold fails")
+        require(!StellaPlanRules.evaluate(goal, payload: observed("1024 extra")).satisfied, "malformed observation fails")
+        require(!StellaPlanRules.evaluate(goal, payload: observed("999999999999999999999")).satisfied, "overflow fails")
+        require(!StellaPlanRules.evaluate(goal, payload: #"{"success":true,"result":"unknown"}"#).satisfied, "missing measurement fails")
+        require(!StellaPlanRules.evaluate(goal, payload: #"{"success":false,"result":"Phone available storage bytes (OS estimate): 1025"}"#).satisfied, "failed tool cannot satisfy goal")
+        require(StellaPlanRules.evaluate(local, payload: #"{"success":true,"result":{"items":[]}}"#).satisfied, "ordinary structured output remains accepted")
+        require(!StellaPlanRules.evaluate(local, payload: #"{"success":1}"#).satisfied, "numeric success not boolean")
+        rejects([StellaPlanStep(id: "bad", operation: .arcStorage, dependencies: [], minimumAvailableStorageBytes: 1)], "remote storage predicate rejected")
+        rejects([StellaPlanStep(id: "bad", operation: .phoneStorage, dependencies: [], minimumAvailableStorageBytes: 0)], "nonpositive threshold rejected")
+        let legacy = try JSONDecoder().decode(StellaPlanStep.self, from: Data(#"{"id":"legacy","operation":"phone.storage","dependencies":[]}"#.utf8))
+        require(legacy.minimumAvailableStorageBytes == nil, "legacy step decodes")
+        let roundtrip = try JSONDecoder().decode(StellaPlanStep.self, from: JSONEncoder().encode(goal))
+        require(roundtrip == goal, "goal survives encoding")
+        let plan = StellaPlan(id: UUID(), created: Date(), updated: Date(), records: [StellaPlanRecord(step: goal)])
+        let restored = try JSONDecoder().decode(StellaPlan.self, from: JSONEncoder().encode(plan))
+        require(restored.recheckOf == nil, "legacy-compatible plan lineage")
+        let linked = StellaPlan(id: UUID(), created: Date(), updated: Date(), records: [StellaPlanRecord(step: goal)], recheckOf: plan.id)
+        let restoredLink = try JSONDecoder().decode(StellaPlan.self, from: JSONEncoder().encode(linked))
+        require(restoredLink.recheckOf == plan.id, "recheck lineage survives encoding")
         print("PASS: Stella plan rule checks")
     }
 }
