@@ -51,6 +51,12 @@ struct StellaPlanStep: Codable, Equatable {
     let id: String
     let operation: StellaPlanOperation
     let dependencies: [String]
+    // Optional deterministic goal, currently supported only for the local storage observation.
+    var minimumAvailableStorageBytes: Int64? = nil
+    var reviewDescription: String {
+        guard let minimum = minimumAvailableStorageBytes else { return operation.rawValue }
+        return operation.rawValue + " — at least " + String(minimum) + " available bytes"
+    }
 }
 enum StellaStepState: String, Codable {
     case ready, running, succeeded, failed, interrupted
@@ -65,6 +71,7 @@ struct StellaPlan: Codable, Identifiable {
     let created: Date
     var updated: Date
     var records: [StellaPlanRecord]
+    var recheckOf: UUID? = nil
 }
 enum StellaPlanError: LocalizedError {
     case invalid, cycle, missing, busy, capacity, notReady, declined, corrupt
@@ -90,7 +97,8 @@ enum StellaPlanRules {
             guard (1...32).contains(step.id.utf8.count),
                   step.id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }),
                   Set(step.dependencies).count == step.dependencies.count,
-                  !step.dependencies.contains(step.id), Set(step.dependencies).isSubset(of: ids)
+                  !step.dependencies.contains(step.id), Set(step.dependencies).isSubset(of: ids),
+                  step.minimumAvailableStorageBytes.map({ step.operation == .phoneStorage && $0 > 0 }) ?? true
             else { throw StellaPlanError.invalid }
         }
         var visited = Set<String>()
@@ -101,6 +109,27 @@ enum StellaPlanRules {
             visited.formUnion(ready.map(\.id))
             remaining.removeAll { visited.contains($0.id) }
         }
+    }
+    // A successful tool call is not a verified goal. Parse only the typed local storage projection,
+    // never infer an external action from arbitrary model or remote text.
+    static func evaluate(_ step: StellaPlanStep, payload: String) -> (satisfied: Bool, explanation: String) {
+        struct Envelope: Decodable {
+            let success: Bool
+            let result: String?
+        }
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(payload.utf8)),
+              envelope.success else { return (false, "Observation did not report success.") }
+        guard let minimum = step.minimumAvailableStorageBytes else {
+            return (true, "Observation reported success; no additional goal was specified.")
+        }
+        let prefix = "Phone available storage bytes (OS estimate): "
+        guard step.operation == .phoneStorage, minimum > 0, let result = envelope.result,
+              result.hasPrefix(prefix) else { return (false, "Storage goal could not be verified.") }
+        let raw = result.dropFirst(prefix.count)
+        guard !raw.isEmpty, raw.utf8.allSatisfy({ (48...57).contains($0) }),
+              let available = Int64(raw) else { return (false, "Storage goal could not be verified.") }
+        return (available >= minimum, "Storage goal: observed " + String(available) +
+                " bytes; required " + String(minimum) + " bytes (OS estimate).")
     }
     static func next(_ records: [StellaPlanRecord], retry: Bool) -> Int? {
         let finished = Set(records.filter { $0.state == .succeeded }.map { $0.step.id })
