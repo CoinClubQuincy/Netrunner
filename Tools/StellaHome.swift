@@ -40,6 +40,7 @@ final class StellaHome: NSObject, ObservableObject, HMHomeManagerDelegate {
         } else { refresh() }
     }
     func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
+        guard self.manager === manager else { return }
         ready = true
         refresh()
     }
@@ -84,6 +85,9 @@ final class StellaHome: NSObject, ObservableObject, HMHomeManagerDelegate {
     }
     func clear() {
         choices = []; characteristics = [:]
+        manager?.delegate = nil
+        manager = nil
+        ready = false
     }
     private func selected() throws -> (StellaHomeChoice, HMCharacteristic) {
         guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: Self.enabledKey),
