@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import PDFKit
 import Vision
 import ImageIO
+import CryptoKit
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -150,6 +151,31 @@ actor NetRunnerWorkspace {
         return results
     }
 
+    func metadata(_ name: String) throws -> [String: String] {
+        let url = try file(name)
+        try check(url)
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        var result = ["name": name, "bytes": String(values.fileSize ?? 0)]
+        if let modified = values.contentModificationDate {
+            result["modified"] = ISO8601DateFormatter().string(from: modified)
+        }
+        return result
+    }
+
+    func checksum(_ name: String) throws -> String {
+        let data = try boundedRead(file(name))
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func duplicate(_ name: String, as destination: String) throws -> String {
+        let source = try file(name)
+        let target = try file(destination)
+        let data = try boundedRead(source)
+        guard !FileManager.default.fileExists(atPath: target.path) else { throw NetRunnerWorkspaceError.exists }
+        try data.write(to: target, options: [.withoutOverwriting, .completeFileProtection])
+        return destination
+    }
+
     func deleteFromUI(_ name: String) throws {
         let url = try file(name)
         try check(url)
@@ -196,6 +222,23 @@ enum NetRunnerNativeTools {
             skipFollowUp: true, execute: { args in
                 let name = try await NetRunnerWorkspace.shared.create(value(args, "name"), text: value(args, "text"))
                 return try json(["success": true, "file": name])
+            }))
+        registry.register(RegisteredTool(name: "workspace-metadata", description: "Read file size and modification date in the local workspace.",
+            parameters: "name: exact workspace filename", requiredParameters: ["name"], execute: { args in
+                let metadata = try await NetRunnerWorkspace.shared.metadata(value(args, "name"))
+                return try json(["metadata": metadata])
+            }))
+        registry.register(RegisteredTool(name: "workspace-sha256", description: "Compute a local file SHA-256 integrity checksum.",
+            parameters: "name: exact workspace filename", requiredParameters: ["name"], execute: { args in
+                let name = try value(args, "name")
+                let digest = try await NetRunnerWorkspace.shared.checksum(name)
+                return try json(["name": name, "sha256": digest])
+            }))
+        registry.register(RegisteredTool(name: "workspace-copy", description: "Copy an existing workspace file to a new filename; no overwrite.",
+            parameters: "name: source filename; destination: new filename", requiredParameters: ["name", "destination"],
+            skipFollowUp: true, execute: { args in
+                let name = try await NetRunnerWorkspace.shared.duplicate(value(args, "name"), as: value(args, "destination"))
+                return try json(["file": name])
             }))
         registry.register(RegisteredTool(name: "device-local-status", description: "Report local OS, available disk space, memory and battery.",
             parameters: "{}", isParameterless: true, execute: { _ in
@@ -286,5 +329,110 @@ struct NetRunnerWorkspaceSettings: View {
     private func reload() async {
         do { files = try await NetRunnerWorkspace.shared.list() }
         catch { message = error.localizedDescription }
+    }
+}
+
+
+// iOS exposes only Shortcuts and application actions that the owner has configured.
+// The model cannot edit this list or supply an arbitrary URL or shortcut input.
+enum NetRunnerShortcuts {
+    static let allowlistKey = "netrunner.shortcuts.allowlist"
+
+    static func names() -> [String] {
+        let raw = UserDefaults.standard.string(forKey: allowlistKey) ?? ""
+        var seen = Set<String>()
+        return Array(raw.components(separatedBy: .newlines).map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter {
+            !$0.isEmpty && $0.utf8.count <= 160 &&
+                !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) &&
+                seen.insert($0).inserted
+        }.prefix(30))
+    }
+
+    #if canImport(UIKit)
+    @MainActor
+    private static func confirmLaunch(_ name: String) async -> Bool {
+        guard UIApplication.shared.applicationState == .active,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+              var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return false }
+        while let next = presenter.presentedViewController { presenter = next }
+        guard !(presenter is UIAlertController), presenter.viewIfLoaded?.window != nil else { return false }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: "Run approved Shortcut?",
+                message: name + "\nThe Shortcut may access other apps or the network. Its actions and output are outside NetRunner's control.",
+                preferredStyle: .alert)
+            // A bounded confirmation is fail-closed if the view is dismissed or the app backgrounds.
+            var resolved = false
+            func finish(_ approved: Bool) {
+                guard !resolved else { return }
+                resolved = true
+                continuation.resume(returning: approved)
+            }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) })
+            alert.addAction(UIAlertAction(title: "Run", style: .default) { _ in finish(true) })
+            presenter.present(alert, animated: true)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if !resolved {
+                    alert.dismiss(animated: true)
+                    finish(false)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private static func launch(_ name: String) async throws -> String {
+        guard names().contains(name), await confirmLaunch(name), names().contains(name),
+              UIApplication.shared.applicationState == .active, !Task.isCancelled else {
+            return failurePayload(error: "Shortcut was not approved or is not available.")
+        }
+        var parts = URLComponents()
+        parts.scheme = "shortcuts"
+        parts.host = "run-shortcut"
+        parts.queryItems = [URLQueryItem(name: "name", value: name)]
+        guard let url = parts.url else { return failurePayload(error: "Invalid Shortcut name.") }
+        let launched = await UIApplication.shared.open(url)
+        return launched ? successPayload(result: "iOS accepted the Shortcut launch. Completion and output have not been verified.")
+                        : failurePayload(error: "iOS did not open the Shortcut.")
+    }
+    #endif
+
+    static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "shortcuts-list-approved", description: "List user-approved Shortcut names.",
+            parameters: "{}", isParameterless: true, execute: { _ in
+                successPayload(result: names().joined(separator: ", "), extras: ["approved_names": names()])
+            }))
+        registry.register(RegisteredTool(name: "shortcuts-launch-approved", description: "Request launch of one owner-approved Shortcut; requires an in-app confirmation.",
+            parameters: "name: exact approved Shortcut name", requiredParameters: ["name"], skipFollowUp: true, execute: { args in
+                guard let name = args["name"] as? String else { return failurePayload(error: "Missing Shortcut name.") }
+                #if canImport(UIKit)
+                return try await launch(name)
+                #else
+                return failurePayload(error: "Shortcut launch is only supported on iOS.")
+                #endif
+            }))
+    }
+}
+
+struct NetRunnerShortcutsSettings: View {
+    @AppStorage(NetRunnerShortcuts.allowlistKey) private var stored = ""
+    @State private var draft = ""
+    @State private var message = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Approved Shortcuts").font(.headline)
+            Text("Enter exact names, one per line. NetRunner can ask to launch only these Shortcuts, without sending model-supplied input. Each launch requires confirmation.").font(.caption)
+            TextEditor(text: $draft).frame(minHeight: 84)
+                .accessibilityLabel("Approved Shortcut names")
+            Button("Save approved Shortcuts") {
+                stored = String(draft.prefix(5000))
+                message = "Saved " + String(NetRunnerShortcuts.names().count) + " approved names."
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .onAppear { draft = stored }
     }
 }
