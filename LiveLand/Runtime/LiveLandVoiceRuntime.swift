@@ -83,7 +83,7 @@ final class LiveLandVoiceRuntime {
     private var isRunning = false
 
     func start(agentEngine: AgentEngine) async {
-        guard !isRunning else { return }
+        guard !isRunning, let ticket = try? StellaAppLock.sessionTicket() else { return }
         isRunning = true
         self.agentEngine = agentEngine
         isAppInBackground = false
@@ -98,6 +98,11 @@ final class LiveLandVoiceRuntime {
 
         backgroundContinuation.end(success: true)
         await liveActivity.startSession(headline: "LiveLand", entryPoint: "liveLand")
+        guard isRunning, (try? StellaAppLock.validateTicket(ticket)) != nil else {
+            await liveActivity.endSession(headline: "Stella locked", entryPoint: "liveLand")
+            await stop()
+            return
+        }
         hasLiveActivitySession = true
         observeLiveActivityDismissal()
         await liveActivity.update(
@@ -106,6 +111,7 @@ final class LiveLandVoiceRuntime {
             detail: "正在启动麦克风监听"
         )
 
+        guard isRunning, (try? StellaAppLock.validateTicket(ticket)) != nil else { await stop(); return }
         let io = LiveLandAudioIO()
         do {
             try await io.startForLiveLand()
@@ -116,11 +122,13 @@ final class LiveLandVoiceRuntime {
             await failStartup(message, stopAudio: false)
             return
         }
+        guard isRunning, (try? StellaAppLock.validateTicket(ticket)) != nil else { io.stop(); await stop(); return }
         audioIO = io
 
         wireCallbacks()
         await vad.initialize()
         await asr.initialize()
+        guard isRunning, (try? StellaAppLock.validateTicket(ticket)) != nil else { await stop(); return }
 
         guard vad.isAvailable, asr.isAvailable else {
             let message = "LiveLand 语音模型未就绪，请先在设置里下载 LIVE 语音模型。"
