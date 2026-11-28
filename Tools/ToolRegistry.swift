@@ -58,14 +58,39 @@ struct RegisteredTool {
         // Reject results belonging to a previous unlocked session.
         self.execute = { args in
             let ticket = try await StellaAppLock.sessionTicket()
-            let result = try await execute(args)
+            let receipt = try await StellaToolAudit.shared.begin(name)
+            let result: String
+            do {
+                try await StellaAppLock.validateTicket(ticket)
+                try Task.checkCancellation()
+                result = try await execute(args)
+                try await StellaAppLock.validateTicket(ticket)
+            } catch {
+                try? await StellaToolAudit.shared.finish(receipt, outcome: .unknown)
+                throw error
+            }
+            do { try await StellaToolAudit.shared.finish(receipt, outcome: StellaToolAudit.outcome(result)) }
+            catch { throw StellaToolAudit.recordFailure() }
             try await StellaAppLock.validateTicket(ticket)
             return result
         }
         if let handler = executeCanonical {
             self.executeCanonical = { args in
                 let ticket = try await StellaAppLock.sessionTicket()
-                let result = try await handler(args)
+                let receipt = try await StellaToolAudit.shared.begin(name)
+                let result: CanonicalToolResult
+                do {
+                    try await StellaAppLock.validateTicket(ticket)
+                    try Task.checkCancellation()
+                    result = try await handler(args)
+                    try await StellaAppLock.validateTicket(ticket)
+                } catch {
+                    try? await StellaToolAudit.shared.finish(receipt, outcome: .unknown)
+                    throw error
+                }
+                do {
+                    try await StellaToolAudit.shared.finish(receipt, outcome: result.success ? .handlerReportedSuccess : .handlerReportedFailure)
+                } catch { throw StellaToolAudit.recordFailure() }
                 try await StellaAppLock.validateTicket(ticket)
                 return result
             }
