@@ -14,6 +14,7 @@ struct ConfigurationsView: View {
     @State private var showPrivacyPolicy = false
     @State private var showRemoteMac = false
     @AppStorage(NetRunnerNetworkPolicy.webKey) private var netRunnerWebAllowed = false
+    @AppStorage(NetRunnerNetworkPolicy.isolationKey) private var netRunnerIsolated = true
 
     // 本地编辑状态（确认后才应用）
     @State private var selectedModelID = ModelDescriptor.gemma4E2B.id
@@ -357,6 +358,8 @@ struct ConfigurationsView: View {
     private var generalGroupContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                Toggle("Isolate Stella network tools", isOn: $netRunnerIsolated)
+                Text("On by default. Blocks new Arc, configured API and public web tool requests. Does not disable iOS radios, already-running requests, model downloads, file providers or actions performed by other apps.").font(.caption)
                 ArcBridgeSettings()
                 NetRunnerWorkspaceSettings()
                 NetRunnerShortcutsSettings()
@@ -367,7 +370,7 @@ struct ConfigurationsView: View {
                 StellaPlanSettings()
                 NetRunnerArcJobsView()
                 NetRunnerArcEventView()
-                Toggle("Allow public web tools", isOn: $netRunnerWebAllowed)
+                Toggle("Allow public web tools", isOn: $netRunnerWebAllowed).disabled(netRunnerIsolated)
                 Text("Stella uses a local model. Arc is an optional execution backend, not an inference provider.").font(.caption)
                 Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
                 languageSection
