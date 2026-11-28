@@ -49,3 +49,6 @@ See NETRUNNER_DUO.md for foldable posture continuity, conversational AI console 
 
 ## Mandatory additional gate A18 — blue/red modes and adaptive Quickhacks
 See NETRUNNER_QUICKHACK_MODES.md. Supersedes red-only regular mode palette and single-command-only Quickhack interpretation. Verify inert mode switching, actual scoped adaptive tool selection, owned lab and live-app non-disruptive diagnostics, scope/approval, provenance, cancellation, outage continuity, evidence and recovery. No new privileges from UI mode.
+
+## Mandatory additional gate A19 — IML generative interfaces
+See NETRUNNER_IML.md. Verify conversational generation, native rendering, actual authorized tool bindings, speech revisions, saved named interfaces, cross-device adaptation, persistence, offline behavior, validation and security. No arbitrary generated executable code or authority escalation. Real device/tool evidence required.
