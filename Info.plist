@@ -48,6 +48,8 @@
 	<string>PhoneClaw uses Calendar access to create events and read schedules only when you ask for local planning analysis.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>PhoneClaw needs to create calendar events</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>NetRunner requires Face ID to unlock Stella and private tools.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>PhoneClaw uses the camera in LIVE mode to perceive your surroundings</string>
 	<key>NSContactsUsageDescription</key>
@@ -73,7 +75,7 @@
 		<string>audio</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
-	<true/>
+	<false/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>
