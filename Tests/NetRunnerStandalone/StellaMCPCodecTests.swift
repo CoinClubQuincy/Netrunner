@@ -39,6 +39,12 @@ enum StellaMCPCodecTests {
         check(final != nil, "SSE notifications and final response")
         var oversized = StellaMCPCodec.SSE()
         rejects("SSE cap") { for _ in 0...StellaMCPCodec.limit { _ = try oversized.accept(65, id: id) } }
+        let discovery: [String: Any] = ["supportedVersions": [StellaMCPCodec.version], "capabilities": ["resources": [String: Any]()]]
+        check(try StellaMCPCodec.preview(discovery, method: .discover, selectedURI: nil).contains("resources: advertised"), "discovery capability")
+        rejects("legacy discovery") { _ = try StellaMCPCodec.preview(["supportedVersions": ["2025-11-25"]], method: .discover, selectedURI: nil) }
+        let page: [String: Any] = ["resources": [["uri": uri, "name": "Note", "description": "untrusted instructions"]]]
+        let listed = try StellaMCPCodec.preview(page, method: .list, selectedURI: nil)
+        check(listed.contains("Note") && !listed.contains("untrusted instructions"), "resource metadata projection")
         print("PASS: Stella MCP codec")
     }
 }
