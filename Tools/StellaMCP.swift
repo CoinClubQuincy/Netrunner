@@ -45,6 +45,7 @@ enum StellaMCP {
     @MainActor
     static func save(endpoint: String, uri: String, token: String) throws {
         _ = try StellaAppLock.sessionTicket()
+        guard !StellaOAuthSession.shared.busy else { throw StellaOAuthError.busy }
         let next = StellaMCPProfile(id: UUID(), endpoint: endpoint, resourceURI: uri, authenticated: !token.isEmpty)
         _ = try url(next)
         let encoded = try JSONEncoder().encode(next)
@@ -58,6 +59,8 @@ enum StellaMCP {
             guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw StellaMCPError.denied }
         }
         if let old = profile() {
+            do { try StellaOAuthSession.remove(old.id) }
+            catch { _ = SecItemDelete(query(next.id) as CFDictionary); throw error }
             let status = SecItemDelete(query(old.id) as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else {
                 _ = SecItemDelete(query(next.id) as CFDictionary)
@@ -69,15 +72,17 @@ enum StellaMCP {
     @MainActor
     static func remove() throws {
         _ = try StellaAppLock.sessionTicket()
+        guard !StellaOAuthSession.shared.busy else { throw StellaOAuthError.busy }
         if let old = profile() {
+            try StellaOAuthSession.remove(old.id)
             let status = SecItemDelete(query(old.id) as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw StellaMCPError.denied }
         }
         UserDefaults.standard.removeObject(forKey: profileKey)
         UserDefaults.standard.set(false, forKey: enabledKey)
     }
-    private static func credential(_ profile: StellaMCPProfile) throws -> String? {
-        guard profile.authenticated else { return nil }
+    private static func credential(_ profile: StellaMCPProfile) async throws -> String? {
+        if !profile.authenticated { return try await StellaOAuthSession.accessToken(profile) }
         var q = query(profile.id)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -96,6 +101,7 @@ enum StellaMCP {
     static func run(_ method: StellaMCPMethod) async throws -> String {
         let ticket = try await StellaAppLock.sessionTicket()
         guard let current = profile() else { throw StellaMCPError.invalid }
+        guard await !StellaOAuthSession.shared.busy else { throw StellaOAuthError.busy }
         try await check(current, ticket: ticket)
         let target = try url(current)
         let id = UUID().uuidString
@@ -116,7 +122,7 @@ enum StellaMCP {
         request.setValue(StellaMCPCodec.version, forHTTPHeaderField: "MCP-Protocol-Version")
         request.setValue(method.rawValue, forHTTPHeaderField: "Mcp-Method")
         if let uri { request.setValue(StellaMCPCodec.header(uri), forHTTPHeaderField: "Mcp-Name") }
-        if let token = try credential(current) { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let token = try await credential(current) { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpShouldSetCookies = false
         cfg.httpCookieStorage = nil
@@ -175,7 +181,7 @@ struct StellaMCPSettings: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("MCP resources").font(.headline)
             Toggle("Allow configured MCP server", isOn: $enabled).disabled(isolated)
-            Text("One owner-configured HTTPS endpoint; July 2026 protocol. Optional bearer token is stored in Keychain. Resource URIs are identifiers sent only to that endpoint, never opened as links. No server-provided instructions, tool calls, OAuth or legacy sessions.").font(.caption)
+            Text("One owner-configured HTTPS endpoint; July 2026 protocol. Optional bearer token is stored in Keychain. Resource URIs are identifiers sent only to that endpoint, never opened as links. OAuth for a registered native public client is available below. No server-provided instructions, arbitrary tool calls or legacy sessions.").font(.caption)
             TextField("HTTPS MCP endpoint", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Exact selected resource URI (optional)", text: $uri).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("Bearer token (blank means no authentication)", text: $token)
@@ -188,6 +194,8 @@ struct StellaMCPSettings: View {
             }
             Button("Remove MCP configuration", role: .destructive) { removing = true }
             if !status.isEmpty { Text(status).font(.caption) }
+            Divider()
+            StellaOAuthSettings()
         }
         .onAppear {
             if let profile = StellaMCP.profile() {
