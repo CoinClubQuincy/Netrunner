@@ -103,6 +103,7 @@ enum ArcBridge {
     }
 
     private static func fetch(_ path: String, endpoint: String, token: String, body: [String: String]? = nil) async throws -> [String: Any] {
+        try await StellaAppLock.requireUnlocked()
         guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
         let url = try statusURL(endpoint, path: path)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
