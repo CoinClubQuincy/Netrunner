@@ -112,10 +112,12 @@ actor StellaPlanStore {
         let operation = rows[i].records[j].step.operation
         rows[i].records[j].state = .running
         rows[i].records[j].output = nil
+        rows[i].records[j].goalMismatch = nil
         rows[i].updated = Date()
         try write(rows)
         var state: StellaStepState
         var output: String
+        var mismatch = false
         do {
             try Task.checkCancellation()
             try await StellaAppLock.validateTicket(session)
@@ -124,6 +126,7 @@ actor StellaPlanStore {
             try await StellaAppLock.validateTicket(session)
             let evaluation = StellaPlanRules.evaluate(rows[i].records[j].step, payload: value)
             state = evaluation.satisfied ? .succeeded : .failed
+            mismatch = evaluation.mismatch
             output = evaluation.explanation + "\n" + String(value.prefix(12000))
             if value.count > 12000 { output += "\n[Display truncated]" }
         } catch is CancellationError {
@@ -138,6 +141,7 @@ actor StellaPlanStore {
         guard let index = latest.firstIndex(where: { $0.id == id }) else { throw StellaPlanError.missing }
         latest[index].records[j].state = state
         latest[index].records[j].output = output
+        latest[index].records[j].goalMismatch = mismatch
         latest[index].updated = Date()
         try write(latest)
         return latest[index]
@@ -166,6 +170,12 @@ actor StellaPlanStore {
         else { throw StellaPlanError.declined }
         active = id
         defer { active = nil }
+        return try await performBatch(initial, steps: steps, session: session, expectedArc: expectedArc)
+    }
+
+    private func performBatch(_ initial: StellaPlan, steps: [StellaPlanStep], session: UUID, expectedArc: [String]) async throws -> StellaPlan {
+        let id = initial.id
+        let hasRemote = steps.contains { $0.operation.remote }
         var latest = initial
         for step in steps {
             try Task.checkCancellation()
@@ -180,6 +190,32 @@ actor StellaPlanStore {
             guard latest.records[j].state == .succeeded else { return latest }
         }
         return latest
+    }
+
+    // A bounded foreground loop over the same approved local read-only graph.
+    // Only measured goal mismatches authorize another fresh attempt.
+    func runReassessment(_ id: UUID, approved: [StellaPlanRecord], session: UUID) async throws -> StellaPlan {
+        try await StellaAppLock.validateTicket(session)
+        guard active == nil else { throw StellaPlanError.busy }
+        var current = try get(id)
+        guard current.records == approved, StellaPlanRules.canReassess(approved),
+              let steps = StellaPlanRules.batch(approved), !steps.isEmpty else { throw StellaPlanError.notReady }
+        guard try read().count <= limit - (StellaPlanRules.reassessmentLimit - 1) else { throw StellaPlanError.capacity }
+        active = id
+        defer { active = nil }
+        for attempt in 1...StellaPlanRules.reassessmentLimit {
+            try Task.checkCancellation()
+            try await StellaAppLock.validateTicket(session)
+            current = try await performBatch(current, steps: steps, session: session, expectedArc: [])
+            if !StellaPlanRules.shouldReassess(current.records, attempts: attempt) { return current }
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+            try Task.checkCancellation()
+            try await StellaAppLock.validateTicket(session)
+            guard try get(current.id).records == current.records else { throw StellaPlanError.notReady }
+            current = try create(approved.map(\.step), recheckOf: current.id)
+            active = current.id
+        }
+        return current
     }
 
     func report(_ id: UUID) async throws -> String {
@@ -245,6 +281,8 @@ struct StellaPlanSettings: View {
                     Button("Review and run remaining observations") {
                         startBatch(plan)
                     }.disabled(running || (StellaPlanRules.batch(plan.records)?.isEmpty ?? true))
+                    Button("Review and reassess local goals") { startReassessment(plan) }
+                        .disabled(running || !StellaPlanRules.canReassess(plan.records))
                     Button("Draft fresh recheck") {
                         Task {
                             do {
@@ -321,6 +359,27 @@ struct StellaPlanSettings: View {
                     session: ticket, arcConfiguration: config)
                 message = StellaPlanRules.complete(result.records) ? "All approved observations completed." :
                     "Batch stopped at a failed or interrupted observation. Review saved results."
+            } catch { message = error.localizedDescription }
+            await refresh()
+        }
+    }
+    private func startReassessment(_ plan: StellaPlan) {
+        guard !running, StellaPlanRules.canReassess(plan.records),
+              let steps = StellaPlanRules.batch(plan.records) else { return }
+        running = true
+        batchTask = Task {
+            defer { running = false; batchTask = nil }
+            do {
+                let ticket = try await StellaAppLock.sessionTicket()
+                let detail = steps.map { $0.id + ": " + $0.reviewDescription }.joined(separator: "\n") +
+                    "\n\nRun this exact local read-only graph up to three times, five seconds apart, only after a measured goal mismatch. Each attempt keeps separate evidence. Stops on success, unknown results, errors, lock or cancellation. No Arc requests or automatic corrective actions."
+                guard await StellaNativeConsent.ask(title: "Reassess these local goals?", detail: detail) else {
+                    message = "Reassessment not approved."; return
+                }
+                try Task.checkCancellation()
+                let result = try await StellaPlanStore.shared.runReassessment(plan.id, approved: plan.records, session: ticket)
+                message = StellaPlanRules.complete(result.records) ? "All approved observations and stated goals passed." :
+                    "Reassessment stopped without verifying every goal. Inspect the saved attempts."
             } catch { message = error.localizedDescription }
             await refresh()
         }
