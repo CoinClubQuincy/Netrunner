@@ -1457,7 +1457,7 @@
 				CODE_SIGN_ENTITLEMENTS = PhoneClaw.entitlements;
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CURRENT_PROJECT_VERSION = 44;
-				DEVELOPMENT_TEAM = 2K4BDCCL73;
+				DEVELOPMENT_TEAM = "";
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1480,7 +1480,7 @@
 					"-lsherpa-onnx",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kellyvv.phoneclaw;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/PhoneClaw-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1496,7 +1496,7 @@
 				CODE_SIGN_ENTITLEMENTS = PhoneClaw.entitlements;
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CURRENT_PROJECT_VERSION = 44;
-				DEVELOPMENT_TEAM = 2K4BDCCL73;
+				DEVELOPMENT_TEAM = "";
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1519,7 +1519,7 @@
 					"-lsherpa-onnx",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kellyvv.phoneclaw;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/PhoneClaw-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1533,7 +1533,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 44;
-				DEVELOPMENT_TEAM = 2K4BDCCL73;
+				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LiveLand/Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -1543,7 +1543,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.4.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kellyvv.phoneclaw.LiveActivityWidget;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner.LiveActivityWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1561,7 +1561,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 44;
-				DEVELOPMENT_TEAM = 2K4BDCCL73;
+				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LiveLand/Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -1571,7 +1571,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.4.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kellyvv.phoneclaw.LiveActivityWidget;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coinclubquincy.netrunner.LiveActivityWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
