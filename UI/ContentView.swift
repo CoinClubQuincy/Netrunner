@@ -360,11 +360,13 @@ struct ContentView: View {
             handleRuntimeStateChange(newState)
         }
         .onDisappear {
-            engine.cancelActiveGeneration()
-            engine.flushPendingSessionSave()
-            _ = audioCapture.stopCapture()
-            stopLiveLand()
-            showLiveMode = false
+            if !StellaAppLock.shared.unlocked || UIApplication.shared.applicationState == .background {
+                engine.cancelActiveGeneration()
+                engine.flushPendingSessionSave()
+                _ = audioCapture.stopCapture()
+                stopLiveLand()
+                showLiveMode = false
+            }
             topNoticeDismissTask?.cancel()
             topNoticeDismissTask = nil
         }
