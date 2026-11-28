@@ -53,7 +53,13 @@ jobs:
           pod --version
           xcodebuild -showsdks
       - name: Install locked CocoaPods dependencies
-        run: pod install --deployment
+        run: |
+          version="$(awk '/^COCOAPODS: / {print $2}' Podfile.lock)"
+          test "$version" = "1.16.2"
+          gem install cocoapods --version "$version" --user-install --no-document
+          pod_bin="$(ruby -rrubygems -e 'print Gem.user_dir')/bin/pod"
+          "$pod_bin" "_${version}_" --version
+          "$pod_bin" "_${version}_" install --deployment
       - name: Compile native iOS target without signing
         run: python3 Scripts/netrunner_preflight.py --xcode-build
 
