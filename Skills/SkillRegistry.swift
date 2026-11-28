@@ -132,6 +132,7 @@ class SkillRegistry {
         registerBuiltIn(id: "translate")
         registerBuiltIn(id: "health")
         registerBuiltIn(id: "web-search")
+        registerBuiltIn(id: "arc-status")
 
         validateRegisteredSkills()
     }
