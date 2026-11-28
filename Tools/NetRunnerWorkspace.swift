@@ -416,7 +416,7 @@ enum NetRunnerShortcuts {
     #if canImport(UIKit)
     @MainActor
     private static func confirmLaunch(_ name: String) async -> Bool {
-        guard UIApplication.shared.applicationState == .active,
+        guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
               var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return false }
@@ -448,6 +448,7 @@ enum NetRunnerShortcuts {
 
     @MainActor
     private static func launch(_ name: String) async throws -> String {
+        try await StellaAppLock.requireUnlocked()
         guard names().contains(name), await confirmLaunch(name), names().contains(name),
               UIApplication.shared.applicationState == .active, !Task.isCancelled else {
             return failurePayload(error: "Shortcut was not approved or is not available.")
@@ -457,6 +458,7 @@ enum NetRunnerShortcuts {
         parts.host = "run-shortcut"
         parts.queryItems = [URLQueryItem(name: "name", value: name)]
         guard let url = parts.url else { return failurePayload(error: "Invalid Shortcut name.") }
+        try await StellaAppLock.requireUnlocked()
         let launched = await UIApplication.shared.open(url)
         return launched ? successPayload(result: "iOS accepted the Shortcut launch. Completion and output have not been verified.")
                         : failurePayload(error: "iOS did not open the Shortcut.")
