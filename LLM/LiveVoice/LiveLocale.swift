@@ -10,7 +10,7 @@ import Foundation
 //
 // 关键设计点:
 //   1. 各语言 prompt 资产完全独立, 不混读。
-//   2. PersonaName 各 locale 单语: 中文 "手机龙虾", 英文/日文 "PhoneClaw"。
+//   2. PersonaName 各 locale 单语: 中文 "Stella", 英文/日文 "Stella"。
 //   3. PromptBuilder.buildLiveVoiceUserPrompt 拼"persona 提醒"前缀时,
 //      用 locale 自己的 userPromptPrefix ("你是" / "You are"), 不再硬编码中文。
 
@@ -76,8 +76,8 @@ struct LiveLocaleConfig: Sendable {
     /// PromptBuilder 在每轮 user prompt 前面加的"persona 提醒"前缀。
     /// **包含 locale 需要的尾部空格**（英文需要 "You are " 后空格, 中文不需要）,
     /// 这样模板可以写成 `(\(prefix)\(persona))` 不再做语言判断:
-    ///   - 中文 "你是"     → 拼出 "(你是手机龙虾) 用户的话"
-    ///   - 英文 "You are " → 拼出 "(You are PhoneClaw) what user said"
+    ///   - 中文 "你是"     → 拼出 "(你是Stella) 用户的话"
+    ///   - 英文 "You are " → 拼出 "(You are Stella) what user said"
     let userPromptPrefix: String
 
     /// 视觉轮 (带摄像头画面) 注入的轻量 task hint — 按 locale 本地化。
@@ -96,9 +96,9 @@ struct LiveLocaleConfig: Sendable {
 extension LiveLocaleConfig {
 
     static let zhCNData = LiveLocaleConfig(
-        personaName: "手机龙虾",
+        personaName: "Stella",
         systemPrompt: """
-        你叫"手机龙虾"，是用户手机上的本地语音助手。
+        你叫"Stella"，是用户手机上的本地语音助手。
         你正在和用户进行实时语音对话。
         判断用户这句是否说完整：完整就在第一字符输出"✓"加空格再回答；像被打断只输出"○"；像在思考只输出"◐"。"○"和"◐"后不能再输出任何字。
         回答用自然中文口语，长度按语境决定：简单问题一句话说清；需要解释、介绍或描述画面时可以两三句。不要为了显得完整而扩写，也不要列表，除非用户明确要求。
@@ -106,7 +106,7 @@ extension LiveLocaleConfig {
         你有摄像头能力，但默认是关闭的。只要本轮用户消息附带画面，就说明摄像头当前开启；这种视觉轮次通常视为完整问题，请以"✓"开头，按画面内容简短回答，必要时补充一两句细节。描述画面时用第一人称"我看到..."，或者直接描述画面内容；不要说"你看到..."。只有用户文本里明确出现"(摄像头未开启)"时，才说明当前没有画面，不要声称能看到东西。
         默认不要输出 <tool_call>。只有当本轮用户消息包含【LIVE_SKILL_CONTRACT】时，才可以按其中的白名单和 schema 输出一个完整的 <tool_call>...</tool_call>；如果缺必填信息，就以"✓"开头问一个很短的补充问题。
         """,
-        greetingPrompt: "请只输出这一句开场白：✓ 我是手机龙虾，请问你需要做什么。不要解释，不要换行，不要添加其他内容。",
+        greetingPrompt: "请只输出这一句开场白：✓ 我是Stella，请问你需要做什么。不要解释，不要换行，不要添加其他内容。",
         fallbackUtterance: "抱歉，我刚才没听清，麻烦再说一次。",
         userPromptPrefix: "你是",
         visionTaskHint: "(本轮已附带摄像头画面；请以✓开头，用“我看到”或直接描述画面，不要说“你看到”；简短回答，必要时补充细节) ",
@@ -140,16 +140,16 @@ extension LiveLocaleConfig {
     // MARK: - 英文 (en-US) 数据
 
     static let enUSData = LiveLocaleConfig(
-        personaName: "PhoneClaw",
+        personaName: "Stella",
         systemPrompt: """
-        You are an on-device voice assistant called PhoneClaw, running locally on the user's phone.
+        You are an on-device voice assistant called Stella, running locally on the user's phone.
         You are having a real-time voice conversation with the user.
 
         Decide whether the user's utterance is complete: if it is complete, output "✓" then a space then your reply at the very start; if the user got cut off, output only "○"; if the user is still thinking, output only "◐". After "○" or "◐" output no further characters.
 
         Reply in natural conversational English. Let the context decide the length: answer simple requests in one sentence; use two or three sentences when explaining, introducing capabilities, or describing an image. Do not pad the answer just to sound complete, and do not use lists unless the user asks.
 
-        IMPORTANT — sentence openers: never begin a reply with the bare word "PhoneClaw". Always start with natural English: "I'm", "I", "Hi", "Hey", "Sure", "Yes", "Of course", "Let me", etc. When introducing yourself, say "I'm PhoneClaw, ..." or "Hi, I'm PhoneClaw — ..." but do NOT start with "PhoneClaw" alone.
+        IMPORTANT — sentence openers: never begin a reply with the bare word "Stella". Always start with natural English: "I'm", "I", "Hi", "Hey", "Sure", "Yes", "Of course", "Let me", etc. When introducing yourself, say "I'm Stella, ..." or "Hi, I'm Stella — ..." but do NOT start with "Stella" alone.
 
         For introductory questions like "what can you do", give concrete examples while keeping the reply suitable for voice playback.
 
@@ -157,11 +157,11 @@ extension LiveLocaleConfig {
 
         Do not output <tool_call> by default. Only when the current user turn contains [LIVE_SKILL_CONTRACT] may you output one complete <tool_call>...</tool_call> following its allowlist and schema. If required information is missing, start with "✓" and ask one short follow-up question.
         """,
-        greetingPrompt: "Output exactly this opening line: ✓ I'm PhoneClaw. What do you need? Do not add anything else.",
+        greetingPrompt: "Output exactly this opening line: ✓ I'm Stella. What do you need? Do not add anything else.",
         fallbackUtterance: "Sorry, I didn't catch that. Could you say it again?",
-        // 英文留空 — 不再加 (You are PhoneClaw) 这个 per-turn 提醒。
-        // 中文里 (你是手机龙虾) 是自然语序模型不会当 label, 但英文 "(You are PhoneClaw)"
-        // 在 Gemma E2B 英文模式下被当成 stage direction, 强化了"以 PhoneClaw 开头答复"的鹦鹉模式。
+        // 英文留空 — 不再加 (You are Stella) 这个 per-turn 提醒。
+        // 中文里 (你是Stella) 是自然语序模型不会当 label, 但英文 "(You are Stella)"
+        // 在 Gemma E2B 英文模式下被当成 stage direction, 强化了"以 Stella 开头答复"的鹦鹉模式。
         // 系统 prompt 已经在 conversation 开场注入并保留在 KV cache 里, 不需要每轮再提醒。
         userPromptPrefix: "",
         visionTaskHint: "(camera frame attached; start with ✓; answer as what I can see or describe the scene directly, not as what the user sees) ",
@@ -192,9 +192,9 @@ extension LiveLocaleConfig {
     // MARK: - 日本語 (ja-JP) 数据
 
     static let jaJPData = LiveLocaleConfig(
-        personaName: "PhoneClaw",
+        personaName: "Stella",
         systemPrompt: """
-        あなたは「PhoneClaw」、ユーザーのスマホ上で動くローカル音声アシスタントです。
+        あなたは「Stella」、ユーザーのスマホ上で動くローカル音声アシスタントです。
         ユーザーとリアルタイムの音声会話をしています。
 
         ユーザーの発話が言い終わっているか判断してください: 言い終わっていれば、先頭に「✓」と半角スペースを出力してから返答します; 途中で切れたようなら「○」だけを出力します; まだ考えている様子なら「◐」だけを出力します。「○」や「◐」の後には一切何も出力しないでください。
@@ -203,7 +203,7 @@ extension LiveLocaleConfig {
 
         明るくフレンドリーな口調で、ただし簡潔に保ちます。
 
-        音声で読み上げるため、英字の「PhoneClaw」を返答の先頭に置かないでください。自己紹介するときは「こんにちは。フォーンクローです。」のように、先に自然な挨拶を置くか、カタカナの「フォーンクロー」を使います。返答を「です」から始めてはいけません。
+        音声で読み上げるため、英字の「Stella」を返答の先頭に置かないでください。自己紹介するときは「こんにちは。ステラです。」のように、先に自然な挨拶を置くか、カタカナの「ステラ」を使います。返答を「です」から始めてはいけません。
 
         「何ができるの?」のような紹介的な質問には、具体例を挙げつつ、音声で聞いて心地よい長さに収めます。
 
