@@ -72,6 +72,32 @@ enum StellaPlanRuleTests {
         let linked = StellaPlan(id: UUID(), created: Date(), updated: Date(), records: [StellaPlanRecord(step: goal)], recheckOf: plan.id)
         let restoredLink = try JSONDecoder().decode(StellaPlan.self, from: JSONEncoder().encode(linked))
         require(restoredLink.recheckOf == plan.id, "recheck lineage survives encoding")
+        let network = StellaPlanStep(id: "network", operation: .phoneNetwork, dependencies: [], expectedNetworkPath: .unsatisfied)
+        try StellaPlanRules.validate([network])
+        func nestedResult(_ value: String) throws -> String {
+            let data = try JSONSerialization.data(withJSONObject: ["success": true, "result": value])
+            return String(decoding: data, as: UTF8.self)
+        }
+        let offline = try nestedResult(#"{"status":"unsatisfied"}"#)
+        let online = try nestedResult(#"{"status":"satisfied"}"#)
+        let unknown = try nestedResult(#"{"status":"unknown"}"#)
+        require(StellaPlanRules.evaluate(network, payload: offline).satisfied, "matching passive OS path")
+        require(!StellaPlanRules.evaluate(network, payload: online).satisfied, "mismatched OS path")
+        require(!StellaPlanRules.evaluate(network, payload: unknown).satisfied, "unknown OS path fails closed")
+        rejects([StellaPlanStep(id: "bad", operation: .arcStatus, dependencies: [], expectedNetworkPath: .satisfied)], "remote path goal rejected")
+        let notifications = StellaPlanStep(id: "notifications", operation: .phoneNotifications, dependencies: [], expectedNotificationAuthorization: 2)
+        try StellaPlanRules.validate([notifications])
+        let suffix = ". 0=not determined, 1=denied, 2=authorized, 3=provisional, 4=ephemeral."
+        let authorized = try nestedResult("NetRunner notification authorization: 2" + suffix)
+        let denied = try nestedResult("NetRunner notification authorization: 1" + suffix)
+        require(StellaPlanRules.evaluate(notifications, payload: authorized).satisfied, "notification authorization matches")
+        require(!StellaPlanRules.evaluate(notifications, payload: denied).satisfied, "notification authorization differs")
+        let malformed = try nestedResult("NetRunner notification authorization: 02" + suffix)
+        require(!StellaPlanRules.evaluate(notifications, payload: malformed).satisfied, "malformed notification observation")
+        rejects([StellaPlanStep(id: "bad", operation: .phoneNotifications, dependencies: [], expectedNotificationAuthorization: 5)], "invalid notification goal")
+        rejects([StellaPlanStep(id: "bad", operation: .phoneStorage, dependencies: [], minimumAvailableStorageBytes: 10, expectedNetworkPath: .unsatisfied)], "multiple incompatible goals")
+        let decodedNetwork = try JSONDecoder().decode(StellaPlanStep.self, from: JSONEncoder().encode(network))
+        require(decodedNetwork == network, "network goal roundtrip")
         print("PASS: Stella plan rule checks")
     }
 }
