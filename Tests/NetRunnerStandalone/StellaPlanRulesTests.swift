@@ -40,6 +40,11 @@ enum StellaPlanRuleTests {
         require(StellaPlanOperation.phoneStorage.registeredObservation == nil, "local storage special projection")
         let registered = StellaPlanOperation.allCases.compactMap(\.registeredObservation)
         require(Set(registered).count == 18, "unique registered observations")
+        require(StellaPlanRules.batch([StellaPlanRecord(step: remote), StellaPlanRecord(step: local)]) == [local, remote], "batch topological order")
+        require(StellaPlanRules.batch([StellaPlanRecord(step: remote), StellaPlanRecord(step: local, state: .succeeded)]) == [remote], "batch skips completed steps")
+        require(StellaPlanRules.batch([StellaPlanRecord(step: local, state: .failed)]) == nil, "batch rejects failure")
+        require(StellaPlanRules.batch([StellaPlanRecord(step: local, state: .interrupted)]) == nil, "batch rejects interruption")
+        require(StellaPlanRules.batch([StellaPlanRecord(step: local, state: .succeeded)]) == [], "batch no work")
         print("PASS: Stella plan rule checks")
     }
 }
