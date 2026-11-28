@@ -526,7 +526,7 @@ struct SkillDetailCard: View {
 
                         if showSource || isEditing {
                             if isEditing {
-                                TextEditor(text: $editText)
+                                NRSpokenField("Skill", text: $editText, multiline: true)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(SkillsStyle.ink)
                                     .scrollContentBackground(.hidden)

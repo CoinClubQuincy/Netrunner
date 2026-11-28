@@ -1593,42 +1593,6 @@ struct ContentView: View {
         return "Tap to speak"
     }
 
-    private var composerTextField: some View {
-        ZStack(alignment: .leading) {
-            if shouldShowComposerPromptCarousel {
-                ComposerPromptCarousel(prompts: composerSkillPrompts)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            } else if inputText.isEmpty {
-                Text(composerSkillPrompts.first ?? tr("问点什么…", "Ask anything...", "なんでも聞いてください…"))
-                    .font(.system(size: UIScale.pillTextSize, weight: .regular, design: .rounded))
-                    .foregroundStyle(Theme.textTertiary.opacity(0.62))
-                    .lineLimit(1)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-
-            #if os(macOS)
-            TextField("", text: $inputText)
-                .textFieldStyle(.plain)
-                .font(.system(size: UIScale.pillTextSize, weight: .regular, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .onSubmit { Task { await send() } }
-            #else
-            composerTextMirror
-
-            TextField("", text: $inputText, axis: .vertical)
-                .lineLimit(1...5)
-                .font(.system(size: UIScale.pillTextSize, weight: .regular, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .focused($isInputFocused)
-                .onSubmit { Task { await send() } }
-            #endif
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
-    }
-
     private var composerTextMirror: some View {
         Text(inputText.isEmpty ? " " : inputText)
             .font(.system(size: UIScale.pillTextSize, weight: .regular, design: .rounded))

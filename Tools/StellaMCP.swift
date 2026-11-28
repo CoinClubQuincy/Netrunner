@@ -222,8 +222,8 @@ struct StellaMCPSettings: View {
             Text("MCP resources").font(.headline)
             Toggle("Allow configured MCP server", isOn: $enabled).disabled(isolated)
             Text("One owner-configured HTTPS endpoint; July 2026 protocol. Optional bearer token is stored in Keychain. Resource URIs are identifiers sent only to that endpoint, never opened as links. OAuth for a registered native public client is available below. A single fixed tool operation may be configured below; no automatic tool registration or legacy sessions.").font(.caption)
-            TextField("HTTPS MCP endpoint", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled()
-            TextField("Exact selected resource URI (optional)", text: $uri).textInputAutocapitalization(.never).autocorrectionDisabled()
+            NRSpokenField("HTTPS MCP endpoint", text: $endpoint, exact: true).textInputAutocapitalization(.never).autocorrectionDisabled()
+            NRSpokenField("Exact selected resource URI (optional)", text: $uri, exact: true).textInputAutocapitalization(.never).autocorrectionDisabled()
             NetRunnerCredentialInput(title: "Bearer token (blank means no authentication)", value: $token)
             Button("Save MCP configuration") {
                 do {
@@ -262,8 +262,8 @@ struct StellaMCPSelectionSettings: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Selected MCP operation").font(.headline)
             Text("Save one tool name and fixed JSON arguments. The server may perform external actions. Review the provider's documentation first; Stella cannot choose arguments or register server instructions. Do not save secrets here. Tools requiring parameter-mirror headers are not supported.").font(.caption)
-            TextField("Exact tool name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-            TextEditor(text: $arguments).frame(minHeight: 80).accessibilityLabel("Fixed tool arguments")
+            NRSpokenField("Exact tool name", text: $name, exact: true).textInputAutocapitalization(.never).autocorrectionDisabled()
+            NRSpokenField("Tool arguments", text: $arguments, multiline: true, exact: true).frame(minHeight: 80).accessibilityLabel("Fixed tool arguments")
             Button("Save selected operation") {
                 do { try StellaMCP.saveSelection(name: name, arguments: arguments); message = "Saved fixed operation." }
                 catch { message = "Could not save operation." }

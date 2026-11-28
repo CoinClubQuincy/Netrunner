@@ -372,9 +372,9 @@ struct ArcBridgeSettings: View {
                 Text("Tailnet").tag("tailnet")
                 Text("Auto (LAN first)").tag("auto")
             }
-            TextField("LAN HTTPS origin", text: $endpoint)
+            NRSpokenField("LAN HTTPS origin", text: $endpoint, exact: true)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            TextField("Tailnet HTTPS origin", text: $tailnet)
+            NRSpokenField("Tailnet HTTPS origin", text: $tailnet, exact: true)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Text("Configure only trusted endpoints for the same Arc gateway. Auto may use either origin.").font(.caption)
             NetRunnerCredentialInput(title: "Gateway credential", value: $token)

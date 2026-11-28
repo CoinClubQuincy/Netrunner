@@ -30,7 +30,7 @@ struct NetRunnerGraphStudio: View {
                         Button("New graph") { addGraph() }.disabled(!loaded || graphs.count >= 24)
                     }
                     if let i = index {
-                        TextField("Graph title", text: $graphs[i].title).textFieldStyle(.roundedBorder)
+                        NRSpokenField("Graph title", text: $graphs[i].title)
                         NetRunnerGraphCanvas(graph: graphs[i], selected: selected) { selected = $0; linkTarget = nil }
                         HStack {
                             Button("Add middle plan") { addNode(parent: nil) }
@@ -67,11 +67,11 @@ struct NetRunnerGraphStudio: View {
         let node = graphs[i].nodes[n]
         return VStack(alignment: .leading, spacing: 10) {
             Text(node.kind.rawValue.capitalized + " plan").font(.headline)
-            TextField("Node title", text: $graphs[i].nodes[n].title).textFieldStyle(.roundedBorder)
+            NRSpokenField("Node title", text: $graphs[i].nodes[n].title)
             Text("Plan / current conditions").font(.caption)
-            TextEditor(text: $graphs[i].nodes[n].plan).frame(minHeight: 90).border(.secondary.opacity(0.3))
+            NRSpokenField("Plan", text: $graphs[i].nodes[n].plan, multiline: true).frame(minHeight: 90).border(.secondary.opacity(0.3))
             Text("Acceptance criteria / evidence required").font(.caption)
-            TextEditor(text: $graphs[i].nodes[n].acceptance).frame(minHeight: 90).border(.secondary.opacity(0.3))
+            NRSpokenField("Done when", text: $graphs[i].nodes[n].acceptance, multiline: true).frame(minHeight: 90).border(.secondary.opacity(0.3))
             Picker("Assigned role", selection: $graphs[i].nodes[n].role) {
                 ForEach(NetRunnerGraphRole.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }

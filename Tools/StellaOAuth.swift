@@ -274,11 +274,11 @@ struct StellaOAuthSettings: View {
             Text("MCP OAuth (native public client)").font(.headline)
             Text("Save an MCP endpoint without a static bearer first. Register a public native client with your trusted provider and this exact redirect: " + StellaOAuthCodec.redirect +
                  ". The provider must support S256 PKCE, resource indicators, same-origin authorization/token endpoints and expiring bearer tokens. No passwords or client secrets are collected.").font(.caption).textSelection(.enabled)
-            TextField("Trusted issuer HTTPS URL", text: $issuer)
-            TextField("Authorization HTTPS URL", text: $authorization)
-            TextField("Token HTTPS URL", text: $tokenEndpoint)
-            TextField("Registered public client ID", text: $clientID)
-            TextField("Optional scopes", text: $scope)
+            NRSpokenField("Trusted issuer HTTPS URL", text: $issuer, exact: true)
+            NRSpokenField("Authorization HTTPS URL", text: $authorization, exact: true)
+            NRSpokenField("Token HTTPS URL", text: $tokenEndpoint, exact: true)
+            NRSpokenField("Registered public client ID", text: $clientID, exact: true)
+            NRSpokenField("Optional scopes", text: $scope, exact: true)
             Button("Load saved OAuth configuration") { load() }
             Button("Authorize in browser") {
                 guard let profile = StellaMCP.profile(), !profile.authenticated else { status = "Save a non-bearer MCP profile first."; return }

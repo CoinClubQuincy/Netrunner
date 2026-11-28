@@ -306,8 +306,8 @@ struct StellaKnowledgeSettings: View {
                 }
             }.disabled(rebuilding)
             Button("Clear document index", role: .destructive) { clear = true }.disabled(rebuilding)
-            TextField("Memory title", text: $title)
-            TextEditor(text: $note).frame(minHeight: 70).accessibilityLabel("Memory note")
+            NRSpokenField("Memory title", text: $title)
+            NRSpokenField("Note", text: $note, multiline: true).frame(minHeight: 70).accessibilityLabel("Memory note")
             Button("Save memory on this device") {
                 Task {
                     do {

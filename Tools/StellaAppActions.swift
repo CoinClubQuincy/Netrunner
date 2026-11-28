@@ -96,8 +96,8 @@ struct StellaAppActionSettings: View {
             Text("Approved third-party app actions").font(.headline)
             Toggle("Allow approved app routes", isOn: $enabled).disabled(isolated)
             Text("Add a documented public deep link or HTTPS universal link from an app you use. No credentials or private data in the route. Stella can select its name but cannot change its destination or arguments. iOS does not provide unrestricted access to the receiving app.").font(.caption)
-            TextField("Action name", text: $name)
-            TextField("Documented app route", text: $route).textInputAutocapitalization(.never).autocorrectionDisabled()
+            NRSpokenField("Action name", text: $name)
+            NRSpokenField("Documented app route", text: $route, exact: true).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Save action") {
                 do {
                     try StellaAppActions.save(name: name, route: route)

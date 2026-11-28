@@ -551,7 +551,7 @@ struct NetRunnerShortcutsSettings: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Approved Shortcuts").font(.headline)
             Text("Enter exact names, one per line. NetRunner can ask to launch only these Shortcuts, without sending model-supplied input. Each launch requires confirmation.").font(.caption)
-            TextEditor(text: $draft).frame(minHeight: 84)
+            NRSpokenField("Draft", text: $draft, multiline: true).frame(minHeight: 84)
                 .accessibilityLabel("Approved Shortcut names")
             Button("Save approved Shortcuts") {
                 stored = String(draft.prefix(5000))

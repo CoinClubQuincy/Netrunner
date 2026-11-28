@@ -228,8 +228,8 @@ struct StellaBLESettings: View {
             Text("Bluetooth LE accessory").font(.headline)
             Toggle("Allow approved BLE accessory reads", isOn: $enabled).disabled(isolated)
             Text("Use the documented service and characteristic UUIDs of an accessory you own. Choose the accessory in this screen. No generic scan or writes. iOS may request Bluetooth permission.").font(.caption)
-            TextField("Documented service UUID", text: $service).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(busy)
-            TextField("Documented characteristic UUID", text: $characteristic).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(busy)
+            NRSpokenField("Documented service UUID", text: $service, exact: true).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(busy)
+            NRSpokenField("Documented characteristic UUID", text: $characteristic, exact: true).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(busy)
             Button("Find accessories advertising this service") {
                 busy = true
                 selected = nil

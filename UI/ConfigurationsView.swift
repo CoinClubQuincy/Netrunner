@@ -216,7 +216,7 @@ struct ConfigurationsView: View {
             }
 
             if editingPrompt {
-                TextEditor(text: $systemPrompt)
+                NRSpokenField("System prompt", text: $systemPrompt, multiline: true)
                     .font(.system(size: 14, weight: .regular))
                     .foregroundStyle(SettingsStyle.ink)
                     .scrollContentBackground(.hidden)
@@ -503,7 +503,7 @@ struct ConfigurationsView: View {
         VStack(alignment: .leading, spacing: 18) {
             sectionLabel(tr("系统提示词", "System Prompt", "システムプロンプト"))
 
-            TextEditor(text: $systemPrompt)
+            NRSpokenField("System prompt", text: $systemPrompt, multiline: true)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(SettingsStyle.ink)
                 .scrollContentBackground(.hidden)

@@ -187,6 +187,7 @@
 		C4D5E6F70819A2B3C463E4F5 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4D5E6F70819A2B3C463E4F6 /* Theme.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E01 /* NetRunnerLockTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E02 /* NetRunnerLockTerminal.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E05 /* NetRunnerRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */; };
+		4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E07 /* NetRunnerQuickhack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */; };
 		C6C41C306E9D307AAB4F3284 /* (null) in Sources */ = {isa = PBXBuildFile; };
 		CCBAD6C96F8385EACB195E06 /* (null) in Sources */ = {isa = PBXBuildFile; };
@@ -402,6 +403,7 @@
 		C4D5E6F70819A2B3C463E4F6 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E02 /* NetRunnerLockTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerLockTerminal.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerRoot.swift; sourceTree = "<group>"; };
+		4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSpokenField.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerQuickhack.swift; sourceTree = "<group>"; };
 		C6B2CA800EABEF23C3821C51 /* LiveVoiceConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveVoiceConstants.swift; path = LLM/LiveVoice/LiveVoiceConstants.swift; sourceTree = SOURCE_ROOT; };
 		C70EDE41C438263F820D0FCC /* OrbShaderSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OrbShaderSource.swift; path = Live/UI/LiveOrb/OrbShaderSource.swift; sourceTree = SOURCE_ROOT; };
@@ -914,6 +916,7 @@
 				C4D5E6F70819A2B3C463E4F6 /* Theme.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E02 /* NetRunnerLockTerminal.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */,
+				4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */,
 			);
 			path = UI;
@@ -1296,6 +1299,7 @@
 				C4D5E6F70819A2B3C463E4F5 /* Theme.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E01 /* NetRunnerLockTerminal.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E05 /* NetRunnerRoot.swift in Sources */,
+				4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E07 /* NetRunnerQuickhack.swift in Sources */,
 				D3A1B2C3D4E5F60718290001 /* ToolRegistry.swift in Sources */,
 				D3A1B2C3D4E5F607182900F1 /* ArcBridge.swift in Sources */,

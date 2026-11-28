@@ -288,12 +288,12 @@ struct NetRunnerEndpointSettings: View {
                     }
                 }
             }
-            TextField("Operation name", text: $name)
-            TextField("HTTPS URL", text: $url).textInputAutocapitalization(.never).autocorrectionDisabled()
+            NRSpokenField("Operation name", text: $name)
+            NRSpokenField("HTTPS URL", text: $url, exact: true).textInputAutocapitalization(.never).autocorrectionDisabled()
             Picker("Method", selection: $method) { Text("GET").tag("GET"); Text("POST").tag("POST") }
             if method == "POST" {
-                TextEditor(text: $bodyText).frame(minHeight: 80)
-                TextField("Optional editable JSON keys, comma separated", text: $editableFields)
+                NRSpokenField("Request body", text: $bodyText, multiline: true, exact: true).frame(minHeight: 80)
+                NRSpokenField("Optional editable JSON keys, comma separated", text: $editableFields, exact: true)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             NetRunnerCredentialInput(title: "Optional bearer credential", value: $token)
