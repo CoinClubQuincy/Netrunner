@@ -362,6 +362,8 @@ struct ConfigurationsView: View {
                 NetRunnerShortcutsSettings()
                 NetRunnerEndpointSettings()
                 NetRunnerOperationsSettings()
+                StellaKnowledgeSettings()
+                StellaDeviceSettings()
                 NetRunnerArcJobsView()
                 Toggle("Allow public web tools", isOn: $netRunnerWebAllowed)
                 Text("Stella uses a local model. Arc is an optional execution backend, not an inference provider.").font(.caption)
