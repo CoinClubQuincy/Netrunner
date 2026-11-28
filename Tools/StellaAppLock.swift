@@ -78,6 +78,7 @@ final class StellaAppLock: ObservableObject {
         _ = LiveLaunchRequestStore.consumeVoiceLaunchRequest()
         LiveLandBackgroundContinuation.shared.end(success: false)
         StellaArcDiscovery.shared.cancel()
+        StellaBLEReader.shared.cancel()
         Task {
             for activity in Activity<LiveLandActivityAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
