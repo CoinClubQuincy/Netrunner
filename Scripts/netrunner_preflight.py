@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""NetRunner source preflight. Does not sign, install, or contact Arc."""
+import argparse
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    project = (root / "PhoneClaw.xcodeproj/project.pbxproj").read_text()
+    registry = (root / "Tools/ToolRegistry.swift").read_text()
+    skills = (root / "Skills/SkillRegistry.swift").read_text()
+    failures = []
+    for filename, registration in (
+        ("ArcBridge.swift", "ArcBridge.register(into: self)"),
+        ("NetRunnerWorkspace.swift", "NetRunnerNativeTools.register(into: self)"),
+        ("NetRunnerEndpoints.swift", "NetRunnerEndpoints.register(into: self)"),
+    ):
+        if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
+            failures.append(filename)
+    if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
+        failures.append("native tool registration")
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api"):
+        path = root / "Skills/Library" / name / "SKILL.md"
+        if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
+            failures.append(name)
+    with (root / "Info.plist").open("rb") as handle:
+        plist = plistlib.load(handle)
+    if plist.get("CFBundleDisplayName") != "NetRunner" or not plist.get("NSLocalNetworkUsageDescription"):
+        failures.append("application metadata")
+    if failures:
+        print("Source preflight failed: " + ", ".join(failures))
+        return 1
+    print("Source preflight passed. This is not a security audit or compile result.")
+    if re.search(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*com\.kellyvv\.phoneclaw", project):
+        print("NOTICE: upstream bundle identifiers remain; reconcile signing, widget, app-group and background-task identifiers before a private install.")
+    if args.xcode_build:
+        if sys.platform != "darwin" or not shutil.which("xcodebuild"):
+            print("Xcode is required on macOS.")
+            return 2
+        workspace = root / "PhoneClaw.xcworkspace"
+        if not workspace.exists():
+            print("Run pod install first, following upstream build instructions.")
+            return 2
+        cmd = ["xcodebuild", "-workspace", str(workspace), "-scheme", "PhoneClaw",
+               "-configuration", "Debug", "-destination", "generic/platform=iOS",
+               "CODE_SIGNING_ALLOWED=NO", "build"]
+        return subprocess.run(cmd, cwd=root).returncode
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
