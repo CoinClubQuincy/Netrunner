@@ -91,7 +91,7 @@ enum StellaMediaMotion {
     @MainActor
     static func requestMediaPermission() async -> String {
         guard StellaAppLock.shared.unlocked else { return "Locked" }
-        let status = await withCheckedContinuation { continuation in
+        let status: MPMediaLibraryAuthorizationStatus = await withCheckedContinuation { continuation in
             MPMediaLibrary.requestAuthorization { continuation.resume(returning: $0) }
         }
         return status == .authorized ? "Authorized" : mediaStatus()
