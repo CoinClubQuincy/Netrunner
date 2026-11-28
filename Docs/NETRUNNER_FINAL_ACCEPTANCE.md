@@ -46,3 +46,6 @@ Read NETRUNNER_PROVIDER_ORCHESTRATION.md, section Mandatory provider-independent
 
 ## Mandatory additional gate A17 — NetRunner Duo
 See NETRUNNER_DUO.md for foldable posture continuity, conversational AI console correction, shared Stella planning and voice approval, independent web map projections and real remote session evidence. This supersedes raw-terminal-first visuals. Target hardware/OS must be established and tested; unavailable hardware is BLOCKED, not PASS.
+
+## Mandatory additional gate A18 — blue/red modes and adaptive Quickhacks
+See NETRUNNER_QUICKHACK_MODES.md. Supersedes red-only regular mode palette and single-command-only Quickhack interpretation. Verify inert mode switching, actual scoped adaptive tool selection, owned lab and live-app non-disruptive diagnostics, scope/approval, provenance, cancellation, outage continuity, evidence and recovery. No new privileges from UI mode.
