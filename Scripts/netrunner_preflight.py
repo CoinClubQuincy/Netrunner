@@ -39,6 +39,8 @@ def main():
     ):
         if not (root / "Tools" / filename).is_file() or filename + " in Sources" not in project or registration not in registry:
             failures.append(filename)
+    if not (root / "Tools/StellaToolAudit.swift").is_file() or "StellaToolAudit.swift in Sources" not in project or registry.count("StellaToolAudit.shared.begin(name)") != 2:
+        failures.append("StellaToolAudit.swift or handler coverage")
     if not (root / "Tools/StellaAPIFields.swift").is_file() or "StellaAPIFields.swift in Sources" not in project:
         failures.append("StellaAPIFields.swift")
     if not (root / "Tools/StellaPlanRules.swift").is_file() or "StellaPlanRules.swift in Sources" not in project:
