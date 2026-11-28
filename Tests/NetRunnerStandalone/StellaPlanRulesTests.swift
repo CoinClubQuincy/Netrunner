@@ -34,6 +34,12 @@ enum StellaPlanRuleTests {
                  StellaPlanStep(id: "y", operation: .phoneStatus, dependencies: ["x"])], "dependency cycle")
         rejects([local, StellaPlanStep(id: "r", operation: .phoneStorage, dependencies: ["local", "local"])], "duplicate dependency")
         rejects((0..<13).map { StellaPlanStep(id: "step\($0)", operation: .phoneStatus, dependencies: []) }, "plan cap")
+        require(StellaPlanOperation.allCases.count == 19, "expanded plan catalog")
+        require(StellaPlanOperation.arcBackup.registeredObservation == "arc-backup-status", "backup mapping")
+        require(StellaPlanOperation.arcPackages.registeredObservation == "arc-package-list", "package mapping")
+        require(StellaPlanOperation.phoneStorage.registeredObservation == nil, "local storage special projection")
+        let registered = StellaPlanOperation.allCases.compactMap(\.registeredObservation)
+        require(Set(registered).count == 18, "unique registered observations")
         print("PASS: Stella plan rule checks")
     }
 }
