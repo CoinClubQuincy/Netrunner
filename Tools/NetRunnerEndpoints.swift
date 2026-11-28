@@ -179,7 +179,7 @@ enum NetRunnerEndpoints {
     #endif
 
     static func run(_ name: String) async throws -> String {
-        guard UserDefaults.standard.bool(forKey: enabledKey) else { throw NetRunnerEndpointError.disabled }
+        guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey) else { throw NetRunnerEndpointError.disabled }
         guard let item = list().first(where: { $0.name == name }) else { throw NetRunnerEndpointError.missing }
         let url = try validate(item)
         #if canImport(UIKit)
@@ -187,7 +187,7 @@ enum NetRunnerEndpoints {
         #else
         throw NetRunnerEndpointError.denied
         #endif
-        guard !Task.isCancelled, UserDefaults.standard.bool(forKey: enabledKey),
+        guard !Task.isCancelled, !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey),
               list().contains(item) else { throw NetRunnerEndpointError.denied }
         // Record intent before any network side effect. No body, token, URL or response is logged.
         try await NetRunnerJournal.shared.record("api:" + item.id, outcome: "approved")
@@ -206,6 +206,7 @@ enum NetRunnerEndpoints {
             cfg.timeoutIntervalForResource = 30
             let session = URLSession(configuration: cfg, delegate: EndpointNoRedirect(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
+            guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey), !Task.isCancelled else { throw NetRunnerEndpointError.disabled }
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 throw NetRunnerEndpointError.http
