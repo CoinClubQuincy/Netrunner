@@ -355,6 +355,11 @@ struct ConfigurationsView: View {
     private var generalGroupContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                ArcBridgeSettings()
+                NetRunnerWorkspaceSettings()
+                Toggle("Allow public web tools", isOn: Binding(get: { UserDefaults.standard.bool(forKey: NetRunnerNetworkPolicy.webKey) }, set: { UserDefaults.standard.set($0, forKey: NetRunnerNetworkPolicy.webKey) }))
+                Toggle("Allow Mac inference and discovery", isOn: Binding(get: { UserDefaults.standard.bool(forKey: NetRunnerNetworkPolicy.remoteInferenceKey) }, set: { UserDefaults.standard.set($0, forKey: NetRunnerNetworkPolicy.remoteInferenceKey) }))
+                Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
                 languageSection
                 navRow(tr("隐私政策", "Privacy Policy", "プライバシー"), icon: "hand.raised") { showPrivacyPolicy = true }
                 aboutRow
