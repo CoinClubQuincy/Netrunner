@@ -40,3 +40,7 @@ Arc observation jobs: opt-in server feature for durable asynchronous read-only o
 Run `python3 Scripts/netrunner_preflight.py` from the mobile checkout. On the Mac with the dependencies installed, `python3 Scripts/netrunner_preflight.py --xcode-build` requests an unsigned device build. Reconcile signing identifiers and install with Xcode separately. The source preflight and the new job tests have been authored but their execution is delegated to the owner's computer. Neither a successful build nor certification is claimed.
 
 Remaining source gaps: general dynamically parameterized API and OAuth integrations, full local network discovery, native SSH/SFTP client, live terminal and telemetry, broader authorized Arc operations, end-to-end Shortcut result callbacks, system-wide iOS access that Apple does not expose, complete audit of all network egress and telemetry, and an independently tested security assessment environment. The present gateway exposes observations only, not unrestricted remote execution.
+
+## Local operations expansion
+
+The integration branch now adds owner-selected photo import, passive OS path inspection, notification authorization and clock, a bounded local workflow store with inventory and file-integrity presets, report generation, a local operations dashboard, and recent Arc observation job metadata polling in General settings. Polling is not live execution log streaming. All additions require native build and local acceptance. See [the source gap register](NETRUNNER_GAPS.md) for unfinished work and platform boundaries.
