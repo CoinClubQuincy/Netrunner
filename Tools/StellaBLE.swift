@@ -77,6 +77,7 @@ final class StellaBLEReader: NSObject, CBCentralManagerDelegate, CBPeripheralDel
         guard let char = Self.validatedUUID(profile.characteristic), Self.savedProfile() == profile else {
             throw StellaDeviceError.invalid
         }
+        try Task.checkCancellation()
         let id = try prepare(service: profile.service)
         target = profile.peripheral
         characteristicID = CBUUID(string: char)
@@ -204,6 +205,7 @@ enum StellaBLETools {
                           detail: "Connect to the selected accessory and read its configured characteristic. No writes.") else {
                     throw StellaDeviceError.cancelled
                 }
+                try Task.checkCancellation()
                 let data = try await StellaBLEReader.shared.read(profile)
                 try await StellaAppLock.requireUnlocked()
                 return successPayload(result: "Read \(data.count) bytes from the approved characteristic. Base64: " + data.base64EncodedString(),
@@ -226,8 +228,8 @@ struct StellaBLESettings: View {
             Text("Bluetooth LE accessory").font(.headline)
             Toggle("Allow approved BLE accessory reads", isOn: $enabled).disabled(isolated)
             Text("Use the documented service and characteristic UUIDs of an accessory you own. Choose the accessory in this screen. No generic scan or writes. iOS may request Bluetooth permission.").font(.caption)
-            TextField("Documented service UUID", text: $service).autocorrectionDisabled().textInputAutocapitalization(.characters)
-            TextField("Documented characteristic UUID", text: $characteristic).autocorrectionDisabled().textInputAutocapitalization(.characters)
+            TextField("Documented service UUID", text: $service).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(busy)
+            TextField("Documented characteristic UUID", text: $characteristic).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(busy)
             Button("Find accessories advertising this service") {
                 busy = true
                 selected = nil
