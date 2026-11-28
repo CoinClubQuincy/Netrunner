@@ -7,7 +7,7 @@ enum ArcBridgeError: LocalizedError {
     case disabled, invalidEndpoint, invalidCredential, storage, unavailable, invalidResponse
     var errorDescription: String? {
         switch self {
-        case .disabled: return "Arc connection is disabled. Local operation is unchanged."
+        case .disabled: return "Arc is disabled or Stella network isolation is enabled. Local operation is unchanged."
         case .invalidEndpoint: return "Configure a trusted HTTPS Arc endpoint in settings."
         case .invalidCredential: return "Configure an Arc gateway credential."
         case .storage: return "Could not access secure credential storage."
@@ -29,9 +29,11 @@ private final class NoArcRedirects: NSObject, URLSessionTaskDelegate {
 // Separate switches for agent web access and legacy remote inference. Both default off.
 // Model acquisition and OS-managed file providers are not covered by these switches.
 enum NetRunnerNetworkPolicy {
+    static let isolationKey = "netrunner.network.isolated"
+    static var isolated: Bool { UserDefaults.standard.object(forKey: isolationKey) as? Bool ?? true }
     static let webKey = "netrunner.network.web"
     static let remoteInferenceKey = "netrunner.network.remoteInference"
-    static var webAllowed: Bool { UserDefaults.standard.bool(forKey: webKey) }
+    static var webAllowed: Bool { !isolated && UserDefaults.standard.bool(forKey: webKey) }
     // Stella inference is strictly on-device; Arc remains an execution-only backend.
     static var remoteInferenceAllowed: Bool { false }
 }
@@ -101,6 +103,7 @@ enum ArcBridge {
     }
 
     private static func fetch(_ path: String, endpoint: String, token: String, body: [String: String]? = nil) async throws -> [String: Any] {
+        guard !NetRunnerNetworkPolicy.isolated, UserDefaults.standard.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
         let url = try statusURL(endpoint, path: path)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
         request.httpMethod = body == nil ? "GET" : "POST"
@@ -133,7 +136,7 @@ enum ArcBridge {
 
     private static func request(_ path: String) async throws -> ([String: Any], String) {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
+        guard !NetRunnerNetworkPolicy.isolated, defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
         let lan = defaults.string(forKey: endpointKey) ?? ""
         let tail = defaults.string(forKey: tailnetKey) ?? ""
         let mode = defaults.string(forKey: routeKey) ?? "lan"
@@ -147,7 +150,7 @@ enum ArcBridge {
             catch let error as URLError where [.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost,
                                                 .dnsLookupFailed, .timedOut, .networkConnectionLost].contains(error.code) {
                 // No fallback for TLS, authorization, invalid response or policy failures.
-                guard defaults.bool(forKey: enabledKey), !tail.isEmpty else { throw error }
+                guard !NetRunnerNetworkPolicy.isolated, defaults.bool(forKey: enabledKey), !tail.isEmpty else { throw error }
                 return (try await fetch(path, endpoint: tail, token: token), "configured tailnet endpoint")
             }
         default: throw ArcBridgeError.disabled
@@ -188,7 +191,7 @@ enum ArcBridge {
     // Its durable client ID is recorded before the request.
     private static func jobWrite(_ path: String, body: [String: String]) async throws -> [String: Any] {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
+        guard !NetRunnerNetworkPolicy.isolated, defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
         let mode = defaults.string(forKey: routeKey) ?? "lan"
         let lan = defaults.string(forKey: endpointKey) ?? ""
         let tail = defaults.string(forKey: tailnetKey) ?? ""
