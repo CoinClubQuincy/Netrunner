@@ -5,45 +5,49 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - PhoneClaw 设计系统(瓷器风,v2)
-// 跨平台共享:macOS + iOS
+// MARK: - NetRunner design system (v3, 2026-11-29)
 //
-// v2 配色锚点:
-//   - 主背景 champagne #F8F5EF (跟 master 设计稿一致)
-//   - 强调色 amber copper #C77A3F (跟 App Icon 金爪同色系,brand 主载体)
-//   - 状态点 muted gold #C39660 (避开 iOS 通知红语义)
-//   - 文字深灰系 (light theme 下保持高可读性)
-//
-// dark theme 的旧值 (#1A1915 / #D4A574 等) 已迁移走 — Live mode 内部
-// 用 dark 风格的 view 自己持有局部颜色, 不再走 Theme.bg。
+// One black theme in every appearance: the app forces .dark at its root, and the
+// light and dark values are identical so system sheets cannot flip it.
+// Direction: premium intelligence product, quickhack accent used sparingly.
+//   canvas #08090B · surface #141519 · elevated #23252A
+//   text #F2F2F3 / #A1A1AA / #63636B
+//   signature accent quickhack red #EE305A · restrained cyan #2BD9E8
 
 struct Theme {
-    // MARK: 背景
-    static let bg = Color(light: "F8F5EF", dark: "15130F")
-    static let bgElevated = Color(light: "FFFFFF", dark: "211E19")
-    static let bgHover = Color(light: "EAE5DB", dark: "2D2821")
+    // MARK: Background
+    static let bg = Color(light: "08090B", dark: "08090B")
+    static let bgElevated = Color(light: "141519", dark: "141519")
+    static let bgHover = Color(light: "23252A", dark: "23252A")
 
-    // MARK: 文字
-    static let textPrimary = Color(light: "3A342E", dark: "EFE9DF")
-    static let textSecondary = Color(light: "70675E", dark: "B9AFA3")
-    static let textTertiary = Color(light: "B8ADA0", dark: "756D63")
-    static let assistantText = Color(light: "4A433B", dark: "BDB3A6")
+    // MARK: Text
+    static let textPrimary = Color(light: "F2F2F3", dark: "F2F2F3")
+    static let textSecondary = Color(light: "A1A1AA", dark: "A1A1AA")
+    static let textTertiary = Color(light: "63636B", dark: "63636B")
+    static let assistantText = Color(light: "E4E4E7", dark: "E4E4E7")
 
-    // MARK: 强调色 (brand)
-    static let accent = Color(light: "C77A3F", dark: "D59B63")
-    static let accentSubtle = Color(light: "C77A3F", dark: "D59B63").opacity(0.16)
-    static let accentMuted = Color(light: "C39660", dark: "C99B68")
-    static let accentGreen = Color(light: "7CB87C", dark: "8FD08F")
+    // MARK: Accent
+    static let accent = Color(light: "EE305A", dark: "EE305A")
+    static let accentSubtle = Color(light: "EE305A", dark: "EE305A").opacity(0.14)
+    static let accentMuted = Color(light: "B8284A", dark: "B8284A")
+    static let accentGreen = Color(light: "34D399", dark: "34D399")
+    static let cyan = Color(light: "2BD9E8", dark: "2BD9E8")
+    static let danger = Color(light: "FF4D4F", dark: "FF4D4F")
 
-    // MARK: 对话
-    static let userBubble = Color(light: "C49660", dark: "C49660").opacity(0.14)
-    static let userBubbleStroke = Color(light: "C49660", dark: "D0A16D").opacity(0.18)
-    static let userText = Color(light: "6A5848", dark: "E6D3BC")
-    static let quietAction = Color(light: "8D8275", dark: "8E8378").opacity(0.5)
+    // MARK: Conversation
+    static let userBubble = Color(light: "141519", dark: "141519")
+    static let userBubbleStroke = Color(light: "23252A", dark: "23252A")
+    static let userText = Color(light: "F2F2F3", dark: "F2F2F3")
+    static let quietAction = Color(light: "63636B", dark: "63636B").opacity(0.7)
 
-    // MARK: 边框
-    static let border = Color(light: "E0DED7", dark: "39332A")
-    static let borderSubtle = Color(light: "F0EBE2", dark: "2B261F")
+    // MARK: Borders
+    static let border = Color(light: "23252A", dark: "23252A")
+    static let borderSubtle = Color(light: "17181C", dark: "17181C")
+
+    // MARK: Type (SF Pro for prose, SF Mono for technical output and labels)
+    static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
+    }
 
     // MARK: 响应式间距
     #if os(macOS)

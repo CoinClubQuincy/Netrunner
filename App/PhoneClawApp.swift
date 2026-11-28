@@ -34,6 +34,9 @@ struct PhoneClawApp: App {
     var body: some Scene {
         WindowGroup {
             StellaLockedRoot()
+                .preferredColorScheme(.dark)
+                .tint(Theme.accent)
+                .background(Theme.bg.ignoresSafeArea())
         }
     }
 }
