@@ -95,12 +95,13 @@ actor StellaPlanStore {
     }
 
     // Only the UI invokes advance. Model-created plans cannot self-execute.
-    func advance(_ id: UUID, expectedStep: String, retry: Bool = false) async throws -> StellaPlan {
-        let session = try await StellaAppLock.sessionTicket()
+    func advance(_ id: UUID, approved: [StellaPlanRecord], expectedStep: StellaPlanStep, retry: Bool = false, session: UUID, arcConfiguration expectedArc: [String]) async throws -> StellaPlan {
+        try await StellaAppLock.validateTicket(session)
         guard active == nil else { throw StellaPlanError.busy }
         let rows = try read()
         guard let i = rows.firstIndex(where: { $0.id == id }) else { throw StellaPlanError.missing }
-        guard let j = StellaPlanRules.next(rows[i].records, retry: retry), rows[i].records[j].step.id == expectedStep else { throw StellaPlanError.notReady }
+        guard rows[i].records == approved, let j = StellaPlanRules.next(rows[i].records, retry: retry), rows[i].records[j].step == expectedStep else { throw StellaPlanError.notReady }
+        guard !expectedStep.operation.remote || (Self.arcConfiguration() == expectedArc && !NetRunnerNetworkPolicy.isolated) else { throw StellaPlanError.declined }
         active = id
         defer { active = nil }
         return try await performStep(id, rows: rows, i: i, j: j, session: session)
@@ -194,7 +195,7 @@ actor StellaPlanStore {
 enum StellaPlanTools {
     static func register(into registry: ToolRegistry) {
         registry.register(RegisteredTool(name: "stella-plan-create", description: "Draft a bounded typed observation plan for owner review; does not execute it.",
-            parameters: "steps: JSON string array of objects with id, operation, dependencies (array of step IDs), optional minimumAvailableStorageBytes (positive integer, phone.storage only). Operations: " + StellaPlanOperation.allCases.map(\.rawValue).joined(separator: ", "),
+            parameters: "steps: JSON string array of objects with id, operation, dependencies (array of step IDs), optional goal fields: minimumAvailableStorageBytes (positive integer, phone.storage only), expectedNetworkPath (satisfied|unsatisfied|requires_connection, phone.network only), expectedNotificationAuthorization (0...4, phone.notifications only). Operations: " + StellaPlanOperation.allCases.map(\.rawValue).joined(separator: ", "),
             requiredParameters: ["steps"], skipFollowUp: true, execute: { args in
                 guard args.count == 1, let text = args["steps"] as? String, text.utf8.count <= 8192 else {
                     throw StellaPlanError.invalid
@@ -220,8 +221,6 @@ enum StellaPlanTools {
 }
 struct StellaPlanSettings: View {
     @State private var plans: [StellaPlan] = []
-    @State private var selected: StellaPlan?
-    @State private var retry = false
     @State private var running = false
     @State private var batchTask: Task<Void, Never>?
     @State private var message = ""
@@ -240,8 +239,8 @@ struct StellaPlanSettings: View {
                         if let output = record.output { Text(String(output.prefix(600))).font(.caption2).textSelection(.enabled) }
                     }
                     HStack {
-                        Button("Run next step") { retry = false; selected = plan }.disabled(running || StellaPlanRules.next(plan.records, retry: false) == nil)
-                        Button("Retry interrupted / failed") { retry = true; selected = plan }.disabled(running || StellaPlanRules.next(plan.records, retry: true) == nil)
+                        Button("Run next step") { startSingle(plan, retry: false) }.disabled(running || StellaPlanRules.next(plan.records, retry: false) == nil)
+                        Button("Retry interrupted / failed") { startSingle(plan, retry: true) }.disabled(running || StellaPlanRules.next(plan.records, retry: true) == nil)
                     }
                     Button("Review and run remaining observations") {
                         startBatch(plan)
@@ -271,29 +270,6 @@ struct StellaPlanSettings: View {
         }
         .task { await refresh() }
         .onDisappear { batchTask?.cancel() }
-        .confirmationDialog("Run this observation?", isPresented: Binding(get: { selected != nil },
-            set: { if !$0 { selected = nil } }), titleVisibility: .visible) {
-                Button("Run one step") {
-                    guard let plan = selected, let index = StellaPlanRules.next(plan.records, retry: retry) else { return }
-                    let expectedStep = plan.records[index].step.id
-                    let retryFlag = retry
-                    selected = nil
-                    running = true
-                    Task {
-                        do {
-                            let updated = try await StellaPlanStore.shared.advance(plan.id, expectedStep: expectedStep, retry: retryFlag)
-                            message = StellaPlanRules.complete(updated.records) ? "All observations completed." : "Step recorded; review the updated plan."
-                        } catch { message = error.localizedDescription }
-                        running = false
-                        await refresh()
-                    }
-                }
-                Button("Cancel", role: .cancel) { selected = nil }
-            } message: {
-                if let plan = selected, let index = StellaPlanRules.next(plan.records, retry: retry) {
-                    Text(plan.records[index].step.reviewDescription + (plan.records[index].step.operation.remote ? " — requests data from Arc" : " — local observation"))
-                }
-            }
         .confirmationDialog("Remove saved plan and its evidence?", isPresented: Binding(get: { remove != nil },
             set: { if !$0 { remove = nil } })) {
                 Button("Remove", role: .destructive) {
@@ -305,6 +281,27 @@ struct StellaPlanSettings: View {
                     }
                 }
             }
+    }
+    private func startSingle(_ plan: StellaPlan, retry: Bool) {
+        guard !running, let index = StellaPlanRules.next(plan.records, retry: retry) else { return }
+        let step = plan.records[index].step
+        running = true
+        batchTask = Task {
+            defer { running = false; batchTask = nil }
+            do {
+                let ticket = try await StellaAppLock.sessionTicket()
+                let config = StellaPlanStore.arcConfiguration()
+                let detail = step.reviewDescription + (step.operation.remote ? " — requests data from Arc" : " — local observation")
+                guard await StellaNativeConsent.ask(title: retry ? "Retry this observation?" : "Run this observation?", detail: detail) else {
+                    message = "Observation not approved."; return
+                }
+                try Task.checkCancellation()
+                let updated = try await StellaPlanStore.shared.advance(plan.id, approved: plan.records,
+                    expectedStep: step, retry: retry, session: ticket, arcConfiguration: config)
+                message = StellaPlanRules.complete(updated.records) ? "All observations completed." : "Step recorded; review the updated plan."
+            } catch { message = error.localizedDescription }
+            await refresh()
+        }
     }
     private func startBatch(_ plan: StellaPlan) {
         guard !running, let steps = StellaPlanRules.batch(plan.records), !steps.isEmpty else { return }
