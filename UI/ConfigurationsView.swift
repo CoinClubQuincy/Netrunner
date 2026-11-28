@@ -13,6 +13,8 @@ struct ConfigurationsView: View {
     @State private var showSkillsManager = false
     @State private var showPrivacyPolicy = false
     @State private var showRemoteMac = false
+    @AppStorage(NetRunnerNetworkPolicy.webKey) private var netRunnerWebAllowed = false
+    @AppStorage(NetRunnerNetworkPolicy.remoteInferenceKey) private var netRunnerRemoteInferenceAllowed = false
 
     // 本地编辑状态（确认后才应用）
     @State private var selectedModelID = ModelDescriptor.defaultModel.id
@@ -357,8 +359,9 @@ struct ConfigurationsView: View {
             VStack(alignment: .leading, spacing: 30) {
                 ArcBridgeSettings()
                 NetRunnerWorkspaceSettings()
-                Toggle("Allow public web tools", isOn: Binding(get: { UserDefaults.standard.bool(forKey: NetRunnerNetworkPolicy.webKey) }, set: { UserDefaults.standard.set($0, forKey: NetRunnerNetworkPolicy.webKey) }))
-                Toggle("Allow Mac inference and discovery", isOn: Binding(get: { UserDefaults.standard.bool(forKey: NetRunnerNetworkPolicy.remoteInferenceKey) }, set: { UserDefaults.standard.set($0, forKey: NetRunnerNetworkPolicy.remoteInferenceKey) }))
+                NetRunnerShortcutsSettings()
+                Toggle("Allow public web tools", isOn: $netRunnerWebAllowed)
+                Toggle("Allow Mac inference and discovery", isOn: $netRunnerRemoteInferenceAllowed)
                 Text("These switches gate agent web and remote inference requests, not iOS networking or model downloads. Use airplane mode for complete radio isolation.").font(.caption)
                 languageSection
                 navRow(tr("隐私政策", "Privacy Policy", "プライバシー"), icon: "hand.raised") { showPrivacyPolicy = true }
