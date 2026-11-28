@@ -10,7 +10,42 @@ enum StellaPlanOperation: String, Codable, CaseIterable {
     case arcStatus = "arc.status"
     case arcStorage = "arc.storage"
     case arcInventory = "arc.inventory"
+    case arcServices = "arc.services"
+    case arcVMs = "arc.vms"
+    case arcContainers = "arc.containers"
+    case arcToolchain = "arc.toolchain"
+    case arcSecurity = "arc.security"
+    case arcBackup = "arc.backup"
+    case arcMounts = "arc.mounts"
+    case arcDevices = "arc.devices"
+    case arcPackages = "arc.packages"
+    case phoneClock = "phone.clock"
+    case phoneNotifications = "phone.notifications"
     var remote: Bool { rawValue.hasPrefix("arc.") }
+    // Only parameterless observations are admitted here; never dispatch arbitrary model text.
+    var registeredObservation: String? {
+        switch self {
+        case .phoneStatus: return "device-local-status"
+        case .phoneNetwork: return "device-network-path"
+        case .workspaceList: return "workspace-list"
+        case .knowledgeStatus: return "stella-knowledge-status"
+        case .arcStatus: return "arc-system-status"
+        case .arcStorage: return "arc-storage-status"
+        case .arcInventory: return "arc-system-inventory"
+        case .arcServices: return "arc-service-list"
+        case .arcVMs: return "arc-vm-list"
+        case .arcContainers: return "arc-container-list"
+        case .arcToolchain: return "arc-toolchain-status"
+        case .arcSecurity: return "arc-security-status"
+        case .arcBackup: return "arc-backup-status"
+        case .arcMounts: return "arc-storage-mounts"
+        case .arcDevices: return "arc-storage-devices"
+        case .arcPackages: return "arc-package-list"
+        case .phoneClock: return "device-local-clock"
+        case .phoneNotifications: return "device-notification-status"
+        case .phoneStorage: return nil
+        }
+    }
 }
 struct StellaPlanStep: Codable, Equatable {
     let id: String
