@@ -52,7 +52,11 @@ enum ArcBridge {
         ("vm.list", "Arc virtual machine inventory"),
         ("container.list", "Arc container inventory"),
         ("toolchain.status", "Arc toolchain availability"),
-        ("security.status", "Arc security service posture")
+        ("security.status", "Arc security service posture"),
+        ("backup.status", "Arc backup repository status"),
+        ("storage.mounts", "Arc mounted filesystem inventory"),
+        ("storage.devices", "Arc storage device inventory"),
+        ("package.list", "Arc installed package inventory")
     ]
     private static var keyQuery: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
