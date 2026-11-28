@@ -71,6 +71,7 @@ final class StellaLocationReader: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var pending: CheckedContinuation<CLLocation, Error>?
     private var operation: UUID?
+    private var startedAt: Date?
     override init() {
         super.init()
         manager.delegate = self
@@ -88,6 +89,7 @@ final class StellaLocationReader: NSObject, CLLocationManagerDelegate {
         return try await withCheckedThrowingContinuation { continuation in
             pending = continuation
             operation = ident
+            startedAt = Date()
             manager.requestLocation()
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -99,12 +101,14 @@ final class StellaLocationReader: NSObject, CLLocationManagerDelegate {
         let old = pending
         pending = nil
         operation = nil
+        startedAt = nil
         manager.stopUpdatingLocation()
         old?.resume(with: result)
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last, location.horizontalAccuracy >= 0,
-              abs(location.timestamp.timeIntervalSinceNow) <= 120 else {
+        guard pending != nil else { return }
+        guard let start = startedAt, let location = locations.last, location.horizontalAccuracy >= 0,
+              location.timestamp >= start.addingTimeInterval(-10), abs(location.timestamp.timeIntervalSinceNow) <= 120 else {
             finish(.failure(StellaDeviceError.unavailable)); return
         }
         finish(.success(location))
@@ -122,6 +126,7 @@ enum StellaDeviceActions {
 
     static func notifications() async throws -> String {
         let center = UNUserNotificationCenter.current()
+        guard UserDefaults.standard.bool(forKey: notificationKey) else { throw StellaDeviceError.permission }
         let pending = await center.pendingNotificationRequests()
         let rows = pending.filter { $0.identifier.hasPrefix(notificationPrefix) }.prefix(25).map { request in
             let date = (request.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate()
