@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import LocalAuthentication
 import UIKit
+import ActivityKit
 
 // Process-local authorization: no persisted unlock flag and no biometric data.
 @MainActor
@@ -13,6 +14,7 @@ final class StellaAppLock: ObservableObject {
     @Published private(set) var method = "Biometrics"
     private var context: LAContext?
     private var attempt: UUID?
+    private let privacyTag = 7309182
     private init() {}
 
     func inspect() {
@@ -75,6 +77,31 @@ final class StellaAppLock: ObservableObject {
         _ = LiveLaunchRequestStore.consumeLiveLandLaunchRequest()
         _ = LiveLaunchRequestStore.consumeVoiceLaunchRequest()
         LiveLandBackgroundContinuation.shared.end(success: false)
+        StellaArcDiscovery.shared.cancel()
+        Task {
+            for activity in Activity<LiveLandActivityAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
+    // A UIKit shield also covers presented sheets before iOS takes a snapshot.
+    func shieldWindows(_ covered: Bool) {
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                if covered {
+                    if window.viewWithTag(privacyTag) == nil {
+                        let cover = UIView(frame: window.bounds)
+                        cover.tag = privacyTag
+                        cover.backgroundColor = .systemBackground
+                        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                        cover.accessibilityLabel = "NetRunner privacy screen"
+                        cover.isAccessibilityElement = true
+                        window.addSubview(cover)
+                    }
+                } else { window.viewWithTag(privacyTag)?.removeFromSuperview() }
+            }
+        }
     }
 
     static func requireUnlocked() async throws {
@@ -129,6 +156,12 @@ struct StellaLockedRoot: View {
         .onChange(of: phase) { _, value in
             if value == .background { lock.lock() }
             if value == .active && !lock.unlocked { lock.inspect() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            lock.shieldWindows(true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            lock.shieldWindows(false)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             lock.lock()
