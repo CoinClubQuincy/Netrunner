@@ -25,3 +25,18 @@ After installing the required model, open General settings. Import local files, 
 5. Dependency/license audit, analytics/diagnostics review and runtime network capture; verify no unintended outbound traffic or cloud inference.
 
 The Arc-side 16 isolated Python tests pass; these do not certify the Swift/iOS application. The integration is a read-only operational baseline, not a complete cyberdeck: arbitrary SSH/shell execution, live job streaming, background workflow recovery, arbitrary third-party application access, active penetration testing, unrestricted device administration, and general cloud/API automation are not implemented. iOS sandbox, permissions and background limits remain in force.
+
+
+## Additional source implementation
+
+Configured APIs: General settings supports up to 30 owner-defined named HTTPS GET/POST operations. The model selects the name only, never supplies a URL, request body or credential. Each request requires a foreground confirmation. Credentials are device-only Keychain entries; request configuration is stored in app preferences, so do not store secrets in URLs or bodies. No redirects or automatic POST retries. A 2xx result is transport evidence, not independent proof of application effects.
+
+Execution journal: bounded protected local metadata for configured API requests and Arc observation receipts/job identifiers. It does not store API credentials, request bodies or response contents. It is not a tamper-proof or exhaustive audit of upstream PhoneClaw tools.
+
+Arc observation jobs: opt-in server feature for durable asynchronous read-only observations. The client records the generated UUID before submission, retrieves status/results on demand, and can cancel a queued job. Running jobs are not interrupted. There is no automatic replay or live stream; interrupted jobs are marked interrupted on server restart. An ambiguous POST must be checked by UUID, not blindly retried. For writes to the job queue in auto mode, the client uses the configured LAN origin if present, otherwise the tailnet origin; there is no automatic write failover.
+
+## Local validation handoff
+
+Run `python3 Scripts/netrunner_preflight.py` from the mobile checkout. On the Mac with the dependencies installed, `python3 Scripts/netrunner_preflight.py --xcode-build` requests an unsigned device build. Reconcile signing identifiers and install with Xcode separately. The source preflight and the new job tests have been authored but their execution is delegated to the owner's computer. Neither a successful build nor certification is claimed.
+
+Remaining source gaps: general dynamically parameterized API and OAuth integrations, full local network discovery, native SSH/SFTP client, live terminal and telemetry, broader authorized Arc operations, end-to-end Shortcut result callbacks, system-wide iOS access that Apple does not expose, complete audit of all network egress and telemetry, and an independently tested security assessment environment. The present gateway exposes observations only, not unrestricted remote execution.
