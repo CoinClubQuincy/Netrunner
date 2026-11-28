@@ -99,10 +99,14 @@ enum ArcBridge {
         return token
     }
 
-    private static func fetch(_ path: String, endpoint: String, token: String) async throws -> [String: Any] {
+    private static func fetch(_ path: String, endpoint: String, token: String, body: [String: String]? = nil) async throws -> [String: Any] {
         let url = try statusURL(endpoint, path: path)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
-        request.httpMethod = "GET"
+        request.httpMethod = body == nil ? "GET" : "POST"
+        if let body {
+            request.httpBody = try JSONEncoder().encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let configuration = URLSessionConfiguration.ephemeral
@@ -179,7 +183,86 @@ enum ArcBridge {
         return successPayload(result: "Advertised observations (\(route)); Arc checks permission on each request: " + ids.joined(separator: ", "))
     }
 
+    // A submission is never automatically retried or sent to a second origin.
+    // Its durable client ID is recorded before the request.
+    private static func jobWrite(_ path: String, body: [String: String]) async throws -> [String: Any] {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
+        let mode = defaults.string(forKey: routeKey) ?? "lan"
+        let lan = defaults.string(forKey: endpointKey) ?? ""
+        let tail = defaults.string(forKey: tailnetKey) ?? ""
+        let endpoint: String
+        switch mode {
+        case "lan": endpoint = lan
+        case "tailnet": endpoint = tail
+        case "auto": endpoint = lan.isEmpty ? tail : lan
+        default: throw ArcBridgeError.disabled
+        }
+        return try await fetch(path, endpoint: endpoint, token: credential(), body: body)
+    }
+
+    private static func jobResult(_ body: [String: Any], id: String) throws -> String {
+        guard let job = body["job"] as? [String: Any],
+              let returned = job["id"] as? String, returned.lowercased() == id.lowercased(),
+              let capability = job["capability"] as? String, observations.contains(where: { $0.0 == capability }),
+              let state = job["state"] as? String,
+              ["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].contains(state) else {
+            throw ArcBridgeError.invalidResponse
+        }
+        if state == "succeeded" {
+            guard let result = job["result"] as? [String: Any],
+                  result["schema"] as? String == "arc.result/v1", result["ok"] as? Bool == true,
+                  result["command_id"] as? String == capability,
+                  let receipt = result["request_id"] as? String, !receipt.isEmpty else { throw ArcBridgeError.invalidResponse }
+        }
+        let data = try JSONSerialization.data(withJSONObject: job, options: [.prettyPrinted, .sortedKeys])
+        let text = String(decoding: data, as: UTF8.self)
+        return successPayload(result: "Arc job \(id): \(state). A queued/running response is not completion.\n" +
+                              String(text.prefix(12000)), extras: ["job_id": id, "job_state": state])
+    }
+
+    static func submitJob(_ capability: String) async throws -> String {
+        guard observations.contains(where: { $0.0 == capability }) else { throw ArcBridgeError.invalidResponse }
+        let id = UUID().uuidString.lowercased()
+        try await NetRunnerJournal.shared.record("arc-job:" + capability, outcome: "submission_attempt", receipt: id)
+        do {
+            let body = try await jobWrite("/v1/jobs", body: ["capability": capability, "request_id": id])
+            return try jobResult(body, id: id)
+        } catch {
+            return failurePayload(error: "Submission result unknown or rejected. Check job ID \(id); do not automatically resubmit.")
+        }
+    }
+
+    static func inspectJob(_ id: String) async throws -> String {
+        guard let uuid = UUID(uuidString: id) else { throw ArcBridgeError.invalidResponse }
+        let canonical = uuid.uuidString.lowercased()
+        let (body, _) = try await request("/v1/jobs/" + canonical)
+        return try jobResult(body, id: canonical)
+    }
+
+    static func cancelJob(_ id: String) async throws -> String {
+        guard let uuid = UUID(uuidString: id) else { throw ArcBridgeError.invalidResponse }
+        let canonical = uuid.uuidString.lowercased()
+        let body = try await jobWrite("/v1/jobs/cancel", body: ["id": canonical])
+        return try jobResult(body, id: canonical)
+    }
+
     static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "arc-job-submit", description: "Queue one advertised read-only Arc observation.",
+            parameters: "capability: exact observation ID", requiredParameters: ["capability"], skipFollowUp: true, execute: { args in
+                guard let id = args["capability"] as? String, args.count == 1 else { throw ArcBridgeError.invalidResponse }
+                return try await submitJob(id)
+            }))
+        registry.register(RegisteredTool(name: "arc-job-status", description: "Read an existing Arc observation job and its result.",
+            parameters: "id: job UUID", requiredParameters: ["id"], skipFollowUp: true, execute: { args in
+                guard let id = args["id"] as? String, args.count == 1 else { throw ArcBridgeError.invalidResponse }
+                return try await inspectJob(id)
+            }))
+        registry.register(RegisteredTool(name: "arc-job-cancel", description: "Request cancellation of a queued observation job; running jobs are not interrupted.",
+            parameters: "id: job UUID", requiredParameters: ["id"], skipFollowUp: true, execute: { args in
+                guard let id = args["id"] as? String, args.count == 1 else { throw ArcBridgeError.invalidResponse }
+                return try await cancelJob(id)
+            }))
         for (id, label) in observations {
             registry.register(RegisteredTool(
                 name: "arc-" + id.replacingOccurrences(of: ".", with: "-"),
