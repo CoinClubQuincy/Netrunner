@@ -72,8 +72,8 @@ def main():
             failures.append("biometric entry points or file sharing")
     with (root / "PhoneClaw.entitlements").open("rb") as handle:
         entitlements = plistlib.load(handle)
-    if entitlements.get("com.apple.developer.homekit") is not True or "NDEF" not in entitlements.get("com.apple.developer.nfc.readersession.formats", []):
-        failures.append("HomeKit and NDEF entitlements")
+    if entitlements.get("com.apple.developer.homekit") is not True or "TAG" not in entitlements.get("com.apple.developer.nfc.readersession.formats", []):
+        failures.append("HomeKit and Core NFC entitlements")
     if failures:
         print("Source preflight failed: " + ", ".join(failures))
         return 1
