@@ -2,6 +2,12 @@ import Foundation
 import Security
 import SwiftUI
 
+struct StellaMCPSelection: Codable, Equatable {
+    let profileID: UUID
+    let name: String
+    let arguments: String
+}
+
 struct StellaMCPProfile: Codable, Equatable {
     let id: UUID
     let endpoint: String
@@ -21,6 +27,26 @@ private final class StellaMCPNoRedirect: NSObject, URLSessionTaskDelegate {
 enum StellaMCP {
     static let enabledKey = "stella.mcp.enabled"
     private static let profileKey = "stella.mcp.profile"
+    private static let selectionKey = "stella.mcp.selection"
+
+    static func selection(_ profile: StellaMCPProfile) -> StellaMCPSelection? {
+        guard let data = UserDefaults.standard.data(forKey: selectionKey),
+              let selected = try? JSONDecoder().decode(StellaMCPSelection.self, from: data), selected.profileID == profile.id else { return nil }
+        return selected
+    }
+    @MainActor static func saveSelection(name: String, arguments: String) throws {
+        _ = try StellaAppLock.sessionTicket()
+        guard let profile = profile() else { throw StellaMCPError.invalid }
+        let fields = try StellaMCPCodec.selectedArguments(name: name, json: arguments)
+        let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .prettyPrinted])
+        guard data.count <= 2048 else { throw StellaMCPError.oversized }
+        let selected = StellaMCPSelection(profileID: profile.id, name: name, arguments: String(decoding: data, as: UTF8.self))
+        UserDefaults.standard.set(try JSONEncoder().encode(selected), forKey: selectionKey)
+    }
+    @MainActor static func removeSelection() throws {
+        _ = try StellaAppLock.sessionTicket()
+        UserDefaults.standard.removeObject(forKey: selectionKey)
+    }
 
     static func profile() -> StellaMCPProfile? {
         guard let data = UserDefaults.standard.data(forKey: profileKey) else { return nil }
@@ -68,6 +94,7 @@ enum StellaMCP {
                 throw StellaMCPError.denied
             }
         }
+        UserDefaults.standard.removeObject(forKey: selectionKey)
         UserDefaults.standard.set(encoded, forKey: profileKey)
     }
     @MainActor
@@ -80,6 +107,7 @@ enum StellaMCP {
             let status = SecItemDelete(query(old.id) as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw StellaMCPError.denied }
         }
+        UserDefaults.standard.removeObject(forKey: selectionKey)
         UserDefaults.standard.removeObject(forKey: profileKey)
         UserDefaults.standard.set(false, forKey: enabledKey)
     }
@@ -108,9 +136,12 @@ enum StellaMCP {
         let target = try url(current)
         let id = UUID().uuidString
         let uri = method == .read ? current.resourceURI : nil
-        let payload = try StellaMCPCodec.request(method, id: id, uri: uri)
+        let selected = method == .call ? selection(current) : nil
+        if method == .call && selected == nil { throw StellaMCPError.invalid }
+        let payload = try StellaMCPCodec.request(method, id: id, uri: uri, toolName: selected?.name, toolArguments: selected?.arguments)
         let detail = method.rawValue + "\n" + current.endpoint +
             (uri.map { "\nResource: " + $0 } ?? "") +
+            (selected.map { "\nTool: " + $0.name + "\nArguments:\n" + $0.arguments + "\nThis operation may have external effects. Do not retry automatically." } ?? "") +
             "\nOnly this request will be sent. Server content is untrusted."
         guard await StellaNativeConsent.ask(title: "Contact configured MCP server?", detail: detail) else {
             throw StellaMCPError.denied
@@ -124,6 +155,7 @@ enum StellaMCP {
         request.setValue(StellaMCPCodec.version, forHTTPHeaderField: "MCP-Protocol-Version")
         request.setValue(method.rawValue, forHTTPHeaderField: "Mcp-Method")
         if let uri { request.setValue(StellaMCPCodec.header(uri), forHTTPHeaderField: "Mcp-Name") }
+        if let selected { request.setValue(StellaMCPCodec.header(selected.name), forHTTPHeaderField: "Mcp-Name") }
         if let token = try await credential(current) { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpShouldSetCookies = false
@@ -134,6 +166,7 @@ enum StellaMCP {
         let session = URLSession(configuration: cfg, delegate: StellaMCPNoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         try await check(current, ticket: ticket)
+        if let selected, selection(current) != selected { throw StellaMCPError.denied }
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse,
               http.statusCode == 200 else { throw StellaMCPError.transport }
@@ -157,11 +190,16 @@ enum StellaMCP {
             }
         } else { throw StellaMCPError.unsupported }
         try await check(current, ticket: ticket)
+        if let selected, selection(current) != selected { throw StellaMCPError.denied }
         guard let result else { throw StellaMCPError.response }
         let preview = try StellaMCPCodec.preview(result, method: method, selectedURI: uri)
         return successPayload(result: preview, extras: ["untrusted_response": true, "mcp_method": method.rawValue])
     }
     static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "stella-mcp-tools", description: "List configured MCP server tool names after approval; does not register or invoke them.",
+            parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in try await run(.tools) }))
+        registry.register(RegisteredTool(name: "stella-mcp-run-selected", description: "Invoke the single owner-configured MCP tool with its exact saved arguments after native review. Never automatically retry.",
+            parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in try await run(.call) }))
         registry.register(RegisteredTool(name: "stella-mcp-discover", description: "Check the configured MCP server's protocol version with approval.",
             parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in try await run(.discover) }))
         registry.register(RegisteredTool(name: "stella-mcp-resources", description: "List the first page of configured MCP resource metadata with approval.",
@@ -183,7 +221,7 @@ struct StellaMCPSettings: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("MCP resources").font(.headline)
             Toggle("Allow configured MCP server", isOn: $enabled).disabled(isolated)
-            Text("One owner-configured HTTPS endpoint; July 2026 protocol. Optional bearer token is stored in Keychain. Resource URIs are identifiers sent only to that endpoint, never opened as links. OAuth for a registered native public client is available below. No server-provided instructions, arbitrary tool calls or legacy sessions.").font(.caption)
+            Text("One owner-configured HTTPS endpoint; July 2026 protocol. Optional bearer token is stored in Keychain. Resource URIs are identifiers sent only to that endpoint, never opened as links. OAuth for a registered native public client is available below. A single fixed tool operation may be configured below; no automatic tool registration or legacy sessions.").font(.caption)
             TextField("HTTPS MCP endpoint", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Exact selected resource URI (optional)", text: $uri).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("Bearer token (blank means no authentication)", text: $token)
@@ -198,6 +236,8 @@ struct StellaMCPSettings: View {
             if !status.isEmpty { Text(status).font(.caption) }
             Divider()
             StellaOAuthSettings()
+            Divider()
+            StellaMCPSelectionSettings()
         }
         .onAppear {
             if let profile = StellaMCP.profile() {
@@ -209,6 +249,34 @@ struct StellaMCPSettings: View {
             Button("Remove", role: .destructive) {
                 do { try StellaMCP.remove(); endpoint = ""; uri = ""; token = ""; status = "Removed." }
                 catch { status = error.localizedDescription }
+            }
+        }
+    }
+}
+
+struct StellaMCPSelectionSettings: View {
+    @State private var name = ""
+    @State private var arguments = "{}"
+    @State private var message = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Selected MCP operation").font(.headline)
+            Text("Save one tool name and fixed JSON arguments. The server may perform external actions. Review the provider's documentation first; Stella cannot choose arguments or register server instructions. Do not save secrets here. Tools requiring parameter-mirror headers are not supported.").font(.caption)
+            TextField("Exact tool name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextEditor(text: $arguments).frame(minHeight: 80).accessibilityLabel("Fixed tool arguments")
+            Button("Save selected operation") {
+                do { try StellaMCP.saveSelection(name: name, arguments: arguments); message = "Saved fixed operation." }
+                catch { message = "Could not save operation." }
+            }
+            Button("Remove selected operation", role: .destructive) {
+                do { try StellaMCP.removeSelection(); name = ""; arguments = "{}"; message = "Removed." }
+                catch { message = "Could not remove operation." }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .onAppear {
+            if let profile = StellaMCP.profile(), let selected = StellaMCP.selection(profile) {
+                name = selected.name; arguments = selected.arguments
             }
         }
     }
