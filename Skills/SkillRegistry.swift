@@ -145,6 +145,7 @@ class SkillRegistry {
         registerBuiltIn(id: "stella-media-motion")
         registerBuiltIn(id: "stella-ble")
         registerBuiltIn(id: "stella-app-actions")
+        registerBuiltIn(id: "stella-communications")
 
         validateRegisteredSkills()
     }
