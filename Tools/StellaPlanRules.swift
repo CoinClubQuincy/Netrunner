@@ -115,15 +115,16 @@ enum StellaPlanRules {
     static func evaluate(_ step: StellaPlanStep, payload: String) -> (satisfied: Bool, explanation: String) {
         struct Envelope: Decodable {
             let success: Bool
-            let result: String?
         }
+        struct StorageEnvelope: Decodable { let result: String }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(payload.utf8)),
               envelope.success else { return (false, "Observation did not report success.") }
         guard let minimum = step.minimumAvailableStorageBytes else {
             return (true, "Observation reported success; no additional goal was specified.")
         }
         let prefix = "Phone available storage bytes (OS estimate): "
-        guard step.operation == .phoneStorage, minimum > 0, let result = envelope.result,
+        guard step.operation == .phoneStorage, minimum > 0,
+              let result = (try? JSONDecoder().decode(StorageEnvelope.self, from: Data(payload.utf8)))?.result,
               result.hasPrefix(prefix) else { return (false, "Storage goal could not be verified.") }
         let raw = result.dropFirst(prefix.count)
         guard !raw.isEmpty, raw.utf8.allSatisfy({ (48...57).contains($0) }),
