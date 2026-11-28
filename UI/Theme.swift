@@ -10,39 +10,40 @@ import AppKit
 // One black theme in every appearance: the app forces .dark at its root, and the
 // light and dark values are identical so system sheets cannot flip it.
 // Direction: premium intelligence product, quickhack accent used sparingly.
-//   canvas #08090B · surface #141519 · elevated #23252A
-//   text #F2F2F3 / #A1A1AA / #63636B
-//   signature accent quickhack red #EE305A · restrained cyan #2BD9E8
+//   canvas #08090B · surface #111216 · elevated #191B20 · border #292B31
+//   text #EEEEEF / #A0A2AB / #63636B · success #80BBA4 · warning #D8AC75
+//   brand accent #F34B65 · restrained cyan #2BD9E8 (UX reference v1)
 
 struct Theme {
     // MARK: Background
     static let bg = Color(light: "08090B", dark: "08090B")
-    static let bgElevated = Color(light: "141519", dark: "141519")
-    static let bgHover = Color(light: "23252A", dark: "23252A")
+    static let bgElevated = Color(light: "111216", dark: "111216")
+    static let bgHover = Color(light: "191B20", dark: "191B20")
 
     // MARK: Text
-    static let textPrimary = Color(light: "F2F2F3", dark: "F2F2F3")
-    static let textSecondary = Color(light: "A1A1AA", dark: "A1A1AA")
+    static let textPrimary = Color(light: "EEEEEF", dark: "EEEEEF")
+    static let textSecondary = Color(light: "A0A2AB", dark: "A0A2AB")
     static let textTertiary = Color(light: "63636B", dark: "63636B")
-    static let assistantText = Color(light: "E4E4E7", dark: "E4E4E7")
+    static let assistantText = Color(light: "E2E3E6", dark: "E2E3E6")
 
     // MARK: Accent
-    static let accent = Color(light: "EE305A", dark: "EE305A")
-    static let accentSubtle = Color(light: "EE305A", dark: "EE305A").opacity(0.14)
-    static let accentMuted = Color(light: "B8284A", dark: "B8284A")
-    static let accentGreen = Color(light: "34D399", dark: "34D399")
+    static let accent = Color(light: "F34B65", dark: "F34B65")
+    static let accentSubtle = Color(light: "F34B65", dark: "F34B65").opacity(0.14)
+    static let accentMuted = Color(light: "B83A50", dark: "B83A50")
+    static let accentGreen = Color(light: "80BBA4", dark: "80BBA4")
     static let cyan = Color(light: "2BD9E8", dark: "2BD9E8")
     static let danger = Color(light: "FF4D4F", dark: "FF4D4F")
+    static let warning = Color(light: "D8AC75", dark: "D8AC75")
 
     // MARK: Conversation
-    static let userBubble = Color(light: "141519", dark: "141519")
-    static let userBubbleStroke = Color(light: "23252A", dark: "23252A")
-    static let userText = Color(light: "F2F2F3", dark: "F2F2F3")
+    static let userBubble = Color(light: "111216", dark: "111216")
+    static let userBubbleStroke = Color(light: "292B31", dark: "292B31")
+    static let userText = Color(light: "EEEEEF", dark: "EEEEEF")
     static let quietAction = Color(light: "63636B", dark: "63636B").opacity(0.7)
 
     // MARK: Borders
-    static let border = Color(light: "23252A", dark: "23252A")
-    static let borderSubtle = Color(light: "17181C", dark: "17181C")
+    static let border = Color(light: "292B31", dark: "292B31")
+    static let borderSubtle = Color(light: "1C1E23", dark: "1C1E23")
 
     // MARK: Type (SF Pro for prose, SF Mono for technical output and labels)
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {

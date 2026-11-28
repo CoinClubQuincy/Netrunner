@@ -245,7 +245,7 @@ struct NetRunnerLockTerminal: View {
     private func color(for level: LockStatusLine.Level) -> Color {
         switch level {
         case .ok: return Theme.accentGreen
-        case .warn: return Color(hex: "F5B83D")
+        case .warn: return Theme.warning
         case .fail: return Theme.accent
         case .wait: return Theme.cyan
         case .info: return Theme.textTertiary
