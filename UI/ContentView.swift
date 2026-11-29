@@ -70,20 +70,29 @@ private struct ScrollSignal: Equatable {
     let isProcessing: Bool
 }
 
+private struct GraphStudioRequest: Identifiable {
+    let id = UUID()
+    let planID: UUID?
+}
+
 struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    @State private var engine = AgentEngine()
+    let engine: AgentEngine
     @State private var audioCapture = AudioCaptureService()
     @State private var inputText = ""
+    @State private var reviewDraftSessionID: UUID?
+    @State private var recordingSessionID: UUID?
     @State private var pendingContextFollowUpAct: DialogueAct?
     @State private var pendingContextFollowUpDraft: String?
     @State private var pendingContextFollowUpTargetItemID: UUID?
     @State private var selectedImages: [UIImage] = []
     @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var showGraphStudio = false
+    @State private var graphStudioRequest: GraphStudioRequest?
     @State private var showConfigurations = false
     @State private var showHistory = false
+    @State private var briefingDismissed = false
+    @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
     @State private var showLiveMode = false
     @State private var showLiveLand = false
     @State private var pendingLiveLandEntryAfterModelLoad = false
@@ -102,7 +111,6 @@ struct ContentView: View {
     @State private var isVoiceInputMode = false
     @State private var isTapRecording = false
     @State private var tapStartTask: Task<Void, Never>?
-    @State private var showNRSettings = false
     @Environment(\.nrShowsChatHeader) private var showsChatHeader
     @State private var isHoldRecording = false
     @State private var holdStartTask: Task<Bool, Never>?
@@ -255,7 +263,9 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showsChatHeader { topBar } else if let hint = activeTopStatusHint { compactHintRow(hint) }
+            if showsChatHeader {
+                topBar
+            }
 
             ZStack {
                 chatList
@@ -263,15 +273,14 @@ struct ContentView: View {
                     .allowsHitTesting(!visibleConversationIsEmpty)
                     .accessibilityHidden(visibleConversationIsEmpty)
 
-                welcomeView
-                    .opacity(visibleConversationIsEmpty ? 1 : 0)
-                    .scaleEffect(visibleConversationIsEmpty ? 1 : 0.985)
-                    .allowsHitTesting(visibleConversationIsEmpty)
-                    .accessibilityHidden(!visibleConversationIsEmpty)
+                if visibleConversationIsEmpty { welcomeView }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
+            if let hint = activeTopStatusHint {
+                compactHintRow(hint)
+            }
             composerDock
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -282,6 +291,7 @@ struct ContentView: View {
         .task {
             guard !ProcessInfo.processInfo.isRunningXCTest else { return }
             engine.setup()
+            restoreReviewDraft(for: engine.sessionStore.currentSessionID)
             refreshDisplayItems()
             if !consumePendingLiveLandLaunchIfNeeded(), !consumePendingLiveLaunchIfNeeded() {
                 prewarmLiveIfPossible()
@@ -292,7 +302,11 @@ struct ContentView: View {
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
         }
+        .onChange(of: engine.sessionStore.currentSessionID) { _, id in
+            restoreReviewDraft(for: id)
+        }
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active { briefingDismissed = false }
             if newPhase == .active {
                 audioCapture.refreshPermissionStatus()
                 if showLiveLand {
@@ -392,8 +406,8 @@ struct ContentView: View {
         }) {
             ConfigurationsView(engine: engine)
         }
-        .fullScreenCover(isPresented: $showGraphStudio) {
-            NetRunnerGraphStudio()
+        .fullScreenCover(item: $graphStudioRequest) { request in
+            NetRunnerGraphStudio(initialPlanID: request.planID)
         }
         .sheet(isPresented: $showModelSwitcher) {
             ModelSwitcherSheet(engine: engine)
@@ -525,6 +539,10 @@ struct ContentView: View {
 
     // MARK: - 聊天列表
 
+    private var showsInlineBriefing: Bool {
+        showsChatHeader && !visibleConversationIsEmpty && !briefingDismissed && !engine.isProcessing
+    }
+
     private var chatList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -557,6 +575,11 @@ struct ContentView: View {
                             .equatable()
                         }
                     }
+                    if showsInlineBriefing {
+                        StellaBriefingView(engine: engine,
+                                           dismissBriefing: { briefingDismissed = true })
+                            .id("stella-reentry-briefing")
+                    }
                 }
                 .padding(.horizontal, Theme.chatPadH)
                 .padding(.vertical, 20)
@@ -585,6 +608,11 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 handleScrollSignal(signal, proxy: proxy)
             }
+            .task(id: showsInlineBriefing) {
+                guard showsInlineBriefing, shouldAutoFollowChat else { return }
+                await Task.yield()
+                if !Task.isCancelled, shouldAutoFollowChat { proxy.scrollTo("stella-reentry-briefing", anchor: .bottom) }
+            }
             .onChange(of: isInputFocused) { _, focused in
                 guard focused else { return }
                 followKeyboardScroll(proxy, duration: 0.32)
@@ -607,6 +635,10 @@ struct ContentView: View {
 
     @MainActor
     private func handleScrollSignal(_ signal: ScrollSignal, proxy: ScrollViewProxy) {
+        if showsInlineBriefing {
+            if shouldAutoFollowChat { proxy.scrollTo("stella-reentry-briefing", anchor: .bottom) }
+            return
+        }
         if signal.lastMessageRole == ChatMessage.Role.user.rawValue {
             shouldAutoFollowChat = true
             scrollTo(proxy, animated: true, duration: 0.18)
@@ -779,22 +811,21 @@ struct ContentView: View {
 
             Spacer(minLength: 12)
 
-            if let hint = activeTopStatusHint {
-                Group {
-                    if hint.id == "no-model-download" {
-                        // "请先下载模型" 可点 → 跳设置(默认落在「模型」分组下载)
-                        Button { showConfigurations = true } label: { topStatusHintView(hint) }
-                            .buttonStyle(.plain)
-                    } else {
-                        topStatusHintView(hint)
-                    }
+            Menu {
+                ForEach(NRMode.allCases.filter { $0 != .stella }) { mode in
+                    Button(mode.title) { NotificationCenter.default.post(name: .nrSelectMode, object: mode) }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                if quickhackEnabled {
+                    Button("Quickhack") { NotificationCenter.default.post(name: .nrOpenQuickhack, object: nil) }
+                }
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-
-            Spacer(minLength: 12)
-
-            newSessionTopBarButton
+            .accessibilityLabel("Switch screen")
         }
         .padding(.leading, 4)
         .padding(.trailing, 12)
@@ -803,34 +834,6 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.18), value: activeTopStatusHint)
         .animation(.easeInOut(duration: 0.18), value: engine.config.enableThinking)
         .animation(.easeInOut(duration: 0.18), value: currentModelSupportsThinking)
-    }
-
-    private var newSessionTopBarButton: some View {
-        Button(action: {
-            engine.flushPendingSessionSave()
-            engine.startNewSession()
-        }) {
-            // + 包在圆角方块里 — 跟 Think 的 T 方块同款 chip (尺寸/圆角/描边一致),
-            // 让左内 + 与右内 T 成对称一对; 它是一次性动作, 没有点亮态。
-            // + 比 T 细 (细十字 vs 字母), 同 pt 看着偏轻; 放大到 14pt 补足视觉分量,
-            // 让两个 chip 的"满度"对齐。
-            Image(systemName: "plus")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .opacity(UIScale.gearIconOpacity)
-                .frame(width: 22, height: 22)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Theme.textSecondary.opacity(0.42), lineWidth: 1)
-                )
-                .frame(
-                    width: UIScale.topStatusChipDiameter,
-                    height: UIScale.topStatusChipDiameter
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(tr("新会话", "New chat", "新しいチャット")))
     }
 
     private var historyStatusButton: some View {
@@ -968,6 +971,27 @@ struct ContentView: View {
                 isWarning: false
             )
         default:
+            if connectedModelNeedsRecovery && fallbackPhoneModelID != nil {
+                return .init(id: "use-phone-model", text: "Use iPhone model", symbolName: "iphone",
+                             showsProgress: false, isWarning: false)
+            }
+            if connectedModelNeedsRecovery {
+                return .init(id: "model-setup", text: "Model setup", symbolName: "link",
+                             showsProgress: false, isWarning: true)
+            }
+            if let recovery = localModelRecovery {
+                let title: String
+                switch recovery {
+                case .switchBackend:
+                    title = tr("使用 CPU 重试", "Retry iPhone model on CPU", "CPU で iPhone モデルを再試行")
+                case .redownloadModel, .reduceKVCache:
+                    title = tr("检查 iPhone 模型", "Review iPhone model", "iPhone モデルを確認")
+                case .retry:
+                    title = tr("重试 iPhone 模型", "Retry iPhone model", "iPhone モデルを再試行")
+                }
+                return .init(id: "iphone-model-recovery", text: title, symbolName: "exclamationmark.circle",
+                             showsProgress: false, isWarning: true)
+            }
             // 首次进来 / 没有可用模型 (选中的本地模型没装、也没配对远程) → 提示下载
             if hasNoUsableModel {
                 return .init(
@@ -979,6 +1003,71 @@ struct ContentView: View {
                 )
             }
             return nil
+        }
+    }
+
+    private var connectedModelNeedsRecovery: Bool {
+        guard engine.config.selectedModelID.hasPrefix("remote::") else { return false }
+        if !selectedModelCanRun { return true }
+        if case .failed = engine.coordinator.sessionState { return true }
+        return engine.messages.last.map { $0.role == .system && $0.content.hasPrefix("❌") } ?? false
+    }
+
+    private var fallbackPhoneModelID: String? {
+        guard engine.config.selectedModelID.hasPrefix("remote::"),
+              engine.coordinator.sessionState.isStable,
+              !engine.isProcessing, !engine.inference.isGenerating else { return nil }
+        return engine.installedModelID(preferredIDs: [])
+    }
+
+    private var localModelRecovery: RuntimeError.RecoveryOption? {
+        guard !engine.config.selectedModelID.hasPrefix("remote::"), selectedModelCanRun,
+              case .failed(let error) = engine.coordinator.sessionState else { return nil }
+        if error.recoveryOptions.contains(.redownloadModel) { return .redownloadModel }
+        if engine.config.preferredBackend != "cpu", error.recoveryOptions.contains(.switchBackend("cpu")) {
+            return .switchBackend("cpu")
+        }
+        if error.recoveryOptions.contains(.retry) { return .retry }
+        if error.recoveryOptions.contains(.reduceKVCache) { return .reduceKVCache }
+        return nil
+    }
+
+    @ViewBuilder
+    private func topStatusHintControl(_ hint: TopStatusHint) -> some View {
+        switch hint.id {
+        case "use-phone-model":
+            Button {
+                guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active,
+                      let id = fallbackPhoneModelID else { return }
+                engine.config.selectedModelID = id
+                engine.reloadModel()
+            } label: { topStatusHintView(hint) }
+            .buttonStyle(.plain)
+        case "model-setup":
+            Button {
+                NotificationCenter.default.post(name: .nrOpenModelSetup, object: nil)
+            } label: { topStatusHintView(hint) }
+            .buttonStyle(.plain)
+        case "iphone-model-recovery":
+            Button {
+                guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active,
+                      !engine.isProcessing, !engine.inference.isGenerating,
+                      let recovery = localModelRecovery else { return }
+                switch recovery {
+                case .switchBackend(let backend):
+                    engine.config.preferredBackend = backend
+                    engine.reloadModel()
+                case .retry:
+                    engine.reloadModel()
+                case .redownloadModel, .reduceKVCache:
+                    showConfigurations = true
+                }
+            } label: { topStatusHintView(hint) }
+            .buttonStyle(.plain)
+        case "no-model-download":
+            Button(action: openModelSetup) { topStatusHintView(hint) }.buttonStyle(.plain)
+        default:
+            topStatusHintView(hint)
         }
     }
 
@@ -997,7 +1086,11 @@ struct ContentView: View {
     }
 
     private var modelUnavailableNoticeText: String {
-        hasNoUsableModel
+        if case .failed = engine.coordinator.sessionState {
+            return tr("模型运行失败，请检查模型状态", "The model failed. Check the model status for recovery.",
+                      "モデルでエラーが発生しました。復旧方法はモデルの状態を確認してください。")
+        }
+        return hasNoUsableModel
             ? tr("请先下载模型", "Download a model first", "先にモデルをダウンロード")
             : tr("模型加载中，请稍候", "Model is loading, please wait", "モデルを読み込み中です")
     }
@@ -1196,34 +1289,41 @@ struct ContentView: View {
     // 为了对抗旧 ZStack + safeAreaInset + 手写 keyboardLift 方案下的漂移; 那一
     // 整套方案现在已经全部删除, 不需要顶部固定偏移这种 workaround 了。
     private var welcomeView: some View {
-        StellaBriefingView(
-            engine: engine,
-            onPrompt: { prompt in sendPromptFromShell(prompt) },
-            onOpenModels: { showConfigurations = true }
-        )
+        StellaBriefingView(engine: engine)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func openModelSetup() {
+        NotificationCenter.default.post(name: .nrOpenModelSetup, object: nil)
     }
 
     private var shellHooks: NRShellHooks {
         NRShellHooks(
             openHistory: { engine.flushPendingSessionSave(); showHistory = true },
-            openSettings: { showNRSettings = true },
             openModels: { showConfigurations = true },
             openModelSwitcher: { showModelSwitcher = true },
-            openGraphStudio: { showGraphStudio = true },
+            openGraphStudio: { graphStudioRequest = GraphStudioRequest(planID: $0) },
             newSession: { engine.flushPendingSessionSave(); engine.startNewSession() },
             sendPrompt: { sendPromptFromShell($0) },
-            showSettings: $showNRSettings,
-            engine: engine
+            openSession: { engine.loadSession(id: $0) }
         )
     }
 
     private func sendPromptFromShell(_ prompt: String) {
-        inputText = prompt
-        pendingContextFollowUpAct = nil
-        pendingContextFollowUpDraft = nil
-        pendingContextFollowUpTargetItemID = nil
-        Task { await send() }
+        guard let ticket = try? StellaAppLock.sessionTicket() else { return }
+        let sessionID = engine.sessionStore.currentSessionID
+        Task {
+            guard (try? StellaAppLock.validateTicket(ticket)) != nil,
+                  UIApplication.shared.applicationState == .active,
+                  sessionID == engine.sessionStore.currentSessionID,
+                  !canCancelGeneration else { return }
+            guard readyToSendToSelectedModel else {
+                showTransientTopNotice(modelUnavailableNoticeText)
+                return
+            }
+            briefingDismissed = true
+            await engine.processInput(prompt, replyWithoutTools: true)
+        }
     }
 
     // MARK: - Skill 快捷标签
@@ -1390,7 +1490,7 @@ struct ContentView: View {
             attachmentTrayButton(title: "Paste", systemImage: "doc.on.clipboard") {
                 showAttachmentTray = false
                 if let text = UIPasteboard.general.string, !text.isEmpty {
-                    inputText = String(text.prefix(8000))
+                    setReviewDraft(String(text.prefix(8_000)), for: engine.sessionStore.currentSessionID)
                 } else {
                     showTransientTopNotice("Clipboard has no text.")
                 }
@@ -1447,11 +1547,7 @@ struct ContentView: View {
     private func compactHintRow(_ hint: TopStatusHint) -> some View {
         HStack {
             Spacer()
-            if hint.id == "no-model-download" {
-                Button { showConfigurations = true } label: { topStatusHintView(hint) }.buttonStyle(.plain)
-            } else {
-                topStatusHintView(hint)
-            }
+            topStatusHintControl(hint)
             Spacer()
         }
         .padding(.vertical, 6)
@@ -1473,6 +1569,7 @@ struct ContentView: View {
             }
         }
         isTapRecording = true
+        recordingSessionID = engine.sessionStore.currentSessionID
         captureOrigin = .holdToTalk
         #if canImport(UIKit)
         holdHaptic.impactOccurred()
@@ -1481,6 +1578,8 @@ struct ContentView: View {
     }
 
     private func finishTapToTalk() {
+        let sessionID = recordingSessionID
+        recordingSessionID = nil
         isTapRecording = false
         Task {
             _ = await tapStartTask?.value
@@ -1496,14 +1595,44 @@ struct ContentView: View {
             }.value
             asrIsWarming = false
             let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let sessionID, sessionID == engine.sessionStore.currentSessionID,
+                  StellaAppLock.shared.unlocked else { return }
             let blank: Set<String> = ["", "[BLANK_AUDIO]", "(silence)", "(no speech)", "[音乐]", "[Music]", "[ Music ]", "(Music)"]
             guard !blank.contains(trimmed) else {
                 showTransientTopNotice("Didn't catch that. Tap the mic and try again.")
                 return
             }
             // Review step: never auto-send. Speaking again replaces the transcript.
-            inputText = trimmed
+            setReviewDraft(trimmed, for: sessionID)
         }
+    }
+
+    private func restoreReviewDraft(for sessionID: UUID) {
+        guard reviewDraftSessionID != sessionID else { return }
+        if isTapRecording {
+            recordingSessionID = nil
+            isTapRecording = false
+            tapStartTask?.cancel()
+            _ = audioCapture.stopCapture()
+            _ = audioCapture.consumeLatestSnapshot()
+        }
+        reviewDraftSessionID = sessionID
+        inputText = engine.sessionStore.reviewDraft(for: sessionID, messages: engine.messages)
+        pendingContextFollowUpAct = nil
+        pendingContextFollowUpDraft = nil
+        pendingContextFollowUpTargetItemID = nil
+        selectedImages = []
+        selectedPhotoItem = nil
+        importedAudioSnapshot = nil
+        importedAudioFilename = nil
+    }
+
+    private func setReviewDraft(_ text: String, for sessionID: UUID) {
+        guard sessionID == engine.sessionStore.currentSessionID else { return }
+        restoreReviewDraft(for: sessionID)
+        inputText = ChatSessionStore.boundedReviewDraft(text)
+        let previousUserMessage = engine.messages.last { $0.role == .user }
+        engine.sessionStore.saveReviewDraft(inputText, for: sessionID, after: previousUserMessage?.id)
     }
 
     private var inputAreaBackground: some View {
@@ -1524,8 +1653,7 @@ struct ContentView: View {
         }
     }
 
-    // NetRunner: the only input is one speech button. No text field, no keyboard.
-    // Tap to talk, tap to stop; the transcript appears for review; send or re-speak.
+    // Speech and pasted text share the review draft for the current conversation.
     private var inputBar: some View {
         VStack(spacing: 10) {
             if hasTranscriptForReview && !isTapRecording {
@@ -1536,7 +1664,7 @@ struct ContentView: View {
                         .lineLimit(5)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { inputText = "" } label: {
+                    Button { setReviewDraft("", for: engine.sessionStore.currentSessionID) } label: {
                         Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.textSecondary).frame(width: 32, height: 32)
                             .background(Theme.bgHover, in: Circle())
@@ -1555,42 +1683,77 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
                 .padding(.horizontal, 16)
             }
-            if canCancelGeneration {
-                Button { engine.cancelActiveGeneration() } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 18))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 60, height: 60)
-                        .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                }.buttonStyle(.plain).accessibilityLabel("Stop Stella")
-            } else {
-                Button { toggleTapToTalk() } label: {
-                    Image(systemName: isTapRecording ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 60, height: 60)
-                        .background(Theme.accent, in: Circle())
-                        .opacity(asrIsWarming ? 0.45 : 1)
+            HStack(spacing: 8) {
+                Button {
+                    if canCancelGeneration {
+                        engine.cancelActiveGeneration()
+                    } else {
+                        toggleTapToTalk()
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        StellaHexagon(activity: stellaActivity, size: 46, showsGlow: false)
+                            .accessibilityHidden(true)
+                        Text(micTitle)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(asrIsWarming)
-                .accessibilityLabel(isTapRecording ? "Stop and transcribe" : "Speak to Stella")
+                .disabled(asrIsWarming && !isTapRecording && !canCancelGeneration)
+                .accessibilityValue(stellaActivity.title)
+
+                if !canCancelGeneration, !isTapRecording, !asrIsWarming,
+                   let ticket = try? StellaAppLock.sessionTicket() {
+                    let sessionID = engine.sessionStore.currentSessionID
+                    PasteButton(payloadType: String.self) { values in
+                        guard (try? StellaAppLock.validateTicket(ticket)) != nil,
+                              UIApplication.shared.applicationState == .active,
+                              !canCancelGeneration, !isTapRecording, !asrIsWarming,
+                              sessionID == engine.sessionStore.currentSessionID,
+                              let value = values.first else { return }
+                        let text = ChatSessionStore.boundedReviewDraft(value)
+                        guard text.contains(where: { !$0.isWhitespace }) else { return }
+                        pendingContextFollowUpAct = nil
+                        pendingContextFollowUpDraft = nil
+                        pendingContextFollowUpTargetItemID = nil
+                        setReviewDraft(text, for: sessionID)
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Paste message")
+                }
             }
-            Text(micCaption)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textTertiary)
         }
         .padding(.top, 6)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity)
     }
 
-    private var micCaption: String {
-        if isTapRecording { return "Listening · tap to finish" }
+    private var micTitle: String {
+        if canCancelGeneration { return "Stop Stella" }
+        if isTapRecording { return "Stop and transcribe" }
         if asrIsWarming { return "Transcribing…" }
-        if canCancelGeneration { return "Stella is thinking" }
-        if !liveVoiceModelsReady { return "Tap to set up offline speech" }
-        if hasTranscriptForReview { return "Tap the mic to say it again" }
-        return "Tap to speak"
+        if !liveVoiceModelsReady { return "Set up offline speech" }
+        if hasTranscriptForReview { return "Speak again" }
+        return "Speak to Stella"
+    }
+
+    private var stellaActivity: StellaActivity {
+        if isTapRecording && audioCapture.isCapturing { return .listening }
+        if canCancelGeneration {
+            if let last = cachedDisplayItems.last, case .response(let response) = last,
+               response.skills.contains(where: { $0.skillStatus == "executing" }) {
+                return .executing
+            }
+            return .thinking
+        }
+        if isTapRecording || asrIsWarming || activeTopStatusHint?.showsProgress == true { return .thinking }
+        if !liveVoiceModelsReady || activeTopStatusHint?.isWarning == true { return .attention }
+        return .ready
     }
 
     private var composerTextMirror: some View {
@@ -1990,7 +2153,13 @@ struct ContentView: View {
     }
 
     private var canSend: Bool {
-        hasComposedInput && !engine.isProcessing && engine.isModelReady
+        hasComposedInput && !engine.isProcessing && readyToSendToSelectedModel
+    }
+
+    private var readyToSendToSelectedModel: Bool {
+        engine.isModelReady &&
+        engine.coordinator.sessionState.activeModelID == engine.config.selectedModelID &&
+        selectedModelCanRun
     }
 
     /// 当前选中模型的能力声明。UI 按它 gate Live / 思考 / MTP 等按钮显示。
@@ -2024,9 +2193,15 @@ struct ContentView: View {
     /// 录音只作 ASR 输入, 不当附件发给模型. 内部还是会显式 consume / 清理
     /// audioCapture 里的 snapshot, 防止下一轮误带。
     private func send(includeAudio: Bool = true) async {
-        guard engine.isModelReady else {
+        let sessionID = engine.sessionStore.currentSessionID
+        guard reviewDraftSessionID == sessionID else {
+            restoreReviewDraft(for: sessionID)
+            return
+        }
+        guard readyToSendToSelectedModel else {
             showTransientTopNotice(
-                tr("模型加载中，请稍候", "Model is loading, please wait", "モデルを読み込み中です"),
+                selectedModelCanRun ? tr("模型加载中，请稍候", "Model is loading, please wait", "モデルを読み込み中です")
+                    : "Open Model setup or switch to an iPhone model.",
                 symbolName: "hourglass",
                 isWarning: true
             )
@@ -2034,6 +2209,7 @@ struct ContentView: View {
         }
 
         let text = inputText
+        briefingDismissed = true
         let images = selectedImages
         let lastDisplayItemID = displayItems.last?.id
         let forcedContextAct = pendingContextFollowUpDraft == text
@@ -2161,7 +2337,7 @@ struct ContentView: View {
         guard LiveLaunchRequestStore.consumeLiveLandLaunchRequest() else { return false }
         showHistory = false
         showConfigurations = false
-        showGraphStudio = false
+        graphStudioRequest = nil
         showModelSwitcher = false
         showAttachmentTray = false
         isVoiceInputMode = false
@@ -2174,7 +2350,7 @@ struct ContentView: View {
         guard LiveLaunchRequestStore.consumeVoiceLaunchRequest() else { return false }
         showHistory = false
         showConfigurations = false
-        showGraphStudio = false
+        graphStudioRequest = nil
         showModelSwitcher = false
         showLiveLand = false
         enterLiveMode(showLoadingNotice: false)
@@ -2822,26 +2998,27 @@ private struct ModelSwitcherSheet: View {
 
 struct NRShellHooks: ViewModifier {
     let openHistory: () -> Void
-    let openSettings: () -> Void
     let openModels: () -> Void
     let openModelSwitcher: () -> Void
-    let openGraphStudio: () -> Void
+    let openGraphStudio: (UUID?) -> Void
     let newSession: () -> Void
     let sendPrompt: (String) -> Void
-    @Binding var showSettings: Bool
-    let engine: AgentEngine
+    let openSession: (UUID) -> Void
 
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .nrOpenHistory)) { _ in openHistory() }
-            .onReceive(NotificationCenter.default.publisher(for: .nrOpenSettings)) { _ in openSettings() }
             .onReceive(NotificationCenter.default.publisher(for: .nrOpenModels)) { _ in openModels() }
             .onReceive(NotificationCenter.default.publisher(for: .nrOpenModelSwitcher)) { _ in openModelSwitcher() }
-            .onReceive(NotificationCenter.default.publisher(for: .nrOpenGraphStudio)) { _ in openGraphStudio() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenGraphStudio)) { note in
+                openGraphStudio(note.userInfo?["planID"] as? UUID)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .nrNewSession)) { _ in newSession() }
             .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { note in
                 if let text = note.userInfo?["text"] as? String, !text.isEmpty { sendPrompt(text) }
             }
-            .sheet(isPresented: $showSettings) { NRSettingsView(engine: engine) }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { note in
+                if let id = note.userInfo?["id"] as? UUID { openSession(id) }
+            }
     }
 }

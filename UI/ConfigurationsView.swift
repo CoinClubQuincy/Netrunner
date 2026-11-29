@@ -7,6 +7,7 @@ import UIKit
 
 struct ConfigurationsView: View {
     @Bindable var engine: AgentEngine
+    var modelDownloadsOnly = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var selectedTab = 0  // 0=Model Settings, 1=System Prompt, 2=Permissions
@@ -38,21 +39,23 @@ struct ConfigurationsView: View {
 
                 HStack(spacing: 0) {
                     // 左侧分组 rail
-                    VStack(spacing: 6) {
-                        railTab(tr("模型", "Model", "モデル"), tag: 0)
-                        railTab(tr("智能体", "Agent", "エージェント"), tag: 1)
-                        railTab(tr("权限", "Access", "権限"), tag: 2)
-                        railTab(tr("通用", "General", "一般"), tag: 3)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 14)
-                    .frame(width: 100)
+                    if !modelDownloadsOnly {
+                        VStack(spacing: 6) {
+                            railTab(tr("模型", "Model", "モデル"), tag: 0)
+                            railTab(tr("智能体", "Agent", "エージェント"), tag: 1)
+                            railTab(tr("权限", "Access", "権限"), tag: 2)
+                            railTab(tr("通用", "General", "一般"), tag: 3)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.top, 14)
+                        .frame(width: 100)
 
-                    Rectangle()
-                        .fill(SettingsStyle.hairline)
-                        .frame(width: 1)
-                        .frame(maxHeight: .infinity)
+                        Rectangle()
+                            .fill(SettingsStyle.hairline)
+                            .frame(width: 1)
+                            .frame(maxHeight: .infinity)
+                    }
 
                     // 右侧:当前分组内容
                     Group {
@@ -359,7 +362,7 @@ struct ConfigurationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 Toggle("Isolate Stella network tools", isOn: $netRunnerIsolated)
-                Text("On by default. Blocks new Arc, configured API, public web tool requests, MCP and Arc discovery. Does not disable iOS radios, already-running requests, model downloads, file providers or actions performed by other apps.").font(.caption)
+                Text("On by default. Blocks new requests to connected model providers, Arc, configured APIs, web tools, MCP and Arc discovery. Model downloads and iOS file providers have separate controls.").font(.caption)
                 ArcBridgeSettings()
                 StellaDiscoverySettings()
                 NetRunnerWorkspaceSettings()

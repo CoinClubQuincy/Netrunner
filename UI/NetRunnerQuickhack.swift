@@ -201,6 +201,7 @@ struct NRQuickhackView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink("Saved Quickhacks") { StellaQuickhackLibrary() }
                 Section {
                     NavigationLink { network } label: { toolRow("Network", "Find services on your network", bonjour.running ? "Running" : nil) }
                     NavigationLink { bluetooth } label: { toolRow("Bluetooth", "Nearby Bluetooth LE devices", ble.running ? "Running" : nil) }

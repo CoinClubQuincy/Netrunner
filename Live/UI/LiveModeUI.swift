@@ -19,7 +19,6 @@ struct LiveModeView: View {
     let userSystemPrompt: String?
 
     @State private var liveEngine = LiveModeEngine()
-    @State private var animatePulse = false
     @State private var camera = LiveCameraService()
     @State private var isCameraEnabled = false
     @State private var isCameraStarting = false
@@ -36,28 +35,12 @@ struct LiveModeView: View {
         LiveLocale.zhCN.config.statusStrings
     }
 
-    private var accentColor: Color {
-        switch liveEngine.state {
-        case .idle: return Theme.textTertiary
-        case .listening: return Theme.accentGreen
-        case .recording: return Theme.accent
-        case .processing: return Theme.accent
-        case .speaking: return Theme.accentGreen
-        }
-    }
-
     private var isPreparingLive: Bool {
         liveEngine.statusMessage.hasPrefix(liveStrings.preparingPrefix)
     }
 
     private var usesLightVoiceChrome: Bool {
         colorScheme == .light && !isCameraEnabled
-    }
-
-    private var liveBackground: Color {
-        usesLightVoiceChrome
-            ? Theme.bg
-            : Color(red: 0.08, green: 0.06, blue: 0.10)
     }
 
     private var liveForeground: Color {
@@ -83,14 +66,6 @@ struct LiveModeView: View {
         usesLightVoiceChrome ? Theme.border.opacity(0.7) : Color.white.opacity(0.10)
     }
 
-    private var loadingMask: Color {
-        usesLightVoiceChrome ? Theme.bg : .black
-    }
-
-    private var loadingMaskOpacity: Double {
-        usesLightVoiceChrome ? 0.58 : 0.55
-    }
-
     /// 基于 engine.state 的状态文字. 对齐原始设计 (6d0b310) ——
     /// “正在准备”特例放在 switch 之前, 覆盖任何 state 字面;
     /// 因为 engine.start() 启动瞬间就把 state 设成 .listening, 加载期间
@@ -112,13 +87,13 @@ struct LiveModeView: View {
         }
     }
 
-    private var liveIconName: String {
+    private var stellaActivity: StellaActivity {
+        if isPreparingLive { return .thinking }
         switch liveEngine.state {
-        case .idle: return "waveform.slash"
-        case .listening: return "ear.fill"
-        case .recording: return "mic.fill"
-        case .processing: return "sparkles"
-        case .speaking: return "speaker.wave.2.fill"
+        case .idle: return .ready
+        case .listening, .recording: return .listening
+        case .processing: return .thinking
+        case .speaking: return .speaking
         }
     }
 
@@ -133,50 +108,11 @@ struct LiveModeView: View {
 
     var body: some View {
         ZStack {
-            // ── 最底层兜底色 ──
-            // OrbSceneView 的 WKWebView 初始加载 (~100-300ms) 是透明的, 不给底色
-            // 会穿到上一层 view 或系统背景造成白闪. 同时 Orb 在 "准备中" 期间会
-            // 保持暗灰状态 (state == .idle), 这个底色也要和 Orb 暗态视觉连贯.
-            liveBackground
-                .ignoresSafeArea()
-
-            // ── 背景层 ──
-            // OrbSceneView 全程挂载, 切摄像头只改 opacity, 避免 WKWebView 销毁重建
-            // 导致 JS 内的 one-shot reveal 状态 (revealStartTime / maskOpacity) 被
-            // 重置, 关摄像头后再触发一次 .speaking 又重播暗→亮动画 (实测 bug).
-            // CameraPreviewView 仍走条件挂载 — 它需要随开关启停 capture session.
-            #if canImport(UIKit)
-            OrbSceneView(
-                inputAnalyser: liveEngine.inputAnalyser,
-                outputAnalyser: liveEngine.outputAnalyser,
-                state: liveEngine.state,
-                lightBackground: colorScheme == .light
-            )
-            .opacity(isCameraEnabled ? 0 : 1)
-            .allowsHitTesting(false)
-            .ignoresSafeArea()
-            #else
-            OrbBackgroundView()
-                .opacity(isCameraEnabled ? 0 : 1)
-                .ignoresSafeArea()
-            #endif
+            Theme.bg.ignoresSafeArea()
 
             if isCameraEnabled {
                 CameraPreviewView(previewLayer: camera.previewLayer)
                     .ignoresSafeArea()
-            }
-
-            // ── 加载蒙版 (Orb 之上、UI 之下) ──
-            // Orb 本身永远用完整 active 参数渲染金色 (shader 一次编完, 0 race).
-            // 用 SwiftUI 叠一层深黑完全遮住, 加载完 (statusMessage 被 engine 清空)
-            // easeOut 淡出 —— 视觉效果就是 "黑 → 金" 过度, 和 shader 零耦合.
-            // 相机模式下不蒙, 那时 Orb 已经被相机画面替换.
-            if !isCameraEnabled {
-                loadingMask
-                    .opacity(isPreparingLive ? loadingMaskOpacity : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .animation(.easeOut(duration: 0.6), value: isPreparingLive)
             }
 
             // ── 前景 UI 层 ──
@@ -184,11 +120,13 @@ struct LiveModeView: View {
                 // ── 顶栏 ──
                 topBar
 
-                Spacer()
+                Spacer(minLength: 8)
 
-                // ── 状态提示 (Orb 下方, 和文字信息聚在一起, 不干扰 Orb) ──
-                statusCapsule
+                StellaHexagon(activity: stellaActivity, size: 82)
                     .padding(.bottom, 10)
+                statusCapsule
+
+                Spacer(minLength: 8)
 
                 // ── 对话文字区 ──
                 captionArea
@@ -207,7 +145,6 @@ struct LiveModeView: View {
             await liveEngine.start()
         }
         .onAppear {
-            animatePulse = true
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true
             #endif

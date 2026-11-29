@@ -14,14 +14,18 @@ import LocalAuthentication
 
 extension Notification.Name {
     static let nrOpenHistory = Notification.Name("netrunner.openHistory")
-    static let nrOpenSettings = Notification.Name("netrunner.openSettings")
     static let nrOpenModels = Notification.Name("netrunner.openModels")
+    static let nrOpenModelSetup = Notification.Name("netrunner.openModelSetup")
     static let nrOpenModelSwitcher = Notification.Name("netrunner.openModelSwitcher")
     static let nrOpenGraphStudio = Notification.Name("netrunner.openGraphStudio")
+    static let nrSavedGraphs = Notification.Name("netrunner.savedGraphs")
     static let nrOpenDrawer = Notification.Name("netrunner.openDrawer")
+    static let nrSelectMode = Notification.Name("netrunner.selectMode")
     static let nrOpenQuickhack = Notification.Name("netrunner.openQuickhack")
     static let nrNewSession = Notification.Name("netrunner.newSession")
     static let nrSendPrompt = Notification.Name("netrunner.sendPrompt")
+    static let nrOpenSession = Notification.Name("netrunner.openSession")
+    static let nrOpenObservationRun = Notification.Name("netrunner.openObservationRun")
 }
 
 private struct NRShowsChatHeaderKey: EnvironmentKey { static let defaultValue = true }
@@ -39,33 +43,45 @@ enum NRMode: String, CaseIterable, Identifiable {
         switch self {
         case .stella: return "Stella"
         case .multi: return "Multi-Terminal"
-        case .map: return "Cyberdeck Map"
+        case .map: return "Cyberdeck"
         }
     }
 }
 
 enum NRPaneSource: Identifiable, Equatable {
     case device
+    case arc
+    case session(ChatSessionSummary)
     case graph(NetRunnerGoalGraph)
+    case observation(StellaPlan)
     case empty(Int)
     var id: String {
         switch self {
         case .device: return "device"
+        case .arc: return "arc"
+        case .session(let session): return "session-\(session.id.uuidString)"
         case .graph(let g): return g.id.uuidString
+        case .observation(let run): return "run-" + run.id.uuidString
         case .empty(let i): return "empty-\(i)"
         }
     }
     var title: String {
         switch self {
         case .device: return "iPhone"
+        case .arc: return "ARC"
+        case .session(let session): return session.title
         case .graph(let g): return g.title
+        case .observation: return "Stella"
         case .empty: return "Empty"
         }
     }
     var agent: String {
         switch self {
         case .device: return "Stella · local"
+        case .arc: return "Observation jobs"
+        case .session: return "Saved conversation"
         case .graph: return "Plan draft"
+        case .observation: return "Observation run"
         case .empty: return "No session linked"
         }
     }
@@ -74,6 +90,7 @@ enum NRPaneSource: Identifiable, Equatable {
 @MainActor
 final class NRWorkspaceModel: ObservableObject {
     @Published var graphs: [NetRunnerGoalGraph] = []
+    @Published var observationRuns: [StellaPlan] = []
     @Published var paneView: [String: Bool] = [:]
 
     static func storeURL() throws -> URL {
@@ -97,9 +114,32 @@ final class NRWorkspaceModel: ObservableObject {
         }
     }
 
-    func sources(count: Int) -> [NRPaneSource] {
-        var out: [NRPaneSource] = graphs.map { .graph($0) } + [.device]
-        out = Array(out.prefix(count))
+    func reloadObservationRuns() async {
+        do {
+            let ticket = try StellaAppLock.sessionTicket()
+            let saved = try await StellaPlanStore.shared.list()
+            try StellaAppLock.validateTicket(ticket)
+            observationRuns = saved
+        } catch {
+            observationRuns = []
+        }
+    }
+
+    func sources(count: Int, mode: NRMode, sessions: [ChatSessionSummary], includesARC: Bool = false,
+                 preferredProject: UUID? = nil) -> [NRPaneSource] {
+        if mode == .map {
+            return [.device] + graphs.prefix(count - 1).map(NRPaneSource.graph)
+        }
+        var available = sessions.map(NRPaneSource.session) + graphs.map(NRPaneSource.graph) + [.device]
+        if includesARC { available.insert(.arc, at: min(1, sessions.count)) }
+        var out = Array(available.prefix(count))
+        if mode == .multi, let project = graphs.first(where: { $0.id == preferredProject }) {
+            let selected = NRPaneSource.graph(project)
+            if !out.contains(selected) {
+                if count > 0, out.count == count { out.removeLast() }
+                if out.count < count { out.append(selected) }
+            }
+        }
         var n = 0
         while out.count < count { out.append(.empty(n)); n += 1 }
         return out
@@ -109,35 +149,155 @@ final class NRWorkspaceModel: ObservableObject {
 // MARK: - Root
 
 struct NetRunnerRoot: View {
+    private enum CyberdeckView: String {
+        case map, board
+    }
+
+    let engine: AgentEngine
     @State private var mode: NRMode = .stella
     @State private var showDrawer = false
     @State private var showQuickhack = false
+    @State private var showSettings = false
+    @State private var showModelSetup = false
+    @State private var showObservationRuns = false
+    @State private var briefingRunID: UUID?
+    @State private var showStopStatus = false
+    @State private var stopStatus = ""
+    @State private var settingsDestination: Notification.Name?
     @State private var paneCount = 3
+    @State private var directoryProjectID: UUID?
     @State private var phonePage = 0 // 0 = Stella, 1 = columns
     @State private var expanded: String?
+    @State private var cyberdeckView = CyberdeckView.map
+    @State private var boardPlanID: UUID?
+    @State private var mapNodeID: UUID?
+    @State private var savedModels: [NetRunnerSetupProvider: String] = [:]
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
+    @AppStorage(NetRunnerNetworkPolicy.isolationKey) private var isolated = true
+    @AppStorage(NetRunnerNetworkPolicy.remoteInferenceKey) private var allowProviderInference = false
+    @AppStorage(ArcBridge.enabledKey) private var arcEnabled = false
+    @AppStorage(ArcBridge.endpointKey) private var arcLAN = ""
+    @AppStorage(ArcBridge.tailnetKey) private var arcTailnet = ""
     @StateObject private var workspace = NRWorkspaceModel()
+
+    private var arcConfigured: Bool { !arcLAN.isEmpty || !arcTailnet.isEmpty }
+
+    private var paneSources: [NRPaneSource] {
+        workspace.sources(count: paneCount, mode: mode, sessions: engine.sessionStore.sessionSummaries,
+                          includesARC: arcConfigured, preferredProject: directoryProjectID)
+    }
 
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 700
             VStack(spacing: 0) {
                 if mode != .stella { workBar(wide: wide) }
-                content(width: geo.size.width, wide: wide)
+                GeometryReader { workspaceArea in
+                    content(width: workspaceArea.size.width, height: workspaceArea.size.height, wide: wide)
+                }
             }
             .background(Theme.bg.ignoresSafeArea())
         }
         .overlay { drawerOverlay }
+        .alert("Stop active work", isPresented: $showStopStatus) {
+            Button("Done", role: .cancel) {}
+        } message: {
+            Text(stopStatus)
+        }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            showModelSetup = false
+            refreshSavedModels()
+            openSettingsDestination()
+        }) {
+            if showModelSetup {
+                NavigationStack {
+                    NetRunnerSetupView(engine: engine)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Done") { showSettings = false }
+                            }
+                        }
+                }
+            } else {
+                NRSettingsView(engine: engine) { destination in
+                    settingsDestination = destination
+                    showSettings = false
+                }
+            }
+        }
         .fullScreenCover(isPresented: $showQuickhack) { NRQuickhackView() }
-        .task { await workspace.reload() }
+        .sheet(isPresented: $showObservationRuns, onDismiss: { briefingRunID = nil }) {
+            NavigationStack {
+                ScrollView {
+                    StellaPlanSettings(showsExecutionGraph: true, openConsole: openObservationConsole,
+                                       initialRunID: briefingRunID)
+                        .frame(maxWidth: 680, alignment: .leading)
+                        .padding()
+                }
+                .frame(maxWidth: .infinity)
+                .background(Theme.bg)
+                .navigationTitle("Observation runs")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { showObservationRuns = false }
+                    }
+                }
+            }
+        }
+        .task {
+            refreshSavedModels()
+            await workspace.reload()
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active, let ticket = try? StellaAppLock.sessionTicket() {
+                try? await NetRunnerJournal.shared.reconcileRecovery(session: ticket)
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshSavedModels() }
+        }
         .onChange(of: mode) { _, _ in Task { await workspace.reload() } }
+        .onReceive(NotificationCenter.default.publisher(for: .nrSavedGraphs)) { _ in
+            Task { await workspace.reload() }
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .nrObservationRunsChanged) {
+                await workspace.reloadObservationRuns()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenDrawer)) { _ in showDrawer = true }
+        .onReceive(NotificationCenter.default.publisher(for: .nrSelectMode)) { note in
+            guard StellaAppLock.shared.unlocked, let mode = note.object as? NRMode else { return }
+            setMode(mode)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenModelSetup)) { _ in
+            showModelSetup = true
+            showSettings = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in if quickhackEnabled { showQuickhack = true } }
         .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in
+            guard StellaAppLock.shared.unlocked, let id = note.userInfo?["id"] as? UUID else { return }
+            briefingRunID = id
+            showObservationRuns = true
+        }
         .environment(\.nrShowsChatHeader, mode == .stella)
         #if DEBUG
-        .task { await NRSnapshotTour.runIfRequested(setMode: { setMode($0) }, setPage: { phonePage = $0 }) }
+        .task {
+            await NRSnapshotTour.runIfRequested(
+                setMode: { setMode($0) }, setPage: { phonePage = $0 },
+                showBoard: { cyberdeckView = .board }, openSettings: { showSettings = true }
+            )
+        }
         #endif
+    }
+
+    private func refreshSavedModels() {
+        savedModels = NetRunnerSetupProvider.allCases.reduce(into: [:]) { models, provider in
+            models[provider] = NetRunnerModelConnections.read(provider)?.model
+        }
     }
 
     private func workBar(wide: Bool) -> some View {
@@ -151,21 +311,23 @@ struct NetRunnerRoot: View {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { phonePage = phonePage == 0 ? 1 : 0 }
                 } label: {
-                    Text(phonePage == 0 ? "Columns" : "Stella")
+                    Text(phonePage == 0 ? (mode == .map ? "Cyberdeck" : "Columns") : "Stella")
                         .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 10).frame(height: 44)
                 }.buttonStyle(.plain)
             }
-            Menu {
-                Picker("Columns", selection: $paneCount) {
-                    ForEach(2...4, id: \.self) { Text("\($0) columns").tag($0) }
+            if mode == .multi {
+                Menu {
+                    Picker("Columns", selection: $paneCount) {
+                        ForEach(2...4, id: \.self) { Text("\($0) columns").tag($0) }
+                    }
+                } label: {
+                    Image(systemName: "square.split.2x1")
+                        .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
                 }
-            } label: {
-                Image(systemName: "square.split.2x1")
-                    .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
-                    .frame(width: 44, height: 44)
+                .accessibilityLabel("Number of columns")
             }
-            .accessibilityLabel("Number of columns")
         }
         .padding(.leading, 4).padding(.trailing, 6)
         .frame(height: 48)
@@ -182,57 +344,225 @@ struct NetRunnerRoot: View {
 
     // One ContentView for the whole session; only its frame changes.
     @ViewBuilder
-    private func content(width: CGFloat, wide: Bool) -> some View {
+    private func content(width: CGFloat, height: CGFloat, wide: Bool) -> some View {
         let chatVisible = mode == .stella || wide || phonePage == 0
         let panesVisible = mode != .stella && (wide || phonePage == 1)
         let chatWidth: CGFloat = mode == .stella || !wide ? width : min(360, width * 0.3)
         HStack(spacing: 0) {
-            ContentView()
-                .frame(width: chatVisible ? chatWidth : 0)
+            VStack(spacing: 0) {
+                if wide && mode == .multi && !workspace.graphs.isEmpty {
+                    projectDirectory
+                }
+                ContentView(engine: engine)
+            }
+                .frame(width: chatWidth, height: height)
+                .frame(width: chatVisible ? chatWidth : 0, height: height)
                 .opacity(chatVisible ? 1 : 0)
                 .clipped()
                 .allowsHitTesting(chatVisible)
                 .accessibilityHidden(!chatVisible)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 32).onEnded { value in
+                        let drag = value.translation
+                        guard mode == .multi, !wide, phonePage == 0,
+                              drag.width < -64, abs(drag.width) > abs(drag.height) * 1.5 else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { phonePage = 1 }
+                    }
+                )
             if panesVisible {
                 if wide { Rectangle().fill(Theme.border).frame(width: 1) }
-                panes(wide: wide)
+                if mode == .map {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            Picker("Cyberdeck view", selection: $cyberdeckView) {
+                                Text("Map").tag(CyberdeckView.map)
+                                Text("Board").tag(CyberdeckView.board)
+                            }
+                            .pickerStyle(.segmented)
+                            Button("Runs") { showObservationRuns = true }
+                                .frame(minHeight: 44)
+                                .accessibilityLabel("Observation runs")
+                        }
+                        .padding(.horizontal, 14)
+                        if cyberdeckView == .board {
+                            NRPlanBoard(graphs: workspace.graphs, selection: $boardPlanID,
+                                        editPlans: openPlanStudio,
+                                        openNode: openBoardNode)
+                        } else {
+                            panes(wide: wide)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height)
+                } else {
+                    panes(wide: wide).frame(height: height)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var projectDirectory: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 14) {
+                ForEach(workspace.graphs) { project in
+                    Button {
+                        directoryProjectID = project.id
+                        expanded = nil
+                    } label: {
+                        Text(project.title)
+                            .font(.footnote.weight(directoryProjectID == project.id ? .semibold : .regular))
+                            .foregroundStyle(directoryProjectID == project.id ? Theme.textPrimary : Theme.textSecondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: 168, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(directoryProjectID == project.id ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+        .scrollIndicators(.hidden)
+        .accessibilityLabel("Project directory")
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+
     @ViewBuilder
     private func panes(wide: Bool) -> some View {
-        let all = workspace.sources(count: paneCount)
-        let sources = expanded.flatMap { id in all.filter { $0.id == id } }.flatMap { $0.isEmpty ? nil : $0 } ?? all
+        let all = paneSources
+        let focused = expanded.flatMap { id in
+            all.first { $0.id == id } ?? workspace.graphs
+                .first { $0.id.uuidString == id }
+                .map(NRPaneSource.graph)
+                ?? workspace.observationRuns.map(NRPaneSource.observation).first { $0.id == id }
+        }
+        let sources = focused.map { [$0] } ?? all
+        let localModelID = engine.installedModelID(preferredIDs: [engine.config.selectedModelID])
+        let localModelName = engine.availableModels.first(where: { $0.id == localModelID })?.displayName
+        let connections = NRMapConnections(localModelName: localModelName, savedModels: savedModels,
+                                           providerInferenceAllowed: !isolated && allowProviderInference,
+                                           arcConfigured: arcConfigured,
+                                           arcAllowed: !isolated && arcEnabled)
+        let environment = NRWebModel.environment(
+            graphs: workspace.graphs,
+            sessions: engine.sessionStore.sessionSummaries,
+            connections: connections
+        )
         if wide || sources.count == 1 {
             HStack(spacing: 0) {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { Rectangle().fill(Theme.border).frame(width: 1) }
-                    column(s, i).frame(maxWidth: .infinity)
+                    column(s, environment: environment, connections: connections).frame(maxWidth: .infinity)
                 }
             }
         } else {
-            TabView {
-                ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in column(s, i) }
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
+                        column(s, environment: environment, connections: connections, page: "\(i + 1)/\(sources.count)")
+                            .containerRelativeFrame(.horizontal)
+                    }
+                }
+                .scrollTargetLayout()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .scrollTargetBehavior(.paging)
+            .scrollIndicators(.hidden)
         }
     }
 
-    private func column(_ s: NRPaneSource, _ i: Int) -> some View {
+    private func openObservationConsole(_ runID: UUID) {
+        Task {
+            await workspace.reloadObservationRuns()
+            guard let run = workspace.observationRuns.first(where: { $0.id == runID }) else { return }
+            setMode(.multi)
+            phonePage = 1
+            expanded = NRPaneSource.observation(run).id
+            showObservationRuns = false
+        }
+    }
+
+    private func column(_ s: NRPaneSource, environment: NRWebModel, connections: NRMapConnections, page: String = "") -> some View {
         NRPane(source: s,
+               engine: engine,
+               environment: environment,
+               connections: connections,
+               openPlan: openPlan,
+               initialMapSelection: expanded == s.id ? mapNodeID?.uuidString : nil,
+               onInitialMapSelection: { mapNodeID = nil },
+               page: page,
                showsMap: Binding(get: { workspace.paneView[s.id] ?? (mode == .map) },
                                  set: { workspace.paneView[s.id] = $0 }),
                isExpanded: expanded == s.id,
-               toggleExpand: { withAnimation(.easeOut(duration: 0.2)) { expanded = expanded == s.id ? nil : s.id } })
+               toggleExpand: {
+                   mapNodeID = nil
+                   withAnimation(.easeOut(duration: 0.2)) { expanded = expanded == s.id ? nil : s.id }
+               })
+    }
+
+    private func openPlan(_ id: UUID) {
+        guard workspace.graphs.contains(where: { $0.id == id }) else { return }
+        setMode(.map)
+        expanded = id.uuidString
+        boardPlanID = id
+    }
+
+    private func openBoardNode(planID: UUID, nodeID: UUID) {
+        guard workspace.graphs.contains(where: { graph in
+            graph.id == planID && graph.nodes.contains { $0.id == nodeID }
+        }) else { return }
+        openPlan(planID)
+        mapNodeID = nodeID
+    }
+
+    private func openPlanStudio(planID: UUID?) {
+        NotificationCenter.default.post(
+            name: .nrOpenGraphStudio,
+            object: nil,
+            userInfo: planID.map { ["planID": $0] }
+        )
     }
 
     private func setMode(_ m: NRMode) {
         mode = m
         expanded = nil
-        phonePage = m == .stella ? 0 : 1
-        for s in workspace.sources(count: paneCount) { workspace.paneView[s.id] = (m == .map) }
+        mapNodeID = nil
+        cyberdeckView = .map
+        phonePage = m == .map ? 1 : 0
+        workspace.paneView.removeAll()
+    }
+
+    private func stopActiveWork() {
+        guard StellaAppLock.shared.unlocked else { return }
+        Task {
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                let wasGenerating = engine.isProcessing || engine.isModelGenerating ||
+                    engine.inference.isGenerating || engine.coordinator.currentTransaction != nil
+                engine.cancelActiveGeneration()
+                let observation = try await StellaPlanStore.shared.requestStop(session: ticket)
+                try StellaAppLock.validateTicket(ticket)
+                var requested: [String] = []
+                if wasGenerating { requested.append("Stella’s current reply") }
+                if observation != nil { requested.append("the active observation run") }
+                var status = "There’s no active Stella reply or observation run on this iPhone."
+                if !requested.isEmpty {
+                    status = "Stop requested for " + requested.joined(separator: " and ") + "."
+                    do {
+                        try await NetRunnerJournal.shared.record("device.stop", outcome: "requested",
+                                                                 receipt: observation?.uuidString)
+                    } catch {
+                        status += " The operations journal could not save the request."
+                    }
+                }
+                try StellaAppLock.validateTicket(ticket)
+                stopStatus = status
+                showStopStatus = true
+            } catch {
+                guard StellaAppLock.shared.unlocked else { return }
+                stopStatus = error.localizedDescription
+                showStopStatus = true
+            }
+        }
     }
 
     // MARK: Drawer
@@ -257,12 +587,17 @@ struct NetRunnerRoot: View {
                 .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
             row("Stella", on: mode == .stella) { setMode(.stella) }
             row("Multi-Terminal", on: mode == .multi) { setMode(.multi) }
-            row("Cyberdeck Map", on: mode == .map) { setMode(.map) }
+            row("Cyberdeck", on: mode == .map) { setMode(.map) }
             Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
+            row("New chat", on: false) {
+                setMode(.stella)
+                post(.nrNewSession)
+            }
             row("History", on: false) { post(.nrOpenHistory) }
-            row("Settings", on: false) { post(.nrOpenSettings) }
+            row("Settings", on: false) { showSettings = true }
             if quickhackEnabled { row("Quickhack", on: false) { showQuickhack = true } }
             Spacer()
+            row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }
                 .padding(.bottom, 12)
         }
@@ -285,34 +620,179 @@ struct NetRunnerRoot: View {
     }
 
     private func post(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: nil) }
+
+    private func openSettingsDestination() {
+        let destination = settingsDestination
+        settingsDestination = nil
+        if let destination, StellaAppLock.shared.unlocked { post(destination) }
+    }
+}
+
+// MARK: - Plan board
+
+private struct NRPlanBoard: View {
+    let graphs: [NetRunnerGoalGraph]
+    @Binding var selection: UUID?
+    let editPlans: (UUID?) -> Void
+    let openNode: (UUID, UUID) -> Void
+
+    private var graph: NetRunnerGoalGraph? {
+        graphs.first { $0.id == selection } ?? graphs.first
+    }
+
+    var body: some View {
+        if let graph {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    if graphs.count > 1 {
+                        Menu {
+                            ForEach(graphs) { plan in
+                                Button(plan.title) { selection = plan.id }
+                            }
+                        } label: {
+                            Label(graph.title, systemImage: "chevron.down")
+                                .lineLimit(1)
+                        }
+                        .accessibilityLabel("Plan")
+                        .accessibilityValue(graph.title)
+                    } else {
+                        Text(graph.title).font(.headline).lineLimit(1)
+                    }
+                    Spacer()
+                    Button("Edit plan") { editPlans(graph.id) }
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .tint(Theme.accent)
+                .frame(minHeight: 44)
+                .padding(.horizontal, 14)
+                Divider().overlay(Theme.border)
+                columns(for: graph)
+            }
+        } else {
+            ContentUnavailableView {
+                Label("No saved plans", systemImage: "point.3.connected.trianglepath.dotted")
+            } description: {
+                Text("Save a plan to see its nodes on the map and board.")
+            } actions: {
+                Button("Open Plan Studio") { editPlans(nil) }
+                    .tint(Theme.accent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func columns(for graph: NetRunnerGoalGraph) -> some View {
+        let groups = Dictionary(grouping: graph.nodes, by: \.state)
+        return ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(NetRunnerGraphState.allCases, id: \.self) { state in
+                    let nodes = groups[state, default: []]
+                    if !nodes.isEmpty {
+                        column(title: state.rawValue.capitalized, nodes: nodes, planID: graph.id)
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .defaultScrollAnchor(.leading)
+    }
+
+    private func column(title: String, nodes: [NetRunnerGraphNode], planID: UUID) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.headline)
+                Spacer()
+                Text(nodes.count.formatted()).font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(nodes) { node in
+                        Button {
+                            openNode(planID, node.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(node.title)
+                                    .font(.body)
+                                    .foregroundStyle(Theme.textPrimary)
+                                Text(node.role.rawValue.capitalized)
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this node on the map")
+                        Divider().overlay(Theme.border)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(width: 220)
+        .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 10))
+    }
 }
 
 // MARK: - Column (terminal or map)
 
 struct NRPane: View {
     let source: NRPaneSource
+    let engine: AgentEngine
+    let environment: NRWebModel
+    let connections: NRMapConnections
+    let openPlan: (UUID) -> Void
+    var initialMapSelection: String?
+    var onInitialMapSelection: (() -> Void)?
+    var page: String = ""
     @Binding var showsMap: Bool
     var isExpanded: Bool = false
     var toggleExpand: () -> Void = {}
     @StateObject private var probe = LockTerminalProbe()
 
+    private var hasObservedActivity: Bool {
+        switch source {
+        case .session(let session):
+            return session.id == engine.sessionStore.currentSessionID && engine.isProcessing
+        case .observation(let run):
+            return run.records.contains { $0.state == .running }
+        default:
+            return false
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button(action: toggleExpand) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(source.title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.textPrimary).lineLimit(1)
-                        Text(source.agent)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.textTertiary).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(hasObservedActivity ? Theme.textPrimary : Theme.textTertiary)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(source.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.textPrimary).lineLimit(1)
+                            Text(source.agent)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(source.title), \(isExpanded ? "collapse" : "expand")")
+                .accessibilityValue(hasObservedActivity ? "Running" : "")
+                if !page.isEmpty {
+                    Text(page).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
+                }
                 Button { showsMap.toggle() } label: {
                     Image(systemName: showsMap ? "terminal" : "point.3.connected.trianglepath.dotted")
                         .font(.system(size: 14))
@@ -325,10 +805,25 @@ struct NRPane: View {
             .padding(.leading, 14).padding(.trailing, 4)
             .frame(height: 54)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-            if showsMap { mapBody } else { terminal }
+            if showsMap {
+                mapBody
+            } else if case .session(let session) = source {
+                NRSessionTranscript(session: session, engine: engine)
+            } else if case .arc = source {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        NetRunnerArcJobsView()
+                        NetRunnerArcEventView()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                }
+            } else {
+                terminal
+            }
         }
         .background(Theme.bg)
-        .task { if case .device = source { probe.start(biometryMethod: "", biometryMessage: "") } }
+        .task { if case .device = source { probe.start() } }
         .onDisappear { probe.stop() }
     }
 
@@ -336,9 +831,12 @@ struct NRPane: View {
         switch source {
         case .device:
             var l: [(String, Color)] = [("$ status", Theme.textPrimary)]
-            for s in [probe.networkLine] + probe.lines where !["arc", "feed", "bio"].contains(s.id) {
+            for s in [probe.networkLine] + probe.lines where !s.isPreUnlockFeed && s.id != "last" {
                 l.append(("\(s.label.lowercased())  \(s.value.lowercased())",
                           s.level == .warn ? Theme.warning : s.level == .fail ? Theme.accent : Theme.textSecondary))
+            }
+            if let prev = UserDefaults.standard.object(forKey: "netrunner.lock.previousUnlockAt") as? Date {
+                l.append(("previous session  \(LockTerminalProbe.ago(prev).lowercased())", Theme.textSecondary))
             }
             return l
         case .graph(let g):
@@ -349,9 +847,23 @@ struct NRPane: View {
             }
             l.append(("draft only · nothing dispatched", Theme.textTertiary))
             return l
+        case .observation(let run):
+            return run.records.flatMap { record -> [(String, Color)] in
+                let resultColor: Color = switch record.state {
+                case .succeeded: Theme.accentGreen
+                case .failed, .interrupted: Theme.warning
+                case .running: Theme.cyan
+                case .ready: Theme.textSecondary
+                }
+                var evidence: [(String, Color)] = [("\(record.state.title)  \(record.step.reviewDescription)", resultColor)]
+                if let output = record.output { evidence.append((output, Theme.textSecondary)) }
+                return evidence
+            }
         case .empty:
             return [("no session", Theme.textTertiary),
-                    ("link a Claude Code, ChatGPT or ARC session in Settings", Theme.textTertiary)]
+                    ("Start a conversation with Stella to fill this column.", Theme.textTertiary)]
+        case .session, .arc:
+            return []
         }
     }
 
@@ -369,98 +881,319 @@ struct NRPane: View {
     }
 
     @ViewBuilder private var mapBody: some View {
-        if case .graph(let g) = source {
-            NRWebGraph(graph: g)
-        } else {
-            Text("No plan yet. Ask Stella to draft one.")
-                .font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
-                .multilineTextAlignment(.center).padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        switch source {
+        case .graph(let g):
+            NRWebGraph(model: .plan(g), openPlan: openPlan, initialSelection: initialMapSelection,
+                       onInitialSelection: onInitialMapSelection)
+                .id(g.id)
+        case .observation(let run):
+            NRWebGraph(model: .observation(run)).id(run.id)
+        case .session(let session):
+            NRWebGraph(model: .environment(graphs: [], sessions: [session], connections: connections), openPlan: openPlan)
+        case .arc: NRWebGraph(model: environment, openPlan: openPlan, initialSelection: "arc")
+        case .device, .empty: NRWebGraph(model: environment, openPlan: openPlan)
+        }
+    }
+}
+
+private struct NRSessionTranscript: View {
+    let session: ChatSessionSummary
+    let engine: AgentEngine
+    @State private var savedItems: [DisplayItem] = []
+
+    private struct Revision: Equatable {
+        let summary: ChatSessionSummary
+        let isCurrent: Bool
+    }
+
+    private var isCurrent: Bool { engine.sessionStore.currentSessionID == session.id }
+
+    private var items: [DisplayItem] {
+        if isCurrent {
+            return buildDisplayItems(from: engine.messages, isProcessing: engine.isProcessing)
+        }
+        return savedItems
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(items) { item in
+                        switch item {
+                        case .user(let message):
+                            let text = message.content.isEmpty ? "Attachment" : message.content
+                            entry("You", text)
+                        case .response(let response):
+                            if let text = response.responseText { entry("Stella", text) }
+                        }
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("Open in Stella") {
+                NotificationCenter.default.post(name: .nrOpenSession, object: nil, userInfo: ["id": session.id])
+            }
+            .font(.system(size: 15, weight: .medium))
+            .frame(minHeight: 44)
+        }
+        .task(id: Revision(summary: session, isCurrent: isCurrent)) {
+            guard !isCurrent else { return }
+            let messages = engine.sessionStore.loadSessionRecord(id: session.id)?.messages ?? []
+            savedItems = buildDisplayItems(from: messages, isProcessing: false)
+        }
+    }
+
+    private func entry(_ speaker: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(speaker).font(Theme.mono(12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+            Text(text).font(Theme.mono(12)).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
         }
     }
 }
 
 // MARK: - Cyberdeck Map (web graph)
 
-struct NRWebGraph: View {
-    let graph: NetRunnerGoalGraph
+enum NRWebKind { case center, cluster, start, plan, sub, end, item, absent }
+enum NRWebStyle: Hashable { case hierarchy, link, execution, conditional, feedback }
 
-    private struct GNode: Identifiable { let id: UUID; let title: String; let kind: Kind; let node: NetRunnerGraphNode? }
-    private enum Kind { case objective, start, middle, sub, end }
-    private struct GEdge { let a: UUID; let b: UUID; let style: Style }
-    private enum Style { case link, execution, conditional, feedback }
+struct NRWebNode: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let kind: NRWebKind
+    var label: String
+    var detail: String = ""
+    var state: String? = nil
+    var parent: String? = nil
+    var sessionID: UUID? = nil
+    var planID: UUID? = nil
+}
 
-    @State private var pos: [UUID: CGPoint] = [:]
-    @State private var dragOrigin: [UUID: CGPoint] = [:]
-    @State private var selected: UUID?
-    @State private var collapsed: Set<UUID> = []
-    @State private var scale: CGFloat = 1
-    @State private var baseScale: CGFloat = 1
-    @State private var pan: CGSize = .zero
-    @State private var basePan: CGSize = .zero
+struct NRWebEdge: Hashable {
+    let a: String
+    let b: String
+    let style: NRWebStyle
+    var directed = false
+}
 
-    private var objectiveID: UUID { graph.id }
+struct NRMapConnections {
+    let localModelName: String?
+    let savedModels: [NetRunnerSetupProvider: String]
+    let providerInferenceAllowed: Bool
+    let arcConfigured: Bool
+    let arcAllowed: Bool
+}
 
-    private var allNodes: [GNode] {
-        var n = [GNode(id: objectiveID, title: graph.title, kind: .objective, node: nil)]
-        for g in graph.nodes {
-            let k: Kind = g.kind == .start ? .start : g.kind == .end ? .end : (g.parent == nil ? .middle : .sub)
-            n.append(GNode(id: g.id, title: g.title, kind: k, node: g))
+struct NRWebModel: Equatable {
+    let title: String
+    var nodes: [NRWebNode]
+    var edges: [NRWebEdge]
+
+    static func observation(_ plan: StellaPlan) -> NRWebModel {
+        let title = "Observation run"
+        let center = NRWebNode(id: "run:" + plan.id.uuidString, title: title, kind: .center, label: "EXECUTION",
+                               detail: "\(plan.records.filter { $0.state == .succeeded }.count) of \(plan.records.count) observations completed.")
+        var nodes = [center]
+        var edges: [NRWebEdge] = []
+        for record in plan.records {
+            let step = record.step
+            let achieved = record.state == .succeeded && step.hasGoal
+            let label = achieved ? "GOAL PASSED" : step.hasGoal ? "GOAL CHECK" : "OBSERVATION"
+            let detail = ([step.reviewDescription] + (record.output.map { [$0] } ?? [])).joined(separator: "\n")
+            nodes.append(NRWebNode(id: step.id, title: step.id, kind: .item, label: label,
+                                   detail: detail, state: record.state.rawValue))
+            if step.dependencies.isEmpty {
+                edges.append(NRWebEdge(a: center.id, b: step.id, style: .hierarchy))
+            }
+            for dependency in step.dependencies {
+                edges.append(NRWebEdge(a: dependency, b: step.id, style: .execution, directed: true))
+            }
         }
-        return n
+        return NRWebModel(title: title, nodes: nodes, edges: edges)
     }
 
-    private var hidden: Set<UUID> {
-        var h = Set<UUID>()
-        var frontier = collapsed
-        while !frontier.isEmpty {
-            let kids = Set(graph.nodes.filter { $0.parent.map(frontier.contains) ?? false }.map(\.id))
-            frontier = kids.subtracting(h); h.formUnion(kids)
+    /// A goal graph: objective at the center, start/plan/subplan/end around it, typed links.
+    static func plan(_ g: NetRunnerGoalGraph) -> NRWebModel {
+        let center = "objective"
+        var nodes = [NRWebNode(id: center, title: g.title, kind: .center, label: "OBJECTIVE")]
+        var edges: [NRWebEdge] = []
+        for n in g.nodes {
+            let k: NRWebKind = n.kind == .start ? .start : n.kind == .end ? .end : (n.parent == nil ? .plan : .sub)
+            let label = (k == .start ? "STARTING CONDITION" : k == .end ? "END CONDITION" : k == .plan ? "PLAN" : "SUBPLAN")
+            var detail = n.plan
+            if !n.acceptance.isEmpty { detail += (detail.isEmpty ? "" : "\n") + "Done when: " + n.acceptance }
+            nodes.append(NRWebNode(id: n.id.uuidString, title: n.title, kind: k, label: label, detail: detail,
+                                   state: n.state.rawValue, parent: n.parent?.uuidString))
+            edges.append(NRWebEdge(a: n.parent?.uuidString ?? center, b: n.id.uuidString, style: .hierarchy))
         }
-        return h
-    }
-
-    private var allEdges: [GEdge] {
-        var e: [GEdge] = []
-        for g in graph.nodes {
-            e.append(GEdge(a: g.parent ?? objectiveID, b: g.id, style: .link))
-        }
-        for x in graph.edges {
-            let s: Style
-            switch x.condition {
+        for e in g.edges {
+            let s: NRWebStyle
+            switch e.condition {
             case .advance: s = .execution
             case .dependency: s = .link
             case .success: s = .conditional
             case .failure, .reassess: s = .feedback
             }
-            e.append(GEdge(a: x.from, b: x.to, style: s))
+            edges.append(NRWebEdge(a: e.from.uuidString, b: e.to.uuidString, style: s, directed: true))
         }
-        return e
+        return NRWebModel(title: g.title, nodes: nodes, edges: edges)
+    }
+
+    /// The whole environment, built only from what exists on this iPhone.
+    static func environment(graphs: [NetRunnerGoalGraph], sessions: [ChatSessionSummary],
+                            connections: NRMapConnections) -> NRWebModel {
+        var nodes = [NRWebNode(id: "netrunner", title: "NetRunner", kind: .center, label: "ENVIRONMENT",
+                               detail: "Models, saved connections, and local work on this iPhone.")]
+        var edges: [NRWebEdge] = []
+        func cluster(_ id: String, _ title: String) {
+            nodes.append(NRWebNode(id: id, title: title, kind: .cluster, label: "CLUSTER"))
+            edges.append(NRWebEdge(a: "netrunner", b: id, style: .hierarchy))
+        }
+        cluster("intelligence", "Intelligence")
+        cluster("devices", "Devices")
+        cluster("conversations", "Conversations")
+        cluster("plans", "Plans")
+        cluster("infrastructure", "Infrastructure")
+
+        let localModelName = connections.localModelName
+        nodes.append(NRWebNode(id: "stella", title: "Stella", kind: .item, label: "IPHONE MODEL",
+                               detail: localModelName.map { "\($0) is available on this iPhone." } ?? "Download a local model in Settings.",
+                               state: localModelName == nil ? "missing" : "available"))
+        edges.append(NRWebEdge(a: "intelligence", b: "stella", style: .hierarchy))
+        for provider in NetRunnerSetupProvider.allCases {
+            let id = "model-" + provider.id
+            let model = connections.savedModels[provider]
+            let allowed = connections.providerInferenceAllowed
+            let label = model == nil ? "NOT SET UP" : allowed ? "SAVED MODEL" : "INFERENCE OFF"
+            let detail = model.map { name in
+                allowed ? "\(name) is saved. Availability is checked when used."
+                        : "\(name) is saved. Connected inference is off in Settings."
+            } ?? "Add a model in Model & ARC Setup."
+            nodes.append(NRWebNode(id: id, title: provider.title, kind: model == nil ? .absent : .item,
+                                   label: label, detail: detail))
+            edges.append(NRWebEdge(a: "intelligence", b: id, style: .hierarchy))
+        }
+        nodes.append(NRWebNode(id: "iphone", title: "This iPhone", kind: .item, label: "DEVICE", detail: "Runs Stella and NetRunner's native tools."))
+        edges.append(NRWebEdge(a: "devices", b: "iphone", style: .hierarchy))
+        edges.append(NRWebEdge(a: "stella", b: "iphone", style: .execution))
+        let arcLabel = !connections.arcConfigured ? "NOT SET UP" : connections.arcAllowed ? "GATEWAY SAVED" : "GATEWAY OFF"
+        nodes.append(NRWebNode(id: "arc", title: "ARC", kind: connections.arcConfigured ? .item : .absent,
+                               label: arcLabel, detail: "Check the gateway in Model & ARC Setup. The check is read-only."))
+        edges.append(NRWebEdge(a: "infrastructure", b: "arc", style: .hierarchy))
+
+        for s in sessions.prefix(12) {
+            let id = "s-" + s.id.uuidString
+            nodes.append(NRWebNode(id: id, title: s.title, kind: .item, label: "CONVERSATION",
+                                   detail: s.preview, sessionID: s.id))
+            edges.append(NRWebEdge(a: "conversations", b: id, style: .hierarchy))
+            edges.append(NRWebEdge(a: id, b: "stella", style: .link))
+        }
+        if sessions.isEmpty {
+            nodes.append(NRWebNode(id: "no-sessions", title: "None yet", kind: .absent, label: "CONVERSATIONS", detail: "Talk to Stella to start one."))
+            edges.append(NRWebEdge(a: "conversations", b: "no-sessions", style: .hierarchy))
+        }
+        for g in graphs {
+            let id = "g-" + g.id.uuidString
+            let accepted = g.nodes.filter { $0.state == .accepted }.count
+            nodes.append(NRWebNode(id: id, title: g.title, kind: .plan, label: "PLAN",
+                                   detail: "\(accepted) of \(g.nodes.count) nodes accepted. Draft only, nothing dispatched.",
+                                   planID: g.id))
+            edges.append(NRWebEdge(a: "plans", b: id, style: .hierarchy))
+            edges.append(NRWebEdge(a: id, b: "stella", style: .execution))
+        }
+        if graphs.isEmpty {
+            nodes.append(NRWebNode(id: "no-plans", title: "None yet", kind: .absent, label: "PLANS", detail: "Ask Stella to draft a plan with starting and end conditions."))
+            edges.append(NRWebEdge(a: "plans", b: "no-plans", style: .hierarchy))
+        }
+        return NRWebModel(title: "NetRunner", nodes: nodes, edges: edges)
+    }
+}
+
+struct NRWebGraph: View {
+    let model: NRWebModel
+    var openPlan: ((UUID) -> Void)?
+    var initialSelection: String?
+    var onInitialSelection: (() -> Void)?
+    var selection: Binding<String?>?
+    var showsInspector = true
+
+    @State private var pos: [String: CGPoint] = [:]
+    @State private var dragOrigin: [String: CGPoint] = [:]
+    @State private var internalSelection: String?
+    @State private var collapsed: Set<String> = []
+    @State private var scale: CGFloat = 1
+    @State private var baseScale: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var basePan: CGSize = .zero
+
+    private struct Topology: Equatable {
+        let nodeIDs: Set<String>
+        let edges: Set<NRWebEdge>
+    }
+
+    private var topology: Topology {
+        Topology(nodeIDs: Set(model.nodes.map(\.id)), edges: Set(model.edges))
+    }
+
+    private var selected: String? {
+        if let selection { return selection.wrappedValue }
+        return internalSelection
+    }
+
+    private func select(_ id: String?) {
+        if let selection { selection.wrappedValue = id }
+        else { internalSelection = id }
+    }
+
+    private func revealSelection() {
+        var parent = model.nodes.first { $0.id == selected }?.parent
+        while let id = parent {
+            collapsed.remove(id)
+            parent = model.nodes.first { $0.id == id }?.parent
+        }
+    }
+
+    private var children: [String: [String]] {
+        var result: [String: [String]] = [:]
+        for edge in model.edges where edge.style == .hierarchy {
+            result[edge.a, default: []].append(edge.b)
+        }
+        return result
+    }
+
+    private var hidden: Set<String> {
+        var h = Set<String>()
+        var frontier = Array(collapsed)
+        let kids = children
+        while let f = frontier.popLast() {
+            for child in kids[f] ?? [] where h.insert(child).inserted {
+                frontier.append(child)
+            }
+        }
+        return h
     }
 
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
             let hide = hidden
-            let nodes = allNodes.filter { !hide.contains($0.id) }
-            let edges = allEdges.filter { !hide.contains($0.a) && !hide.contains($0.b) }
+            let nodes = model.nodes.filter { !hide.contains($0.id) }
+            let edges = model.edges.filter { !hide.contains($0.a) && !hide.contains($0.b) }
+            let radii = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, radius($0.kind)) })
             ZStack {
-                Theme.bg
-                    .contentShape(Rectangle())
-                    .onTapGesture { selected = nil }
+                Theme.bg.contentShape(Rectangle()).onTapGesture { select(nil) }
                 Canvas { ctx, _ in
                     for e in edges {
                         guard let a = screen(pos[e.a], size), let b = screen(pos[e.b], size) else { continue }
-                        var p = Path(); p.move(to: a)
-                        if e.style == .feedback {
-                            let m = CGPoint(x: (a.x + b.x) / 2 + (b.y - a.y) * 0.3, y: (a.y + b.y) / 2 - (b.x - a.x) * 0.3)
-                            p.addQuadCurve(to: b, control: m)
-                        } else { p.addLine(to: b) }
+                        let (line, arrow) = edgePaths(e, from: a, to: b, targetRadius: radii[e.b] ?? 0)
                         let on = selected == e.a || selected == e.b
                         let color: Color = e.style == .feedback ? Theme.accent : e.style == .conditional ? Theme.warning : Theme.textSecondary
-                        let dash: [CGFloat] = e.style == .conditional ? [3, 3] : []
-                        ctx.stroke(p, with: .color(color.opacity(on ? 0.9 : (e.style == .link ? 0.25 : 0.5))),
-                                   style: StrokeStyle(lineWidth: on ? 1.2 : 0.8, dash: dash))
+                        let faint = !e.directed && (e.style == .hierarchy || e.style == .link)
+                        let paint = color.opacity(on ? 0.9 : faint ? 0.22 : 0.5)
+                        ctx.stroke(line, with: .color(paint),
+                                   style: StrokeStyle(lineWidth: on ? 1.2 : 0.7, dash: e.style == .conditional ? [3, 3] : []))
+                        if let arrow { ctx.fill(arrow, with: .color(paint)) }
                     }
                 }
                 .allowsHitTesting(false)
@@ -476,11 +1209,51 @@ struct NRWebGraph: View {
                     .onChanged { pan = CGSize(width: basePan.width + $0.translation.width, height: basePan.height + $0.translation.height) }
                     .onEnded { _ in basePan = pan }
             ))
-            .overlay(alignment: .bottom) { inspector }
-            .onAppear { if pos.isEmpty { pos = layout(size) } }
-            .onChange(of: graph) { _, _ in pos = layout(size) }
+            .overlay(alignment: .bottom) { if showsInspector { inspector } }
+            .onAppear {
+                if pos.isEmpty { pos = layout(size) }
+                if let initialSelection {
+                    select(initialSelection)
+                    onInitialSelection?()
+                }
+                revealSelection()
+            }
+            .onChange(of: selected) { _, _ in revealSelection() }
+            .onChange(of: topology) { _, _ in pos = layout(size) }
+            .onChange(of: size) { _, s in pos = layout(s) }
             .clipped()
         }
+    }
+
+    private func edgePaths(_ edge: NRWebEdge, from a: CGPoint, to b: CGPoint,
+                           targetRadius: CGFloat) -> (Path, Path?) {
+        var line = Path()
+        line.move(to: a)
+        let approach: CGPoint
+        if edge.a == edge.b {
+            approach = CGPoint(x: b.x + 28, y: b.y - 34)
+            line.addCurve(to: b, control1: CGPoint(x: a.x - 28, y: a.y - 34), control2: approach)
+        } else if edge.style == .feedback {
+            approach = CGPoint(x: (a.x + b.x) / 2 + (b.y - a.y) * 0.3,
+                               y: (a.y + b.y) / 2 - (b.x - a.x) * 0.3)
+            line.addQuadCurve(to: b, control: approach)
+        } else {
+            approach = a
+            line.addLine(to: b)
+        }
+        let dx = b.x - approach.x, dy = b.y - approach.y
+        let length = hypot(dx, dy)
+        let gap = targetRadius + 6
+        guard edge.directed, length > gap + 5 else { return (line, nil) }
+        let ux = dx / length, uy = dy / length
+        let tip = CGPoint(x: b.x - gap * ux, y: b.y - gap * uy)
+        let base = CGPoint(x: tip.x - 5 * ux, y: tip.y - 5 * uy)
+        var arrow = Path()
+        arrow.move(to: tip)
+        arrow.addLine(to: CGPoint(x: base.x - 2.5 * uy, y: base.y + 2.5 * ux))
+        arrow.addLine(to: CGPoint(x: base.x + 2.5 * uy, y: base.y - 2.5 * ux))
+        arrow.closeSubpath()
+        return (line, arrow)
     }
 
     private func screen(_ p: CGPoint?, _ size: CGSize) -> CGPoint? {
@@ -488,75 +1261,105 @@ struct NRWebGraph: View {
         return CGPoint(x: size.width / 2 + p.x * scale + pan.width, y: size.height / 2 + p.y * scale + pan.height)
     }
 
-    private func radius(_ k: Kind) -> CGFloat {
-        switch k { case .objective: return 9; case .middle: return 6; case .start, .end: return 5.5; case .sub: return 4 }
-    }
-
-    private func color(_ n: GNode) -> Color {
-        if n.node?.state == .blocked || n.node?.state == .rejected { return Theme.warning }
-        if n.node?.state == .accepted { return Theme.accentGreen }
-        switch n.kind {
-        case .objective, .end: return Theme.textPrimary
-        case .start: return Theme.accentGreen.opacity(0.85)
-        case .middle: return Theme.textSecondary
-        case .sub: return Theme.textTertiary
+    private func radius(_ k: NRWebKind) -> CGFloat {
+        switch k {
+        case .center: return 9
+        case .cluster, .plan: return 6
+        case .start, .end, .item: return 5
+        case .sub, .absent: return 4
         }
     }
 
-    private func nodeView(_ n: GNode) -> some View {
+    private func color(_ n: NRWebNode) -> Color {
+        switch n.state {
+        case "blocked", "rejected", "missing", "failed", "interrupted": return Theme.warning
+        case "accepted", "succeeded": return Theme.accentGreen
+        case "running": return Theme.cyan
+        default: break
+        }
+        switch n.kind {
+        case .center, .end, .cluster: return Theme.textPrimary
+        case .start: return Theme.accentGreen.opacity(0.85)
+        case .plan, .item: return Theme.textSecondary
+        case .sub, .absent: return Theme.textTertiary
+        }
+    }
+
+    private func nodeView(_ n: NRWebNode) -> some View {
         let r = radius(n.kind)
         let on = selected == n.id
-        let hasKids = graph.nodes.contains { $0.parent == n.id }
-        return VStack(spacing: 4) {
-            ZStack {
-                if n.kind == .end {
-                    Circle().strokeBorder(color(n), lineWidth: 1.2).frame(width: r * 2, height: r * 2)
-                } else {
-                    Circle().fill(color(n)).frame(width: r * 2, height: r * 2)
-                }
-                if on { Circle().strokeBorder(Theme.accent, lineWidth: 1.2).frame(width: r * 2 + 8, height: r * 2 + 8) }
-                if collapsed.contains(n.id) {
-                    Circle().strokeBorder(Theme.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                        .frame(width: r * 2 + 8, height: r * 2 + 8)
-                }
+        let hollow = n.kind == .end || n.kind == .absent
+        return ZStack {
+            if hollow {
+                Circle().strokeBorder(color(n), style: StrokeStyle(lineWidth: 1.1, dash: n.kind == .absent ? [2, 2] : []))
+                    .frame(width: r * 2, height: r * 2)
+            } else {
+                Circle().fill(color(n)).frame(width: r * 2, height: r * 2)
             }
-            Text(n.title)
-                .font(.system(size: n.kind == .objective ? 12 : 10, weight: n.kind == .objective ? .semibold : .regular))
-                .foregroundStyle(on || n.kind == .objective ? Theme.textPrimary : Theme.textSecondary)
-                .lineLimit(1).fixedSize()
+            if on { Circle().strokeBorder(Theme.accent, lineWidth: 1.2).frame(width: r * 2 + 8, height: r * 2 + 8) }
+            if collapsed.contains(n.id) {
+                Circle().strokeBorder(Theme.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    .frame(width: r * 2 + 8, height: r * 2 + 8)
+            }
         }
-        .padding(10)
-        .contentShape(Rectangle())
+        .frame(width: 120, height: 44)
+        .overlay {
+            Text(n.title)
+                .font(.system(size: n.kind == .center ? 12 : n.kind == .cluster ? 11 : 10,
+                              weight: n.kind == .center || n.kind == .cluster ? .semibold : .regular))
+                .foregroundStyle(on || n.kind == .center ? Theme.textPrimary : n.kind == .absent ? Theme.textTertiary : Theme.textSecondary)
+                .lineLimit(1)
+                .offset(y: r + 12)
+        }
+        .contentShape(CyberdeckNodeHitArea(labelOffset: r + 12))
         .onTapGesture(count: 2) {
-            guard hasKids else { return }
+            guard !(children[n.id] ?? []).isEmpty else { return }
             if collapsed.contains(n.id) { collapsed.remove(n.id) } else { collapsed.insert(n.id) }
         }
-        .onTapGesture { selected = n.id }
+        .onTapGesture { select(n.id) }
         .highPriorityGesture(DragGesture(minimumDistance: 6)
             .onChanged { v in
-                guard n.kind != .objective else { return }
+                guard n.kind != .center else { return }
                 let origin = dragOrigin[n.id] ?? pos[n.id] ?? .zero
                 dragOrigin[n.id] = origin
                 pos[n.id] = CGPoint(x: origin.x + v.translation.width / scale, y: origin.y + v.translation.height / scale)
             }
             .onEnded { _ in dragOrigin[n.id] = nil })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(n.title), \(n.node?.state.rawValue ?? "objective")")
+        .accessibilityLabel("\(n.title), \(n.label.lowercased())")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { select(n.id) }
+    }
+
+    private struct CyberdeckNodeHitArea: Shape {
+        let labelOffset: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.addRect(CGRect(x: rect.midX - 22, y: rect.midY - 22, width: 44, height: 44))
+            path.addRect(CGRect(x: rect.minX, y: rect.midY + labelOffset - 8, width: rect.width, height: 16))
+            return path
+        }
     }
 
     @ViewBuilder private var inspector: some View {
-        if let id = selected, let n = allNodes.first(where: { $0.id == id }) {
+        if let id = selected, !hidden.contains(id), let n = model.nodes.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(kindLabel(n)).font(Theme.mono(10, weight: .medium)).tracking(1.4).foregroundStyle(Theme.textTertiary)
-                Text(n.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                if let g = n.node {
-                    if !g.plan.isEmpty { Text(g.plan).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(3) }
-                    if !g.acceptance.isEmpty { Text("Done when: " + g.acceptance).font(.system(size: 12)).foregroundStyle(Theme.textTertiary).lineLimit(2) }
+                Text(n.label + (n.state.map { " · " + $0.uppercased() } ?? ""))
+                    .font(Theme.mono(10, weight: .medium)).tracking(1.4).foregroundStyle(Theme.textTertiary)
+                Text(n.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(2)
+                if !n.detail.isEmpty {
+                    Text(n.detail).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(4)
                 }
                 HStack(spacing: 18) {
-                    link("Challenge") { ask("Challenge \"\(n.title)\" in the \(graph.title) plan. What could be wrong, and what would prove it?") }
-                    link("Revise with Stella") { ask("Help me revise \"\(n.title)\" in the \(graph.title) plan. Ask me what should change.") }
+                    if let sid = n.sessionID {
+                        link("Open") { NotificationCenter.default.post(name: .nrOpenSession, object: nil, userInfo: ["id": sid]) }
+                    }
+                    if let id = n.planID, let openPlan {
+                        link("Open Plan") { openPlan(id) }
+                    }
+                    link("Challenge") { ask("Challenge \"\(n.title)\" in \(model.title). What could be wrong, and what would prove it?") }
+                    link("Ask Stella") { ask("Tell me about \"\(n.title)\" in \(model.title) and what it depends on.") }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -564,18 +1367,6 @@ struct NRWebGraph: View {
             .background(Theme.bgElevated)
             .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
         }
-    }
-
-    private func kindLabel(_ n: GNode) -> String {
-        let k: String
-        switch n.kind {
-        case .objective: k = "OBJECTIVE"
-        case .start: k = "STARTING CONDITION"
-        case .middle: k = "PLAN"
-        case .sub: k = "SUBPLAN"
-        case .end: k = "END CONDITION"
-        }
-        return n.node.map { "\(k) · \($0.state.rawValue.uppercased())" } ?? k
     }
 
     private func link(_ t: String, _ a: @escaping () -> Void) -> some View {
@@ -588,20 +1379,22 @@ struct NRWebGraph: View {
     }
 
     /// Deterministic force-directed layout, origin at the canvas center.
-    private func layout(_ size: CGSize) -> [UUID: CGPoint] {
-        let nodes = allNodes
-        let edges = allEdges
-        let span = max(120, min(size.width, size.height) * 0.36)
-        var p: [UUID: CGPoint] = [:]
+    private func layout(_ size: CGSize) -> [String: CGPoint] {
+        let nodes = model.nodes
+        let edges = model.edges
+        let span = max(120, min(size.width, size.height) * 0.38)
+        var p: [String: CGPoint] = [:]
         for (i, n) in nodes.enumerated() {
-            if n.kind == .objective { p[n.id] = .zero; continue }
+            if n.kind == .center { p[n.id] = .zero; continue }
             let a = Double(i) * 2.399963
             let r = span * CGFloat(0.35 + 0.65 * Double(i) / Double(max(1, nodes.count)))
             p[n.id] = CGPoint(x: CGFloat(cos(a)) * r, y: CGFloat(sin(a)) * r)
         }
-        let ideal = span * 0.42
-        for _ in 0..<260 {
-            var f: [UUID: CGPoint] = [:]
+        let ideal = span * (nodes.count > 14 ? 0.42 : nodes.count > 8 ? 0.56 : 0.75)
+        let horizontalInset = min(64, size.width * 0.25)
+        let verticalInset = min(40, size.height * 0.25)
+        for _ in 0..<280 {
+            var f: [String: CGPoint] = [:]
             for i in 0..<nodes.count {
                 for j in (i + 1)..<nodes.count {
                     let a = p[nodes[i].id]!, b = p[nodes[j].id]!
@@ -620,11 +1413,14 @@ struct NRWebGraph: View {
                 f[e.a, default: .zero].x += dx / d * k; f[e.a, default: .zero].y += dy / d * k
                 f[e.b, default: .zero].x -= dx / d * k; f[e.b, default: .zero].y -= dy / d * k
             }
-            for n in nodes where n.kind != .objective {
+            for n in nodes where n.kind != .center {
                 var q = p[n.id]!
                 let fv = f[n.id] ?? .zero
                 q.x += max(-5, min(5, fv.x - q.x * 0.01))
                 q.y += max(-5, min(5, fv.y - q.y * 0.01))
+                // keep inside the visible canvas
+                q.x = max(-size.width / 2 + horizontalInset, min(size.width / 2 - horizontalInset, q.x))
+                q.y = max(-size.height / 2 + verticalInset, min(size.height / 2 - verticalInset, q.y))
                 p[n.id] = q
             }
         }
@@ -634,59 +1430,211 @@ struct NRWebGraph: View {
 
 // MARK: - Stella's opening (Human Node, local evidence only)
 
-struct StellaBriefingView: View {
-    let engine: AgentEngine
-    let onPrompt: (String) -> Void
-    let onOpenModels: () -> Void
-    @StateObject private var work = NRWorkspaceModel()
+struct StellaBriefingSummary {
+    let previousUnlock: Date?
+    let activity: [Date]
+    let dataUnavailable: Bool
 
-    private var previous: Date? { UserDefaults.standard.object(forKey: "netrunner.lock.previousUnlockAt") as? Date }
-    private var modelInstalled: Bool { engine.modelCanLoad(engine.catalog.selectedModel.id) }
-    private var lastConversation: ChatSessionSummary? {
-        engine.sessionStore.sessionSummaries
-            .filter { $0.id != engine.sessionStore.currentSessionID }
-            .max(by: { $0.updatedAt < $1.updatedAt })
+    var latestActivity: Date? { activity.max() }
+
+    var headline: String {
+        if dataUnavailable { return "Some saved activity couldn’t be read." }
+        guard let previousUnlock else {
+            return activity.isEmpty ? "No saved activity yet." : "Recent activity on this iPhone."
+        }
+        return activity.contains { $0 > previousUnlock }
+            ? "There’s new activity since your last unlock."
+            : "No new activity since your last unlock."
+    }
+}
+
+struct StellaBriefingView: View {
+    private struct Refresh: Equatable {
+        let phase: ScenePhase
+        let revision: Int
     }
 
-    private var heading: String { previous == nil ? "Hi, I'm Stella." : "Welcome back." }
+    let engine: AgentEngine
+    var dismissBriefing: (() -> Void)?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var latestDecision: StellaMemoryNote?
+    @State private var latestRun: StellaPlan?
+    @State private var availableRunDates: [UUID: Date] = [:]
+    @State private var runsUnavailable = false
+    @State private var refreshRevision = 0
+    @State private var readingDecision: StellaMemoryNote?
+    @State private var openRunAfterDismiss: UUID?
+    @State private var loaded = false
+    @State private var dataUnavailable = false
 
-    private var update: String {
-        if !modelInstalled { return "I can't think on this iPhone yet because my model isn't downloaded." }
-        var parts: [String] = []
-        if !work.graphs.isEmpty {
-            parts.append("You have \(work.graphs.count) plan\(work.graphs.count == 1 ? "" : "s") drafted. Nothing is running.")
+    private var previous: Date? { UserDefaults.standard.object(forKey: "netrunner.lock.previousUnlockAt") as? Date }
+    private var compact: Bool { dismissBriefing != nil }
+    private var lastConversation: ChatSessionSummary? {
+        engine.sessionStore.sessionSummaries.max(by: { $0.updatedAt < $1.updatedAt })
+    }
+    private var summary: StellaBriefingSummary {
+        StellaBriefingSummary(previousUnlock: previous,
+                             activity: [lastConversation?.updatedAt, latestDecision?.created, latestRun?.updated].compactMap { $0 },
+                             dataUnavailable: dataUnavailable)
+    }
+
+    private var sentence: String {
+        guard loaded || dataUnavailable else { return "Checking saved activity…" }
+        if let previous, !dataUnavailable, !summary.activity.contains(where: { $0 > previous }) {
+            let since = Calendar.current.isDateInToday(previous)
+                ? previous.formatted(.dateTime.hour().minute())
+                : previous.formatted(date: .abbreviated, time: .shortened)
+            return "No new chat, decision, or run updates since " + since + ". What should we focus on?"
         }
-        if let last = lastConversation { parts.append("We last talked about \u{201C}\(last.title)\u{201D}.") }
-        if parts.isEmpty { parts.append("Nothing new has reached me. No projects are linked yet.") }
-        return parts.joined(separator: " ")
+        return summary.headline
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(heading)
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(update)
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-            if !modelInstalled {
-                Button(action: onOpenModels) {
-                    Text("Download model").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.accent)
-                }.buttonStyle(.plain)
-            } else {
-                Text("What should we focus on?")
-                    .font(.system(size: 17))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(sentence)
+                    .font(.body)
                     .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let dismissBriefing {
+                    Button(action: dismissBriefing) {
+                        Image(systemName: "xmark")
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss briefing")
+                }
             }
-            Spacer()
+            featuredActivity
+            if !compact { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 48)
+        .padding(.horizontal, compact ? 0 : 28)
+        .padding(.vertical, compact ? 6 : 28)
         .frame(maxWidth: 680, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .task { await work.reload() }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onReceive(NotificationCenter.default.publisher(for: .nrSavedKnowledge)
+            .merge(with: NotificationCenter.default.publisher(for: .nrObservationRunsChanged))
+            .receive(on: RunLoop.main)) { _ in refreshRevision += 1 }
+        .task(id: Refresh(phase: scenePhase, revision: refreshRevision)) {
+            if scenePhase == .active { await load() }
+        }
+        .sheet(item: $readingDecision, onDismiss: {
+            if let openRunAfterDismiss { openEvidence(openRunAfterDismiss) }
+            openRunAfterDismiss = nil
+        }) { decision in
+            if let evidence = decision.evidence {
+                NavigationStack {
+                    List {
+                        Section("Recorded " + decision.created.formatted(date: .abbreviated, time: .shortened)) {
+                            Text(decision.text).textSelection(.enabled)
+                        }
+                        Section("Evidence at the time") {
+                            Text("Run saved " + evidence.updated.formatted()).font(.caption)
+                            ForEach(Array(evidence.checks.enumerated()), id: \.offset) { _, check in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(check.observation + " · " + check.state.title)
+                                    if let result = check.verificationSummary {
+                                        Text(result).font(.caption).foregroundStyle(.secondary)
+                                    } else {
+                                        Text("Only the check status was saved.")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            if runsUnavailable {
+                                Text("The live observation store is unavailable.")
+                            } else if let updated = availableRunDates[evidence.runID] {
+                                Button(updated == evidence.updated ? "Open linked run" : "Open current run, updated since this decision") {
+                                    openRunAfterDismiss = evidence.runID
+                                    readingDecision = nil
+                                }
+                            } else {
+                                Text("The original run is no longer saved on this iPhone.")
+                            }
+                        }
+                    }
+                    .navigationTitle(decision.title)
+                    .toolbar { Button("Done") { readingDecision = nil } }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var featuredActivity: some View {
+        let chat = engine.sessionStore.sessionSummaries
+            .filter { $0.id != engine.sessionStore.currentSessionID }
+            .max { $0.updatedAt < $1.updatedAt }
+        let newest = [latestDecision?.created, latestRun?.updated, chat?.updatedAt].compactMap { $0 }.max()
+        if let decision = latestDecision, decision.evidence != nil, decision.created == newest {
+            activityButton(decision.title, detail: "Decision · " + decision.created.formatted(date: .abbreviated, time: .omitted)) {
+                readingDecision = decision
+            }
+        } else if let run = latestRun, run.updated == newest {
+            activityButton("Observation run", detail: run.updated.formatted(date: .abbreviated, time: .shortened)) {
+                openEvidence(run.id)
+            }
+        } else if let chat {
+            activityButton(chat.title, detail: "Resume conversation") {
+                NotificationCenter.default.post(name: .nrOpenSession, object: nil, userInfo: ["id": chat.id])
+            }
+        }
+    }
+
+    private func activityButton(_ title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(detail).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            .padding(12)
+            .frame(minHeight: 44)
+            .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openEvidence(_ id: UUID) {
+        NotificationCenter.default.post(name: .nrOpenObservationRun, object: nil, userInfo: ["id": id])
+    }
+
+    private func load() async {
+        do {
+            let ticket = try StellaAppLock.sessionTicket()
+            var lostSource = false
+            let notes: [StellaMemoryNote]
+            let runs: [StellaPlan]
+            do { notes = try await StellaKnowledgeStore.shared.notes() }
+            catch { notes = []; lostSource = true }
+            let runLoadFailed: Bool
+            do { runs = try await StellaPlanStore.shared.list(); runLoadFailed = false }
+            catch { runs = []; lostSource = true; runLoadFailed = true }
+            try Task.checkCancellation()
+            try StellaAppLock.validateTicket(ticket)
+            if let readingDecision, !notes.contains(where: { $0.id == readingDecision.id }) {
+                self.readingDecision = nil
+            }
+            latestDecision = notes.filter { $0.evidence != nil }.max { $0.created < $1.created }
+            latestRun = runs.filter { $0.records.contains(where: { $0.output != nil }) }.max { $0.updated < $1.updated }
+            availableRunDates = Dictionary(runs.map { ($0.id, $0.updated) }, uniquingKeysWith: max)
+            runsUnavailable = runLoadFailed
+            dataUnavailable = lostSource
+            loaded = true
+        } catch is CancellationError {
+            return
+        } catch {
+            latestRun = nil
+            latestDecision = nil
+            readingDecision = nil
+            availableRunDates = [:]
+            runsUnavailable = true
+            loaded = false
+            dataUnavailable = true
+        }
     }
 }
 
@@ -694,6 +1642,7 @@ struct StellaBriefingView: View {
 
 struct NRSettingsView: View {
     @Bindable var engine: AgentEngine
+    let openDestination: (Notification.Name) -> Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
     @State private var authMessage = ""
@@ -703,18 +1652,31 @@ struct NRSettingsView: View {
             List {
                 Section {
                     NavigationLink("Intelligence & Models") { NRIntelligenceSettings(engine: engine) }
-                    NavigationLink("Memory & Knowledge") { NRMemorySettings(engine: engine, close: { dismiss() }) }
+                    NavigationLink("Memory & Knowledge") {
+                        NRMemorySettings(engine: engine, openDestination: openDestination)
+                    }
                     NavigationLink("Voice & Accessibility") { NRVoiceSettings(engine: engine) }
+                } header: {
+                    Text("Stella")
                 }
                 Section {
-                    NavigationLink("ARC & Cloud") { RemoteMacSettingsView(engine: engine) }
+                    NavigationLink("Model & ARC Setup") { NetRunnerSetupView(engine: engine) }
                     NavigationLink("Accounts & Integrations") { SkillsManagerView(engine: engine) }
                     NavigationLink("Devices & Hardware") { NRDevicesSettings() }
+                } header: {
+                    Text("Connections")
                 }
                 Section {
                     NavigationLink("Privacy & Security") { NRPrivacySettings(close: { dismiss() }) }
+                    NavigationLink("Operations Journal") {
+                        ScrollView { NetRunnerOperationsSettings().padding() }
+                            .background(Theme.bg)
+                            .navigationTitle("Operations Journal")
+                    }
                     Toggle("Quickhack Mode", isOn: Binding(get: { quickhackEnabled }, set: setQuickhack))
                         .tint(Theme.accent)
+                } header: {
+                    Text("Security")
                 } footer: {
                     Text(authMessage.isEmpty ? "Adds tools for networks and devices you own or are authorized to test. Off by default." : authMessage)
                 }
@@ -726,6 +1688,9 @@ struct NRSettingsView: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
         .preferredColorScheme(.dark)
+        #if DEBUG
+        .task { await NRSnapshotTour.capturePresentedScreen("5-settings") }
+        #endif
     }
 
     private func setQuickhack(_ on: Bool) {
@@ -765,18 +1730,19 @@ private struct NRIntelligenceSettings: View {
 
 private struct NRMemorySettings: View {
     let engine: AgentEngine
-    let close: () -> Void
+    let openDestination: (Notification.Name) -> Void
     var body: some View {
         List {
             Section {
                 LabeledContent("Conversations", value: "\(engine.sessionStore.sessionSummaries.count)")
-                Button("Open history") {
-                    close()
-                    NotificationCenter.default.post(name: .nrOpenHistory, object: nil)
-                }
-                Button("Plan drafts") {
-                    close()
-                    NotificationCenter.default.post(name: .nrOpenGraphStudio, object: nil)
+                Button("Open history") { openDestination(.nrOpenHistory) }
+                Button("Plan drafts") { openDestination(.nrOpenGraphStudio) }
+                NavigationLink("Decisions & evidence") {
+                    ScrollView {
+                        StellaKnowledgeSettings().padding()
+                    }
+                    .background(Theme.bg)
+                    .navigationTitle("Decisions & Evidence")
                 }
             } footer: { Text("Conversations and plans stay on this iPhone and are excluded from backups.") }
         }
@@ -834,30 +1800,79 @@ private struct NRPrivacySettings: View {
 // MARK: - Debug screenshot tour (evidence capture; DEBUG builds only)
 #if DEBUG
 enum NRSnapshotTour {
+    @MainActor
+    static func captureLockIfRequested() async {
+        guard UserDefaults.standard.bool(forKey: "nrSnapshotTour") else { return }
+        do {
+            try await Task.sleep(for: .seconds(1))
+            guard !StellaAppLock.shared.unlocked else { return }
+            _ = capture("0-lock")
+        } catch {
+            return
+        }
+    }
+
     /// Launch with `-nrSnapshotTour YES`. After the owner unlocks with Face ID, captures
     /// each screen to Documents/nr-snapshots/*.png for `devicectl device copy from`.
     @MainActor
-    static func runIfRequested(setMode: @escaping (NRMode) -> Void, setPage: @escaping (Int) -> Void) async {
+    static func runIfRequested(
+        setMode: (NRMode) -> Void, setPage: (Int) -> Void, showBoard: () -> Void, openSettings: () -> Void
+    ) async {
         guard UserDefaults.standard.bool(forKey: "nrSnapshotTour") else { return }
-        while !StellaAppLock.shared.unlocked { try? await Task.sleep(nanoseconds: 300_000_000) }
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("nr-snapshots", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        func shot(_ name: String) async {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
-                  let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first else { return }
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-            }
-            try? image.pngData()?.write(to: dir.appendingPathComponent(name + ".png"))
+        func shot(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(1500))
+            guard StellaAppLock.shared.unlocked, capture(name) else { throw CancellationError() }
         }
-        await shot("1-stella")
-        setMode(.multi); await shot("2-multi-columns")
-        setPage(0); await shot("3-multi-stella")
-        setMode(.map); await shot("4-map")
-        setMode(.stella)
-        NotificationCenter.default.post(name: .nrOpenSettings, object: nil); await shot("5-settings")
+        do {
+            try await shot("1-stella")
+            setMode(.multi)
+            setPage(1)
+            try await shot("2-multi-columns")
+            setPage(0)
+            try await shot("3-multi-stella")
+            setMode(.map)
+            try await shot("4-map")
+            showBoard()
+            try await shot("4b-board")
+            setMode(.stella)
+            try await Task.sleep(for: .milliseconds(800))
+            guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active else { return }
+            openSettings()
+        } catch {
+            return
+        }
+    }
+
+    @MainActor
+    static func capturePresentedScreen(_ name: String) async {
+        guard UserDefaults.standard.bool(forKey: "nrSnapshotTour") else { return }
+        do {
+            try await Task.sleep(for: .seconds(1))
+            guard StellaAppLock.shared.unlocked else { return }
+            _ = capture(name)
+        } catch {
+            return
+        }
+    }
+
+    @MainActor
+    private static func capture(_ name: String) -> Bool {
+        guard UIApplication.shared.applicationState == .active,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.windows.first(where: \.isKeyWindow) else { return false }
+        let directory = URL.documentsDirectory.appendingPathComponent("nr-snapshots", isDirectory: true)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let data = image.pngData() else { return false }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent(name + ".png"), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 #endif
