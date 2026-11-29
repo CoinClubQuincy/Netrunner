@@ -1,0 +1,26 @@
+# NetRunner Duo — foldable workspace and AI console correction
+
+## Product identity
+Duo is an adaptive NetRunner client for compatible foldable devices, not a second intelligence or independent project/session store. Folded/compact: ordinary NetRunner, Stella-first, voice-only owned UI, existing conversations and capabilities. Unfolded/expanded: automatically reveal Multi-Terminal (parallel AI consoles) with persistent Stella conversation at left and 2–4 side-by-side independent session columns as space permits. Reuse shared session/graph/approval/capability state. Do not lose messages, selected graph, scroll anchors, drafts, approval state or in-flight work during posture changes. A resize, fold or unfold must never trigger execution or repeat dispatch. Retain manual view selection and accessible compact fallback; detect supported platform posture/window changes rather than relying on a hypothetical hardware API.
+
+## Corrected Multi-Terminal semantics (supersedes raw-terminal visual examples)
+Each pane is a modern Claude/LLM working console: readable conversational output, real agent tool activity, changes, tests, contextual evidence, status and compact approval prompts as appropriate. Raw PTY/shell/logs are expandable technical details, not the default visual surface. Do not fake agent responses or progress, or display hidden provider reasoning; use supported summaries/events. Plain typography, matte black, thin separators, restrained red, Kanban-like vertical columns; no permanent dashboards, composer fields or keyboards. Each column has a project/session name and a small Console/Map toggle. Tap to focus/expand, swipe/scroll horizontally, resize where supported. Maintain readable minimum widths; never squeeze four illegible columns into a narrow screen. Folder/session directory accessible from left side.
+
+## Shared Stella control plane
+User speaks to Stella on the left about one or several projects. Stella uses existing ChatGPT planning integration when authorized/available, local reasoning otherwise, splits goals into correct project scopes, identifies dependencies, challenges assumptions and proposes revisions. Human solidifies/modifies/approves via speech and touch; consequential dispatch requires exact approved target, scope and revision. Claude Code on Mac/ARC, JR on ARC or appropriate existing execution adapter receives the approved work. Each session streams actual supported output to its own console; Stella summarizes cross-project status and reconciles evidence. No requirement to independently compose prompts or plans in each session. Preserve session ownership, authority, cancellation and reconnection. Outage continuity requirements remain mandatory.
+
+## Maps
+Every console's Map control shows the same session's interconnected mind-map/web graph: objective, start conditions, nested intermediate plans, evidence, dependencies, end criteria and recursive feedback. Pan, zoom, select, inspect, collapse/expand, touch manipulation, voice revisions through shared Stella. Multiple consoles may show different projections simultaneously. Map/Console switching never creates a new session or changes approved plan state. No linear flowcharts.
+
+## Desktop parity
+Duo should enable primary mobile multitasking across real authorized laptop/ARC/GitHub workflows: plan, review, approve, observe, revise, verify and recover without opening individual provider interfaces. Existing supported adapters are reused. It does not imply all local desktop GUIs, provider conversation history or hardware-specific APIs are automatically accessible. Supported remote screen view is separate.
+
+## A17 — foldable continuity and console acceptance
+1. Establish target foldable hardware and OS, supported posture/window API and app packaging; do not assume the existing iOS binary runs on Android. Test compact and expanded layouts and manual fallback.
+2. Start a real Stella discussion, unfold into 2–4 readable columns, fold back and reopen repeatedly during live streams, draft approval, selected Map and offline/reconnect. Verify exact session/graph state, no lost work or duplicate dispatch.
+3. Speak one multi-project instruction; Stella produces distinct scoped proposals, user revises by speech, approves exact plan, actual supported Mac/ARC sessions receive correct work, results appear in readable AI consoles. No individual prompt composer needed. Verify wrong-target rejection.
+4. Toggle Map independently on each pane while other sessions run; inspect nodes, propose revisions, preserve end conditions and require reapproval when needed. Verify persistence and no cross-project state bleed.
+5. Inspect actual screenshots and interactive behavior folded/unfolded, portrait/landscape, accessibility, permission denial and provider outage. No raw-shell-first layout, keyboard, simulated progress or decorative clutter. Verify real underlying sessions, not mock visual parity.
+6. Record exact device/OS/build, real session IDs/redacted receipts, screenshots, expected/observed behavior and PASS/FAIL/BLOCKED/NOT RUN. Fix and rerun. Hardware not available is BLOCKED, never PASS.
+
+This document changes requirements; it does not certify implementation. Existing A01–A16 and ARC retirement hold remain in force.

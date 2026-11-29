@@ -1,5 +1,7 @@
 # NetRunner final product and acceptance directive — 2026-11-28
 
+**Roadmap entry point (2026-11-29):** [NETRUNNER_MASTER_ROADMAP.md](NETRUNNER_MASTER_ROADMAP.md) consolidates the latest owner direction, local Stella digital-ghost role, operational Authority, universal internet access, milestones and additional acceptance gates A22–A30. This detailed contract remains in force where compatible; do not treat it as a separate competing roadmap.
+
 The NetRunner is the human operator. The NetRunner App is the central technological interface. Stella is the persistent intelligence and operational counterpart across the phone, Duo, Eyes, Watch, and Ears. The relationship between Tony Stark and JARVIS informs how Stella anticipates, challenges, coordinates, and communicates. Stella is the only intelligence the operator interacts with directly. She manages provider selection and exposes destination, scope, progress, and evidence when they matter.
 
 ## Goal
@@ -102,7 +104,8 @@ For every gate capture exact commit/build, device/OS, input/scope, expected and 
 - netrunner-ux-reference-v2.html is useful for layout/interaction but its linear graph is obsolete; this directive governs the graph correction.
 - Both current draft PRs #2 and #3 have successful hosted source/contract and unsigned native build checks at 0b59aa4 and b9da7b9 respectively; these are baseline checks, not evidence of the full product.
 
-## Mandatory additional gate A16— public AI outage continuity
+
+## Mandatory additional gate A16 — public AI outage continuity
 Read NETRUNNER_PROVIDER_ORCHESTRATION.md, section Mandatory provider-independent continuity. Block public inference services in controlled testing and demonstrate locally powered JR completes real engineering work initiated from Stella, resumes interrupted ChatGPT/Claude work from portable checkpoints and actual repo state, repairs a staged ARC fault, continues on local git when GitHub is unavailable, and reconciles safely on restoration. Verify no hidden public inference dependency, no duplicate side effects, no unauthorized scope expansion, and real evidence of source changes/tests. Test ARC-unreachable degradation and independent recovery path. A16 is mandatory for full certification; unsupported capability is BLOCKED, not PASS.
 
 ## Mandatory additional gate A17 — NetRunner Duo
