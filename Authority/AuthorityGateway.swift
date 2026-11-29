@@ -92,6 +92,20 @@ final class AuthorityGateway: @unchecked Sendable {
         return nil
     }
 
+    /// Local, project-less capabilities (Quickhack scans, sensors). Global mandatory
+    /// forbidCapability rules block; every attempt is audited either way.
+    @discardableResult
+    func checkLocal(capability: String, scope: String, actor: String) throws -> String? {
+        let rules = try store.all(AuthorityRule.self).filter {
+            $0.active && $0.projectID == nil && $0.ruleKind == .forbidCapability && $0.mandatory &&
+            ($0.capability == capability || $0.capability == "*" ||
+             ($0.capability.hasSuffix(".*") && capability.hasPrefix(String($0.capability.dropLast(1)))))
+        }
+        let block = rules.first.map { "\(capability) is forbidden by rule \($0.id) v\($0.version)" }
+        try store.appendAudit(actor: actor, subject: "local:" + capability, decision: block == nil ? "allowed" : "blocked", detail: scope)
+        return block
+    }
+
     // MARK: Lifecycle
 
     @discardableResult

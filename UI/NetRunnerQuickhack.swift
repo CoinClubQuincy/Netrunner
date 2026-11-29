@@ -240,6 +240,17 @@ struct NRQuickhackView: View {
         .onDisappear { stopAll() }
     }
 
+    /// Local Authority gate: global forbid rules block the scan; every attempt is audited.
+    private func authorityAllows(_ capability: String, scope: String) -> Bool {
+        guard let (_, gateway) = AuthorityRuntime.shared() else {
+            log.add(capability, scope: scope, result: "Blocked: Local Authority unavailable"); return false
+        }
+        if let block = try? gateway.checkLocal(capability: capability, scope: scope, actor: "owner") {
+            log.add(capability, scope: scope, result: "Blocked: " + block); return false
+        }
+        return true
+    }
+
     private func stopAll() {
         let wasRunning = bonjour.running || ble.running
         bonjour.stop(); ble.stop(); nfc.stop()
@@ -275,7 +286,7 @@ struct NRQuickhackView: View {
                     if bonjour.running {
                         bonjour.stop()
                         log.add("Network discovery", scope: "Current network", result: "\(bonjour.found.count) service(s)")
-                    } else { bonjour.start() }
+                    } else if authorityAllows("quickhack.bonjour", scope: "bonjour scan") { bonjour.start() }
                 }
                 .disabled(!networkScopeConfirmed || NetRunnerNetworkPolicy.isolated)
                 if NetRunnerNetworkPolicy.isolated { Text("Offline mode is on. Network tools are disabled.").foregroundStyle(Theme.textTertiary) }
@@ -304,7 +315,7 @@ struct NRQuickhackView: View {
                     if ble.running {
                         ble.stop()
                         log.add("Bluetooth scan", scope: "Nearby", result: "\(ble.found.count) device(s)")
-                    } else { ble.start() }
+                    } else if authorityAllows("quickhack.ble", scope: "ble scan") { ble.start() }
                 }.disabled(!bleScopeConfirmed)
                 if !ble.stateText.isEmpty { Text(ble.stateText).foregroundStyle(Theme.warning) }
             }
@@ -324,7 +335,7 @@ struct NRQuickhackView: View {
     private var nfcView: some View {
         List {
             Section {
-                Button("Read a tag") { nfc.start() }.disabled(!NRHardware.nfcAvailable)
+                Button("Read a tag") { if authorityAllows("quickhack.nfc", scope: "NFC tag read") { nfc.start() } }.disabled(!NRHardware.nfcAvailable)
                 if !nfc.message.isEmpty { Text(nfc.message).foregroundStyle(Theme.warning) }
             } footer: { Text("Reads NDEF records from a 13.56 MHz tag. Writing is not enabled.") }
             if !nfc.records.isEmpty {

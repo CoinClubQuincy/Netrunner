@@ -181,6 +181,12 @@ enum AuthorityTests {
         try Data("not a database".utf8).write(to: bad)
         do { _ = try AuthorityStore(url: bad); require(false, "corrupt") } catch { require(true, "corrupt store refuses to open") }
 
+        // Local capability gate (Quickhack)
+        require(try gw.checkLocal(capability: "quickhack.ble", scope: "nearby", actor: "owner") == nil, "local scan allowed without rule")
+        try store.put(AuthorityRule(id: "no-radio", version: 1, projectID: nil, capability: "quickhack.*", ruleKind: .forbidCapability,
+                                    value: "", mandatory: true, provenance: "owner", approvedBy: "owner", activatedAt: now, revokedAt: nil), actor: "owner")
+        require(try gw.checkLocal(capability: "quickhack.ble", scope: "nearby", actor: "owner")?.contains("no-radio") == true, "wildcard forbid rule blocks local scan")
+        require(try store.auditEvents().contains { $0.subject == "local:quickhack.ble" && $0.decision == "blocked" }, "local scan decisions audited")
         try await gmailTests(dir: dir, now: now)
         print("Authority: \(passed) checks passed")
     }
