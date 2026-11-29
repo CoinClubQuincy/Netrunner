@@ -1833,6 +1833,14 @@ enum NRSnapshotTour {
             guard StellaAppLock.shared.unlocked, capture(name) else { throw CancellationError() }
         }
         do {
+            // The root view now loads behind the lock terminal; wait for the owner's Face ID
+            // unlock (up to 10 minutes) instead of giving up while still locked.
+            var waited = 0
+            while !StellaAppLock.shared.unlocked {
+                guard waited < 600 else { return }
+                try await Task.sleep(for: .seconds(1))
+                waited += 1
+            }
             try await shot("1-stella")
             setMode(.multi)
             setPage(1)
