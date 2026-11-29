@@ -13,7 +13,7 @@ import tempfile
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
-    parser.add_argument("--swift-tests", action="store_true", help="Compile and run standalone pure Swift plan tests.")
+    parser.add_argument("--swift-tests", action="store_true", help="Compile and run standalone Swift contract tests.")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     project = (root / "PhoneClaw.xcodeproj/project.pbxproj").read_text()
@@ -85,7 +85,9 @@ def main():
     for path in ("Tools/NetRunnerGoalGraph.swift", "UI/NetRunnerGraphStudio.swift"):
         if not (root / path).is_file() or Path(path).name + " in Sources" not in project:
             failures.append(path)
-    if "NetRunnerGraphStudio()" not in (root / "UI/ContentView.swift").read_text():
+    content_view = (root / "UI/ContentView.swift").read_text()
+    if (".fullScreenCover(item: $graphStudioRequest)" not in content_view
+            or "NetRunnerGraphStudio(initialPlanID: request.planID)" not in content_view):
         failures.append("Graph Studio main entry")
     if failures:
         print("Source preflight failed: " + ", ".join(failures))
@@ -130,6 +132,17 @@ def main():
             binary = Path(tmp) / "graph-tests"
             result = subprocess.run([swiftc, str(root / "Tools/NetRunnerGoalGraph.swift"),
                                      str(root / "Tests/NetRunnerStandalone/NetRunnerGoalGraphTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-session-tests-") as tmp:
+            binary = Path(tmp) / "session-tests"
+            result = subprocess.run([swiftc, str(root / "Agent/Engine/ChatMessage.swift"),
+                                     str(root / "Agent/Engine/ChatSessionStore.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/ChatSessionContinuityTests.swift"),
+                                     "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)

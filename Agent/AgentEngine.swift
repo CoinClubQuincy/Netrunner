@@ -550,8 +550,7 @@ class AgentEngine {
                 }
             )
 
-            let remote = RemoteInferenceService()
-            remote.endpointResolver = { [lan] modelID in await lan.resolveRemoteModel(modelID) }
+            let remote = RemoteInferenceService(baseURL: nil, remoteModelName: "")
             let foundationModels: (any InferenceService)?
             #if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
             if #available(iOS 27.0, macOS 27.0, *) {
@@ -603,5 +602,9 @@ class AgentEngine {
             config.selectedModelID = replacement.id
             reloadModel()
         }
+    }
+
+    func refreshConfiguredModels() {
+        catalog.setRemoteModels(NetRunnerModelConnections.models)
     }
 }

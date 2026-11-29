@@ -67,6 +67,7 @@ final class RemoteInferenceService: InferenceService {
     // MARK: - Internals
 
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var configuredModelID: String?
     @ObservationIgnored private let session: URLSession
     private static let defaultRemoteContextBudgetTokens = 8192
 
@@ -88,7 +89,8 @@ final class RemoteInferenceService: InferenceService {
         cfg.timeoutIntervalForRequest = 180
         cfg.timeoutIntervalForResource = 600
         cfg.waitsForConnectivity = false
-        self.session = URLSession(configuration: cfg)
+        cfg.httpShouldSetCookies = false
+        self.session = URLSession(configuration: cfg, delegate: NetRunnerRejectRedirects(), delegateQueue: nil)
         self.stats.backend = "remote"
     }
 
@@ -106,6 +108,17 @@ final class RemoteInferenceService: InferenceService {
 
     /// 远程模型没有「加载」概念 —— 刷新配置 + 确认网关可达即视为已加载。
     func load(modelID: String) async throws {
+        configuredModelID = nil
+        if modelID.hasPrefix("remote::setup-") {
+            try await StellaAppLock.requireUnlocked()
+            guard let connection = NetRunnerModelConnections.resolve(modelID) else {
+                throw RemoteInferenceError.notConfigured
+            }
+            configuredModelID = modelID
+            isLoaded = true
+            statusMessage = "Ready · \(connection.provider.title)"
+            return
+        }
         guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { throw ArcBridgeError.disabled }
         isLoading = true
         defer { isLoading = false }
@@ -140,6 +153,7 @@ final class RemoteInferenceService: InferenceService {
             self.streamTask = nil
             self.isGenerating = false
             self.isLoaded = false
+            self.configuredModelID = nil
             self.statusMessage = ""
         }
     }
@@ -208,35 +222,19 @@ final class RemoteInferenceService: InferenceService {
         AsyncThrowingStream { continuation in
             let task = Task { @MainActor [weak self] in
                 guard let self else { continuation.finish(); return }
-                guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { continuation.finish(throwing: ArcBridgeError.disabled); return }
-                guard let baseURL = self.baseURL else {
-                    continuation.finish(throwing: RemoteInferenceError.notConfigured)
-                    return
-                }
-
                 self.isGenerating = true
                 let startTime = CFAbsoluteTimeGetCurrent()
                 var ttftMs: Double?
                 var chunkCount = 0
 
                 do {
-                    var req = URLRequest(url: baseURL.appendingPathComponent("chat/completions"))
-                    req.httpMethod = "POST"
-                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    if let token = self.authToken {
-                        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    let ticket = try StellaAppLock.sessionTicket()
+                    guard let id = self.configuredModelID,
+                          let connection = NetRunnerModelConnections.resolve(id) else {
+                        throw RemoteInferenceError.notConfigured
                     }
-                    let body: [String: Any] = [
-                        "model": self.remoteModelName,
-                        "messages": messages,
-                        "stream": true,
-                        "temperature": Double(self.samplingTemperature),
-                        "top_p": Double(self.samplingTopP),
-                        "max_tokens": self.maxOutputTokens,
-                    ]
-                    req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
+                    let req = try connection.generationRequest(messages: messages, streaming: true,
+                                                               maxTokens: self.maxOutputTokens)
                     let (bytes, response) = try await self.session.bytes(for: req)
                     guard let http = response as? HTTPURLResponse else {
                         throw RemoteInferenceError.unreachable
@@ -245,23 +243,22 @@ final class RemoteInferenceService: InferenceService {
                         throw RemoteInferenceError.httpStatus(http.statusCode)
                     }
 
-                    // SSE：每行 "data: {json}"，[DONE] 收尾。只取 choices[0].delta.content。
+                    var finished = false
                     for try await line in bytes.lines {
-                        if Task.isCancelled { break }
-                        guard line.hasPrefix("data:") else { continue }
-                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                        if payload.isEmpty { continue }
-                        if payload == "[DONE]" { break }
-                        guard let data = payload.data(using: .utf8),
-                              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              let choices = json["choices"] as? [[String: Any]],
-                              let delta = choices.first?["delta"] as? [String: Any],
-                              let content = delta["content"] as? String,
-                              !content.isEmpty else { continue }
-                        if ttftMs == nil { ttftMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000 }
-                        chunkCount += 1
-                        continuation.yield(content)
+                        try Task.checkCancellation()
+                        try StellaAppLock.validateTicket(ticket)
+                        guard NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+                        let update = try NetRunnerStreamUpdate.parse(line, provider: connection.provider)
+                        if let content = update.text, !content.isEmpty {
+                            if ttftMs == nil { ttftMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000 }
+                            chunkCount += 1
+                            continuation.yield(content)
+                        }
+                        if update.finished { finished = true; break }
                     }
+                    try Task.checkCancellation()
+                    try StellaAppLock.validateTicket(ticket)
+                    try NetRunnerStreamUpdate.validateCompletion(finished: finished, chunkCount: chunkCount)
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

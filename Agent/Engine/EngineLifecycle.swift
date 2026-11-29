@@ -94,6 +94,7 @@ extension AgentEngine {
         guard !didSetup else { return }
         didSetup = true
 
+        refreshConfiguredModels()
         installer.refreshInstallStates()
         reconcileSelectedModelIfUnavailable()
         applyModelSelection()
@@ -248,7 +249,7 @@ extension AgentEngine {
 
     @discardableResult
     func applyModelSelection() -> Bool {
-        if config.selectedModelID.hasPrefix("remote::") {
+        if config.selectedModelID.hasPrefix("remote::"), NetRunnerModelConnections.resolve(config.selectedModelID) == nil {
             config.selectedModelID = installedModelID(preferredIDs: []) ?? ModelDescriptor.gemma4E2B.id
         }
         UserDefaults.standard.set(
@@ -263,7 +264,7 @@ extension AgentEngine {
     }
 
     func modelCanLoad(_ modelID: String) -> Bool {
-        guard !modelID.hasPrefix("remote::"), let model = availableModels.first(where: { $0.id == modelID }) else {
+        guard let model = availableModels.first(where: { $0.id == modelID }) else {
             return false
         }
         return modelHasRunnableArtifact(model)
@@ -274,6 +275,7 @@ extension AgentEngine {
             guard let model = availableModels.first(where: { $0.id == modelID }) else {
                 continue
             }
+            guard !model.id.hasPrefix("remote::") else { continue }
             guard modelHasRunnableArtifact(model) else {
                 continue
             }
@@ -289,7 +291,7 @@ extension AgentEngine {
     }
 
     private func modelHasRunnableArtifact(_ model: ModelDescriptor) -> Bool {
-        guard !model.id.hasPrefix("remote::") else { return false }
+        if model.id.hasPrefix("remote::") { return NetRunnerModelConnections.resolve(model.id) != nil }
         if !model.requiresLocalArtifact {
             return true
         }

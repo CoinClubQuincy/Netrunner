@@ -47,7 +47,7 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
             return ""
         }
         return afterLiveModeCover
-            .components(separatedBy: ".fullScreenCover(isPresented: $showConfigurations)")
+            .components(separatedBy: ".fullScreenCover(")
             .first ?? afterLiveModeCover
     }
 
@@ -85,6 +85,15 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(processInput.contains("guardedRouteBlocksModelIntent"))
         XCTAssertTrue(processInput.contains("!guardedRouteBlocksModelIntent"))
         XCTAssertTrue(processInput.contains("guardedRouteDecision?.action == .answerDirectly"))
+    }
+
+    func testCyberdeckQuestionsBypassSkillRoutingAndToolDispatch() throws {
+        let contentView = try source("UI/ContentView.swift")
+        let processInput = try source("Agent/Engine/ProcessInput.swift")
+
+        XCTAssertTrue(contentView.contains("engine.processInput(prompt, replyWithoutTools: true)"))
+        XCTAssertTrue(processInput.contains("let canRouteTextToSkills = !requiresMultimodal && !replyWithoutTools"))
+        XCTAssertTrue(processInput.contains("if !replyWithoutTools, !routeRequiresDirectAnswer, self.parseToolCall(fullText) != nil"))
     }
 
     func testRemoteGatewaySecretsStayOutOfUserDefaultsAndPairingChecksOrigin() throws {
@@ -663,7 +672,7 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
 
         XCTAssertTrue(liveLandSource.contains("struct OpenLiveLandIntent: AppIntent"))
         XCTAssertTrue(liveLandSource.contains("import UIKit"))
-        XCTAssertTrue(liveLandSource.contains("Open PhoneClaw and start LiveLand microphone listening in Dynamic Island."))
+        XCTAssertTrue(liveLandSource.contains("Open NetRunner and start LiveLand microphone listening in Dynamic Island."))
         XCTAssertTrue(liveLandSource.contains("static var openAppWhenRun: Bool = true"))
         XCTAssertTrue(liveLandSource.contains("LiveLaunchRequestStore.requestLiveLandLaunch()"))
         XCTAssertTrue(liveLandSource.contains("final class LiveLandVoiceRuntime"))
@@ -695,9 +704,11 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(liveLandSource.contains("asr.cancelStreaming()"))
         XCTAssertTrue(liveLandSource.contains("setTranscript(text)"))
         XCTAssertTrue(liveLandSource.contains("print(\"[LiveLand] ASR streaming start\")"))
-        XCTAssertTrue(liveLandSource.contains("print(\"[LiveLand] ASR partial:"))
-        XCTAssertTrue(liveLandSource.contains("print(\"[LiveLand] ASR partial correction:"))
-        XCTAssertTrue(liveLandSource.contains("print(\"[LiveLand] ASR full-turn correction:"))
+        XCTAssertTrue(liveLandSource.contains("let transcript = finalTranscript.isEmpty ? partialTranscript : finalTranscript"))
+        let speechLogLines = liveLandSource.split(separator: "\n").filter { $0.contains("print(") && $0.contains("ASR") }
+        XCTAssertFalse(speechLogLines.contains {
+            $0.contains(#"\(text)"#) || $0.contains(#"Transcript)"#) || $0.contains(#"\(transcript)"#)
+        })
         XCTAssertTrue(liveLandSource.contains("print(\"[LiveLand] ASR full-turn start:"))
         XCTAssertTrue(liveLandSource.contains("print(\"[LiveLand] ASR full-turn done:"))
         XCTAssertTrue(liveLandSource.contains("await asr.transcribe(samples: samples)"))
@@ -881,7 +892,7 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertFalse(contentView.contains("guard !engine.isLiveLandTurnActive else { return }"))
         XCTAssertFalse(contentView.contains(".fullScreenCover(isPresented: $showLiveLand)"))
         XCTAssertFalse(contentView.contains("LiveLandSessionView("))
-        XCTAssertTrue(contentView.contains("private func enterLiveLand()"))
+        XCTAssertTrue(contentView.contains("private func enterLiveLand("))
         XCTAssertTrue(contentView.contains("showLiveLand = true"))
         XCTAssertFalse(contentView.contains("LiveWarmPool.shared.cancelPrewarm()"))
         XCTAssertTrue(contentView.contains("await liveLandRuntime.start(agentEngine: engine)"))
@@ -923,7 +934,7 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(route.contains("static var liveLandURL: URL"))
         XCTAssertTrue(route.contains("URL(string: \"\\(scheme)://liveland\")!"))
         XCTAssertTrue(route.contains("if host == \"liveland\" || path == \"liveland\""))
-        XCTAssertTrue(route.contains("private static let pendingLiveLandLaunchKey = \"phoneclaw.pendingLiveLandLaunch\""))
+        XCTAssertTrue(route.contains("private static let pendingLiveLandLaunchKey = \"netrunner.pendingLiveLandLaunch\""))
         XCTAssertTrue(route.contains("requestLiveLandLaunch()"))
         XCTAssertTrue(route.contains("consumeLiveLandLaunchRequest()"))
         XCTAssertTrue(route.contains("requestVoiceLaunch()"))
@@ -973,7 +984,7 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         let widget = try liveLandWidgetSource()
         let infoPlist = try source("LiveLand/Widget/Info.plist")
 
-        XCTAssertTrue(widget.contains("let phoneClawLiveLandLaunchURL = URL(string: \"phoneclaw://liveland\")!"))
+        XCTAssertTrue(widget.contains("let phoneClawLiveLandLaunchURL = URL(string: \"netrunner://liveland\")!"))
         XCTAssertFalse(widget.contains("phoneClawLiveModeLaunchURL"))
         XCTAssertTrue(widget.contains("PhoneClawLiveLandLauncherWidget()"))
         XCTAssertTrue(widget.contains("kind: \"PhoneClawLiveLandLauncherWidget\""))

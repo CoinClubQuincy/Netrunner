@@ -26,6 +26,13 @@ final class GuardedSkillRouterTests: XCTestCase {
         XCTAssertEqual(decision?.reason, "direct_answer")
     }
 
+    func testTellMeAboutDoesNotSuppressExplicitOperationalRequests() {
+        XCTAssertNil(GuardedSkillRouter.route(
+            for: "Tell me about the current system status on my iPhone.",
+            enabledSkillIDs: ["stella-system"]
+        ))
+    }
+
     func testReminderWithTimeRoutesToReminders() {
         let decision = GuardedSkillRouter.route(
             for: "明天上午提醒我给客户发材料",

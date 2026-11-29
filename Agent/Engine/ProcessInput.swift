@@ -16,7 +16,8 @@ extension AgentEngine {
         audio: AudioCaptureSnapshot? = nil,
         replayImageAttachments: [ChatImageAttachment]? = nil,
         attachReplayImagesToMessage: Bool = true,
-        forcedContextAct: DialogueAct? = nil
+        forcedContextAct: DialogueAct? = nil,
+        replyWithoutTools: Bool = false
     ) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayText = trimmed
@@ -83,7 +84,7 @@ extension AgentEngine {
         var requiresMultimodal = !promptAttachments.isEmpty || audioInput != nil
         var imageFollowUpBridgeSummary: String?
         var forceImageFollowUpTextPrompt = false
-        let pendingImageFollowUpContext = !requiresMultimodal ? latestActiveImageFollowUpContext() : nil
+        let pendingImageFollowUpContext = !requiresMultimodal && !replyWithoutTools ? latestActiveImageFollowUpContext() : nil
         var earlyAssistantPlaceholderIndex: Int?
         if pendingImageFollowUpContext != nil {
             messages.append(ChatMessage(role: .assistant, content: "▍"))
@@ -112,14 +113,15 @@ extension AgentEngine {
 
         applySamplingConfig()
 
-        var matchedSkillIdsForTurn = requiresMultimodal
-            ? []
-            : matchedSkillIds(for: normalizedText, allowSticky: false)
+        let canRouteTextToSkills = !requiresMultimodal && !replyWithoutTools
+        var matchedSkillIdsForTurn = canRouteTextToSkills
+            ? matchedSkillIds(for: normalizedText, allowSticky: false)
+            : []
         if !matchedSkillIdsForTurn.isEmpty {
             log("[SkillRouter] source=trigger action=useSkill selected=\(matchedSkillIdsForTurn.joined(separator: ",")) reason=trigger_match")
         }
         var guardedRouteDecision: GuardedSkillRouteDecision?
-        if !requiresMultimodal, matchedSkillIdsForTurn.isEmpty {
+        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty {
             guardedRouteDecision = guardedSkillRouteDecision(for: normalizedText)
             if guardedRouteDecision?.action == .useSkill,
                let skillID = guardedRouteDecision?.skillID {
@@ -128,7 +130,7 @@ extension AgentEngine {
         }
         let guardedRouteBlocksModelIntent = guardedRouteDecision?.action == .answerDirectly
         var ios27RouteDecision: GuardedSkillRouteDecision?
-        if !requiresMultimodal, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent {
+        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent {
             ios27RouteDecision = await ios27FoundationSkillRouteDecision(for: normalizedText)
             if ios27RouteDecision?.action == .useSkill,
                let skillID = ios27RouteDecision?.skillID {
@@ -136,13 +138,14 @@ extension AgentEngine {
             }
         }
         let ios27RouteBlocksModelIntent = ios27RouteDecision?.action == .answerDirectly
-        if !requiresMultimodal, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent, !ios27RouteBlocksModelIntent {
+        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent, !ios27RouteBlocksModelIntent {
             matchedSkillIdsForTurn = await modelIntentRoutedSkillIds(for: normalizedText)
         }
         var allowPreloadedSkillFallbackForTurn = !matchedSkillIdsForTurn.isEmpty
         var forcedToolNameForTurn: String?
-        var suppressStickySkillRoutingForTurn = false
-        if !requiresMultimodal,
+        let routeRequiresDirectAnswer = guardedRouteBlocksModelIntent || ios27RouteBlocksModelIntent
+        var suppressStickySkillRoutingForTurn = routeRequiresDirectAnswer
+        if canRouteTextToSkills,
            !forceImageFollowUpTextPrompt,
            let previousArtifact = latestPriorContextArtifact() {
             let refreshablePreviousToolArtifact = latestRefreshablePriorToolArtifact()
@@ -180,7 +183,8 @@ extension AgentEngine {
                         }
                     }
 
-                    if matchedSkillIdsForTurn.isEmpty,
+                    if !routeRequiresDirectAnswer,
+                       matchedSkillIdsForTurn.isEmpty,
                        decision.targetPreviousResult,
                        decision.act.allowsToolExecution,
                        previousSupportsRefresh,
@@ -188,7 +192,8 @@ extension AgentEngine {
                         matchedSkillIdsForTurn = [previousSkillId]
                         allowPreloadedSkillFallbackForTurn = true
                     }
-                    if decision.targetPreviousResult,
+                    if !routeRequiresDirectAnswer,
+                       decision.targetPreviousResult,
                        (decision.act == .correctParameters || decision.act == .refreshResult),
                        previousSupportsRefresh,
                        !previousToolName.isEmpty {
@@ -207,7 +212,8 @@ extension AgentEngine {
                     }
                 }
             }
-        } else if !requiresMultimodal,
+        } else if canRouteTextToSkills,
+                  !routeRequiresDirectAnswer,
                   matchedSkillIdsForTurn.isEmpty,
                   let stickySkillId = recentActiveSkillId() {
             matchedSkillIdsForTurn = [stickySkillId]
@@ -662,7 +668,7 @@ extension AgentEngine {
                 case .success(let fullText):
                     self.lastTurnRawModelOutputs.append(fullText)
 
-                    if self.parseToolCall(fullText) != nil {
+                    if !replyWithoutTools, !routeRequiresDirectAnswer, self.parseToolCall(fullText) != nil {
                         self.setStreamingMessageContent(at: msgIndex, content: "")
                         self.recordCompletedObservation(plan: textPromptPlan)
                         // Tool chain continues the turn — txn stays .streaming,

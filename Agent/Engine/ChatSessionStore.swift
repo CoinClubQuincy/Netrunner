@@ -50,13 +50,18 @@ final class ChatSessionStore {
     private let sessionsIndexFileName = "sessions_index.json"
     private let saveDebounceInterval: TimeInterval = 0.35
     private let maxPendingSaveInterval: TimeInterval = 3.0
+    private let defaults: UserDefaults
+    private let directoryOverride: URL?
     static let currentSessionDefaultsKey = "PhoneClaw.currentSessionID"
+    private static let emptySessionDefaultsKey = "netrunner.history.emptySessionID"
 
     // MARK: - Init
 
-    init() {
+    init(defaults: UserDefaults = .standard, sessionsDirectory: URL? = nil) {
+        self.defaults = defaults
+        self.directoryOverride = sessionsDirectory
         self.currentSessionID =
-            UUID(uuidString: UserDefaults.standard.string(forKey: Self.currentSessionDefaultsKey) ?? "")
+            UUID(uuidString: defaults.string(forKey: Self.currentSessionDefaultsKey) ?? "")
             ?? UUID()
     }
 
@@ -127,7 +132,9 @@ final class ChatSessionStore {
             try data.write(to: sessionFileURL(for: id), options: .atomic)
             updateSessionSummary(summary)
             persistSessionsIndex()
-            UserDefaults.standard.set(id.uuidString, forKey: Self.currentSessionDefaultsKey)
+            if id == currentSessionID {
+                selectSession(id)
+            }
             _ = directory
         } catch {
             log("[History] save failed: \(error.localizedDescription)")
@@ -159,16 +166,18 @@ final class ChatSessionStore {
             return record.messages
         }
 
+        if defaults.string(forKey: Self.emptySessionDefaultsKey) == currentSessionID.uuidString {
+            return []
+        }
+
         // 尝试恢复最近的 session
         if let first = sessionSummaries.first, let record = loadSessionRecord(id: first.id) {
-            currentSessionID = first.id
-            UserDefaults.standard.set(currentSessionID.uuidString, forKey: Self.currentSessionDefaultsKey)
+            selectSession(first.id)
             return record.messages
         }
 
         // 全新状态
-        currentSessionID = UUID()
-        UserDefaults.standard.set(currentSessionID.uuidString, forKey: Self.currentSessionDefaultsKey)
+        _ = newSession()
         return []
     }
 
@@ -185,9 +194,19 @@ final class ChatSessionStore {
     /// 创建新会话。返回新的 session ID。
     func newSession() -> UUID {
         let newID = UUID()
-        currentSessionID = newID
-        UserDefaults.standard.set(newID.uuidString, forKey: Self.currentSessionDefaultsKey)
+        selectSession(newID, empty: true)
         return newID
+    }
+
+    private func selectSession(_ id: UUID, empty: Bool = false) {
+        if empty {
+            defaults.set(id.uuidString, forKey: Self.emptySessionDefaultsKey)
+        }
+        defaults.set(id.uuidString, forKey: Self.currentSessionDefaultsKey)
+        if !empty {
+            defaults.removeObject(forKey: Self.emptySessionDefaultsKey)
+        }
+        currentSessionID = id
     }
 
     // MARK: - Load Session
@@ -195,8 +214,7 @@ final class ChatSessionStore {
     /// 切换到指定会话。返回消息列表 (nil = session 不存在)。
     func switchToSession(id: UUID) -> [ChatMessage]? {
         guard let record = loadSessionRecord(id: id) else { return nil }
-        currentSessionID = id
-        UserDefaults.standard.set(id.uuidString, forKey: Self.currentSessionDefaultsKey)
+        selectSession(id)
         updateSessionSummary(
             .init(
                 id: record.id,
@@ -223,6 +241,7 @@ final class ChatSessionStore {
         } catch {
             log("[History] delete failed: \(error.localizedDescription)")
         }
+        saveReviewDraft("", for: id, after: nil)
         sessionSummaries.removeAll { $0.id == id }
         persistSessionsIndex()
 
@@ -232,14 +251,77 @@ final class ChatSessionStore {
         cancelPendingSave()
 
         if let next = sessionSummaries.first, let record = loadSessionRecord(id: next.id) {
-            currentSessionID = next.id
-            UserDefaults.standard.set(currentSessionID.uuidString, forKey: Self.currentSessionDefaultsKey)
+            selectSession(next.id)
             return record.messages
         } else {
-            currentSessionID = UUID()
-            UserDefaults.standard.set(currentSessionID.uuidString, forKey: Self.currentSessionDefaultsKey)
+            _ = newSession()
             return []
         }
+    }
+
+    private struct ReviewDraft: Codable {
+        let text: String
+        let previousUserMessageID: UUID?
+    }
+
+    static func boundedReviewDraft(_ text: String) -> String {
+        // Even if JSON escapes every byte, the saved draft fits the 64 KiB read limit.
+        let bytes = text.utf8.prefix(8_000)
+        for trailingBytes in 0...3 {
+            if let draft = String(bytes: bytes.dropLast(trailingBytes), encoding: .utf8) {
+                return draft
+            }
+        }
+        return ""
+    }
+
+    /// Unsent input belongs to one conversation. Keep it out of transcript indexing and backups.
+    func saveReviewDraft(_ text: String, for sessionID: UUID, after previousUserMessageID: UUID?) {
+        let file = reviewDraftURL(for: sessionID)
+        let boundedText = Self.boundedReviewDraft(text)
+        do {
+            if boundedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try FileManager.default.removeItem(at: file)
+                }
+                return
+            }
+            let value = ReviewDraft(text: boundedText, previousUserMessageID: previousUserMessageID)
+            let data = try JSONEncoder().encode(value)
+            var privateDirectory = file.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: privateDirectory, withIntermediateDirectories: true)
+            var options = URLResourceValues()
+            options.isExcludedFromBackup = true
+            try privateDirectory.setResourceValues(options)
+            #if os(iOS)
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            #else
+            try data.write(to: file, options: .atomic)
+            #endif
+        } catch {
+            log("[History] Could not update review draft.")
+        }
+    }
+
+    func reviewDraft(for sessionID: UUID, messages: [ChatMessage]) -> String {
+        let file = reviewDraftURL(for: sessionID)
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 64 * 1024,
+              let data = try? Data(contentsOf: file),
+              let draft = try? JSONDecoder().decode(ReviewDraft.self, from: data) else { return "" }
+        let after = draft.previousUserMessageID
+            .flatMap { id in messages.firstIndex { $0.id == id } }
+            .map { $0 + 1 } ?? 0
+        let reviewed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if messages.dropFirst(after).contains(where: { $0.role == .user && $0.content == reviewed }) {
+            saveReviewDraft("", for: sessionID, after: nil)
+            return ""
+        }
+        return draft.text
+    }
+
+    private func reviewDraftURL(for sessionID: UUID) -> URL {
+        sessionsDirectoryURL().appendingPathComponent("ReviewDrafts", isDirectory: true)
+            .appendingPathComponent(sessionID.uuidString).appendingPathExtension("json")
     }
 
     // MARK: - Summary Generation
@@ -351,6 +433,7 @@ final class ChatSessionStore {
     }
 
     private func sessionsDirectoryURL() -> URL {
+        if let directoryOverride { return directoryOverride }
         let supportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let appDir = supportDir.appendingPathComponent("PhoneClaw", isDirectory: true)
         return appDir.appendingPathComponent(sessionsDirectoryName, isDirectory: true)
