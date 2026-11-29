@@ -33,6 +33,24 @@ final class GuardedSkillRouterTests: XCTestCase {
         ))
     }
 
+    func testExplanatoryQuestionAboutStellaAnswersDirectly() {
+        // Regression 11-29: this routed to stella-system-inspect in the simulator.
+        for q in ["Tell me about \"Stella\" in NetRunner and what it depends on.",
+                  "Give me a concrete example.",
+                  "What does Cyberdeck do?",
+                  "How does Stella decide which model to use?"] {
+            XCTAssertEqual(GuardedSkillRouter.route(for: q.lowercased(), enabledSkillIDs: ["stella-system"])?.action,
+                           .answerDirectly, q)
+        }
+    }
+
+    func testExplanatoryPhrasingWithLiveStateStillRoutes() {
+        for q in ["Tell me about my phone storage.", "Describe the current network.", "What does my calendar look like?"] {
+            XCTAssertNotEqual(GuardedSkillRouter.route(for: q.lowercased(), enabledSkillIDs: ["stella-system", "calendar"])?.action,
+                              .answerDirectly, q)
+        }
+    }
+
     func testReminderWithTimeRoutesToReminders() {
         let decision = GuardedSkillRouter.route(
             for: "明天上午提醒我给客户发材料",

@@ -74,10 +74,22 @@ enum GuardedSkillRouter {
     }
 
     private static func directAnswerRequest(_ text: String) -> Bool {
-        guard containsAny(text, [
+        let core = containsAny(text, [
             "解释", "介绍", "什么是", "是什么", "为什么", "原理", "定义",
             "explain", "what is", "why"
-        ]) else {
+        ])
+        // Explanatory English phrasings that small intent routers misread as tool requests
+        // (11-29: "Tell me about Stella ... what it depends on" ran system diagnostics).
+        // They only count when the question names no live device/account state.
+        let explanatory = containsAny(text, [
+            "tell me about", "describe", "what does", "what are", "how does", "how do you",
+            "depends on", "depend on", "give me a concrete example", "what can you do"
+        ]) && !containsAny(text, [
+            "status", "storage", "battery", "network", "memory", "current", "right now", "my iphone",
+            "my phone", "this phone", "inventory", "calendar", "reminder", "contact", "notification",
+            "location", "server", "arc"
+        ])
+        guard core || explanatory else {
             return false
         }
 
