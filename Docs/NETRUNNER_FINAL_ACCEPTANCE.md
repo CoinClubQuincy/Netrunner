@@ -1,5 +1,7 @@
 # NetRunner final product and acceptance directive — 2026-11-28
 
+**Roadmap entry point (2026-11-29):** [NETRUNNER_MASTER_ROADMAP.md](NETRUNNER_MASTER_ROADMAP.md) consolidates the latest owner direction, local Stella digital-ghost role, operational Authority, universal internet access, milestones and additional acceptance gates A22–A30. This detailed contract remains in force where compatible; do not treat it as a separate competing roadmap.
+
 ## Goal
 Build a fully functional, voice-native local-first omni-app, not a re-skinned PhoneClaw, a passive chatbot, or a collection of independent dashboards. All authorized historical workflows across Bureauify, Eden, NetRunner, ARC and general assistant use should be reachable through Stella: research, engineering, outreach/email/CRM, scheduling, creative artifacts, personal organization, devices, cloud and authorized security assessment. Use on-device processing where feasible; connected services and ARC for approved external and persistent workloads. Do not advertise unsupported integrations.
 
