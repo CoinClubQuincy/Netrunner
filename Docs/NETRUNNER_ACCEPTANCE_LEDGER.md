@@ -1,0 +1,44 @@
+# NetRunner acceptance ledger (single authority)
+
+Keyed to `NETRUNNER_MASTER_ROADMAP.md` §13. Supersedes the device-lane ledger in the owner's local reports folder.
+Evidence states: SOURCE (code present) · UNIT (automated test) · SIMULATOR · FIXTURE (synthetic integration, never live certification) · DEVICE (physical iPhone) · LIVE (real external service).
+Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac under `reports/netrunner-device/`.
+
+## Updated 2026-11-29
+
+| ID | Item | State | Commit | Evidence | Remaining deficiency / blocker |
+|---|---|---|---|---|---|
+| M0.01 | Reconcile branches | DONE | 4f8c5f4 | uncommitted 32-file tree committed (71c7b2a..52618e4); roadmap branch merged | PR #5 (CI runner fix) open, merge is owner's |
+| M0.03 | Single ledger | DONE | this file | — | — |
+| M1.01 | Clean reproducible build | SIMULATOR | 3d7bc5d | `logs/sim-build-agents.log` BUILD SUCCEEDED (Xcode 26.6, iOS 26.5 sim) | signed device build of this commit not yet made; hosted CI pending PR #5 |
+| M1.02–M1.04 | Physical install, airplane mode, Face ID on device | OPEN | — | earlier signed d3c7e38 installed 11-29 | **Owner: connect + unlock iPhone 14 Pro Max** |
+| M1.04 | Lock lifecycle (simulator) | SIMULATOR | 3d7bc5d | `evidence/20261129-1555-sim/*.png`: unenrolled → explicit FAIL; enrolled → Authenticate | device run |
+| M2.01 | Typed transactional store + migrations | UNIT | 31ce3b6 | `Authority/AuthorityStore.swift`; AuthorityTests (restart, corrupt store refuses) | SQLCipher-level encryption not added; relies on iOS file protection |
+| M2.02 | Identity registry, project boundaries, wrong-sender prevention | UNIT + FIXTURE | 31ce3b6 | personal sender rejected for business project; missing identity fails closed; Gmail token principal mismatch sends nothing | live Gmail token registration (**owner credential**) |
+| M2.03 | Knowledge migration into Authority | OPEN | — | — | StellaKnowledge not yet migrated |
+| M2.04 | Relationships, declines, opt-outs, dedup | UNIT | 31ce3b6 | decline blocks re-pitch; 14-day gap blocks duplicate outreach | import of real sent-mail/CRM history (owner data, local only) |
+| M2.05 | Correction → approval → rule | UNIT | 31ce3b6 | proposed rule not enforced until approved; Settings approve/reject | — |
+| M2.06 | Common gateway, exact approval binding | UNIT (mail paths) | 31ce3b6 | payload/recipient change invalidates approval; stale policy refused at dispatch; native Mail refused for governed projects | Quickhack, plan executor, ArcBridge not yet routed through gateway |
+| M2.07 | Journal, idempotency, reconciliation | UNIT + FIXTURE | 31ce3b6 | duplicate refused; 5xx → unknown → Sent-mail Message-ID reconcile; crash → unknown after restart | — |
+| M2.08 | Backup / restore | UNIT | 31ce3b6 | digest check, rollback refusal, restored store enforces same rules | Drive/iCloud target and backup encryption (**owner storage auth**) |
+| M2.09 | Cross-chat/provider continuity | PARTIAL | 31ce3b6 | `stella-authority-context` tool; envelope tests | automatic prompt injection not wired (delta-cached prompt pipeline) |
+| M3.03 | Account-bound Gmail send | FIXTURE | 31ce3b6 | `Authority/GmailAdapter.swift`; header-injection bug found and fixed by tests | LIVE send never exercised (no unsolicited sends; needs owner token) |
+| M5.01 | Context envelope | UNIT | 31ce3b6 | project/alias resolution, decline surfaced, no credential refs in prompt | intent misrouting (greeting → diagnostics) still open |
+| M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
+| M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7 | 12 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect | not yet bound to Board/Map UI or real job dispatch |
+| M6.03–M6.05 | Board/Map bound to run events | OPEN | — | executor exposes `NetRunnerRunState` for rendering | UI binding |
+| M6 Multi-Terminal | Real sessions in columns | SOURCE | 3d7bc5d | `.agent` panes render streamed Claude Code transcript | device/simulator run with paired Mac |
+| M8 | Quickhack via gateway, voice authoring | OPEN | — | existing native read-only quickhacks | next loop |
+| M4, A07/A09 live, ARC adapter | ARC | BLOCKED | — | — | **Owner: ARC authorization hold** |
+| M9 | Mac/Duo/Watch/Eyes/Ears | BLOCKED | — | — | hardware + owner |
+| M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
+
+## Verification commands (all green at 3d7bc5d)
+- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 45 checks, graph executor 12 checks
+- `cd Tests && swift test`: 113 core tests
+- `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
+- Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
+
+## Environment notes
+- Metal toolchain after reboot: mount the MobileAsset dmg read-only as user and point `~/Library/Developer/Toolchains/Metal.xctoolchain` at it (no sudo needed).
+- Mac disk is the binding constraint (~2–3 GiB free); simulator UI tours deferred to avoid filling it.
