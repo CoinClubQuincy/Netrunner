@@ -168,6 +168,7 @@ enum ProviderCategory: String, CaseIterable, Identifiable {
 
 enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     case codexCLI
+    case claudeCodeCLI
     case antigravityCLI
     case ollama
     case openai
@@ -186,7 +187,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     static var catalogCases: [ProviderKind] {
-        [.codexCLI, .antigravityCLI, .ollama]
+        [.codexCLI, .claudeCodeCLI, .antigravityCLI, .ollama]
     }
 
     static func catalogCases(in category: ProviderCategory) -> [ProviderKind] {
@@ -196,6 +197,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .codexCLI: return "Codex CLI"
+        case .claudeCodeCLI: return "Claude Code"
         case .antigravityCLI: return "Antigravity CLI"
         case .ollama: return "Ollama"
         case .openai: return "OpenAI"
@@ -215,7 +217,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
 
     var category: ProviderCategory {
         switch self {
-        case .codexCLI, .antigravityCLI, .ollama, .lmStudio, .liteLLM, .vLLM, .echo:
+        case .codexCLI, .claudeCodeCLI, .antigravityCLI, .ollama, .lmStudio, .liteLLM, .vLLM, .echo:
             return .cli
         case .openai, .openRouter, .deepSeek, .miniMax, .miMo, .aiHubMix, .senseAudio, .openAICompatible:
             return .byok
@@ -225,6 +227,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .codexCLI: return "chevron.left.forwardslash.chevron.right"
+        case .claudeCodeCLI: return "terminal"
         case .antigravityCLI: return "sparkle.magnifyingglass"
         case .ollama: return "circle.hexagongrid"
         case .openai: return "sparkles"
@@ -245,6 +248,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var shortDescription: String {
         switch self {
         case .codexCLI: return "本机 Codex 命令"
+        case .claudeCodeCLI: return "Claude Code sessions on this Mac (read-only plan mode)"
         case .antigravityCLI: return "本机 Antigravity 命令"
         case .ollama: return "本机 Ollama 服务"
         case .openai: return "OpenAI 官方 API"
@@ -265,6 +269,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var defaultID: String {
         switch self {
         case .codexCLI: return "codex"
+        case .claudeCodeCLI: return "claude"
         case .antigravityCLI: return "antigravity"
         case .ollama: return "ollama"
         case .openai: return "openai"
@@ -285,6 +290,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var defaultBaseURL: String {
         switch self {
         case .codexCLI: return "codex"
+        case .claudeCodeCLI: return "claude"
         case .antigravityCLI: return "agy"
         case .ollama: return "http://127.0.0.1:11434"
         case .openai: return "https://api.openai.com/v1"
@@ -305,27 +311,27 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var needsAPIKey: Bool {
         switch self {
         case .openai, .openRouter, .deepSeek, .miniMax, .miMo, .aiHubMix, .senseAudio: return true
-        case .codexCLI, .antigravityCLI, .ollama, .lmStudio, .liteLLM, .vLLM, .openAICompatible, .echo: return false
+        case .codexCLI, .claudeCodeCLI, .antigravityCLI, .ollama, .lmStudio, .liteLLM, .vLLM, .openAICompatible, .echo: return false
         }
     }
 
     var commonlyUsesAPIKey: Bool {
         switch self {
         case .openai, .openRouter, .deepSeek, .miniMax, .miMo, .aiHubMix, .senseAudio, .liteLLM, .openAICompatible: return true
-        case .codexCLI, .antigravityCLI, .ollama, .lmStudio, .vLLM, .echo: return false
+        case .codexCLI, .claudeCodeCLI, .antigravityCLI, .ollama, .lmStudio, .vLLM, .echo: return false
         }
     }
 
     var isMainRuntimeSource: Bool {
         switch self {
-        case .codexCLI, .antigravityCLI, .ollama: return true
+        case .codexCLI, .claudeCodeCLI, .antigravityCLI, .ollama: return true
         default: return false
         }
     }
 
     var usesCommand: Bool {
         switch self {
-        case .codexCLI, .antigravityCLI: return true
+        case .codexCLI, .claudeCodeCLI, .antigravityCLI: return true
         default: return false
         }
     }
@@ -337,6 +343,9 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var defaultModelsText: String {
         switch self {
         case .codexCLI:
+            return ""
+        case .claudeCodeCLI:
+            // Allowed working-directory roots, one absolute path per line.
             return ""
         case .antigravityCLI:
             return ""
@@ -526,6 +535,12 @@ final class GatewayModel {
                 command: baseURL,
                 mode: .codex,
                 advertisedModels: Self.configuredModels(from: config.modelsText)
+            )
+        case .claudeCodeCLI:
+            return ClaudeCodeSessionProvider(
+                id: name,
+                command: baseURL,
+                allowedRoots: Self.configuredModels(from: config.modelsText).filter { $0.hasPrefix("/") }
             )
         case .antigravityCLI:
             let antigravityModels = Self.configuredModels(from: config.modelsText)
