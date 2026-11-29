@@ -74,7 +74,6 @@ final class LiveLandVoiceRuntime {
     private var isAppInBackground = false
     private var isStreamingASRTurnActive = false
     private var streamingTranscript = ""
-    private var streamingPartialRevisionCount = 0
     private var liveActivitySkillSignalSeen = false
     private var hasVisibleSkillPresentation = false
     private var pendingSkillPrompt: SkillPrompt?
@@ -280,15 +279,8 @@ final class LiveLandVoiceRuntime {
         let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text != streamingTranscript else { return }
 
-        let previousTranscript = streamingTranscript
         streamingTranscript = text
         setTranscript(text)
-        streamingPartialRevisionCount += 1
-        if previousTranscript.isEmpty {
-            print("[LiveLand] ASR partial: #\(streamingPartialRevisionCount) \"\(text)\"")
-        } else {
-            print("[LiveLand] ASR partial correction: #\(streamingPartialRevisionCount) \"\(previousTranscript)\" -> \"\(text)\"")
-        }
     }
 
     private func processAudio(
@@ -303,10 +295,7 @@ final class LiveLandVoiceRuntime {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let asrMs = (CFAbsoluteTimeGetCurrent() - asrStart) * 1000
         let transcript = finalTranscript.isEmpty ? partialTranscript : finalTranscript
-        print("[LiveLand] ASR full-turn done: \(String(format: "%.0f", asrMs))ms, final=\"\(finalTranscript)\", partial=\"\(partialTranscript)\", using=\"\(transcript)\"")
-        if !finalTranscript.isEmpty, finalTranscript != partialTranscript {
-            print("[LiveLand] ASR full-turn correction: streaming=\"\(partialTranscript)\" -> final=\"\(finalTranscript)\"")
-        }
+        print("[LiveLand] ASR full-turn done: \(String(format: "%.0f", asrMs))ms")
         guard isRunning, phase == .processing, turnGeneration == generation else { return }
 
         guard !transcript.isEmpty else {
@@ -393,7 +382,6 @@ final class LiveLandVoiceRuntime {
 
     private func beginStreamingASRTurn() {
         streamingTranscript = ""
-        streamingPartialRevisionCount = 0
         isStreamingASRTurnActive = true
         asr.beginStreaming()
         print("[LiveLand] ASR streaming start")
@@ -408,7 +396,6 @@ final class LiveLandVoiceRuntime {
             setTranscript(final)
         }
         isStreamingASRTurnActive = false
-        print("[LiveLand] ASR streaming final: \"\(streamingTranscript)\"")
         return streamingTranscript
     }
 
@@ -417,7 +404,6 @@ final class LiveLandVoiceRuntime {
         asr.cancelStreaming()
         isStreamingASRTurnActive = false
         streamingTranscript = ""
-        streamingPartialRevisionCount = 0
         print("[LiveLand] ASR streaming cancelled")
     }
 

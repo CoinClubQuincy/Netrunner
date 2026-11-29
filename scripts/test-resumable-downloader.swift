@@ -102,7 +102,8 @@ struct ResumableDownloaderTest {
         let manifestStore = DownloadManifestStore(rootDirectory: modelsDir)
         let downloader = ResumableAssetDownloader(
             manifestStore: manifestStore,
-            urlSession: session
+            urlSession: session,
+            backgroundSession: BackgroundDownloadSession(configuration: configuration)
         )
 
         let assetID = "fixture-model"

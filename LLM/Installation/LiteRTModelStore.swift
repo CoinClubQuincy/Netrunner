@@ -31,8 +31,11 @@ final class LiteRTModelStore: ModelInstaller {
     // MARK: - Paths
 
     nonisolated private var modelsDirectory: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return docs.appendingPathComponent("models", isDirectory: true)
+        Self.localModelsDirectory
+    }
+
+    nonisolated private static var localModelsDirectory: URL {
+        URL.documentsDirectory.appendingPathComponent("models", isDirectory: true)
     }
 
     // MARK: - Init
@@ -491,19 +494,19 @@ final class LiteRTModelStore: ModelInstaller {
         activeTasks[model.id] = nil
         let fileManager = FileManager.default
         let candidateDirectories = Set(
-            primaryArtifactCandidates(for: model)
+            Self.primaryArtifactCandidates(for: model)
                 .filter(isUserModelPath)
                 .map { $0.deletingLastPathComponent() }
         )
 
-        for artifact in primaryArtifactCandidates(for: model)
+        for artifact in Self.primaryArtifactCandidates(for: model)
             where isUserModelPath(artifact) && fileManager.fileExists(atPath: artifact.path) {
             try fileManager.removeItem(at: artifact)
         }
 
         for directory in candidateDirectories {
             for companion in model.companionFiles {
-                for url in companionStorageCandidates(for: companion, baseDirectory: directory) where fileManager.fileExists(atPath: url.path) {
+                for url in Self.companionStorageCandidates(for: companion, baseDirectory: directory) where fileManager.fileExists(atPath: url.path) {
                     try? fileManager.removeItem(at: url)
                 }
             }
@@ -540,7 +543,7 @@ final class LiteRTModelStore: ModelInstaller {
         }
 
         let fileManager = FileManager.default
-        let userArtifactCandidates = primaryArtifactCandidates(for: model).filter(isUserModelPath)
+        let userArtifactCandidates = Self.primaryArtifactCandidates(for: model).filter(isUserModelPath)
         if userArtifactCandidates.contains(where: { fileManager.fileExists(atPath: $0.path) }) {
             return true
         }
@@ -548,7 +551,7 @@ final class LiteRTModelStore: ModelInstaller {
         let candidateDirectories = Set(userArtifactCandidates.map { $0.deletingLastPathComponent() })
         for directory in candidateDirectories {
             for companion in model.companionFiles {
-                if companionStorageCandidates(for: companion, baseDirectory: directory)
+                if Self.companionStorageCandidates(for: companion, baseDirectory: directory)
                     .contains(where: { fileManager.fileExists(atPath: $0.path) }) {
                     return true
                 }
@@ -559,8 +562,14 @@ final class LiteRTModelStore: ModelInstaller {
     }
 
     nonisolated func artifactPath(for model: ModelDescriptor) -> URL? {
+        Self.localArtifactPath(for: model)
+    }
+
+    // This read-only probe does not create an installer or start downloads.
+    nonisolated static func localArtifactPath(for model: ModelDescriptor) -> URL? {
         for candidate in primaryArtifactCandidates(for: model) {
-            guard completeFileExists(at: candidate, expectedSize: model.expectedFileSize) else {
+            guard completeFileExists(at: candidate, expectedSize: model.expectedFileSize,
+                                     directory: model.artifactKind == .mlxDirectory) else {
                 continue
             }
 
@@ -575,7 +584,7 @@ final class LiteRTModelStore: ModelInstaller {
         return nil
     }
 
-    nonisolated private func primaryArtifactCandidates(for model: ModelDescriptor) -> [URL] {
+    nonisolated private static func primaryArtifactCandidates(for model: ModelDescriptor) -> [URL] {
         var candidates: [URL] = []
 
         // 1. 优先检查 app bundle（打包进去的模型）
@@ -585,13 +594,14 @@ final class LiteRTModelStore: ModelInstaller {
             candidates.append(bundlePath)
         }
         // 2. fallback 到 Documents/models/（下载的模型）
-        candidates.append(modelsDirectory.appendingPathComponent(model.fileName))
+        candidates.append(localModelsDirectory.appendingPathComponent(model.fileName))
         return candidates
     }
 
-    nonisolated private func completeFileExists(at url: URL, expectedSize: Int64) -> Bool {
+    nonisolated private static func completeFileExists(at url: URL, expectedSize: Int64, directory: Bool? = nil) -> Bool {
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              directory.map({ $0 == isDirectory.boolValue }) ?? true else {
             return false
         }
         if isDirectory.boolValue {
@@ -608,7 +618,7 @@ final class LiteRTModelStore: ModelInstaller {
         return size >= expectedSize * 9 / 10
     }
 
-    nonisolated private func requiredCompanionsAvailable(for model: ModelDescriptor, baseDirectory: URL) -> Bool {
+    nonisolated private static func requiredCompanionsAvailable(for model: ModelDescriptor, baseDirectory: URL) -> Bool {
         model.companionFiles
             .filter(\.isRequired)
             .allSatisfy { companion in
@@ -617,7 +627,7 @@ final class LiteRTModelStore: ModelInstaller {
             }
     }
 
-    nonisolated private func companionStorageCandidates(for companion: CompanionFile, baseDirectory: URL) -> [URL] {
+    nonisolated private static func companionStorageCandidates(for companion: CompanionFile, baseDirectory: URL) -> [URL] {
         var candidates: [URL] = []
 
         candidates.append(baseDirectory.appendingPathComponent(companion.localResourceName))
@@ -633,8 +643,8 @@ final class LiteRTModelStore: ModelInstaller {
 
     private func validateRequiredCompanions(for model: ModelDescriptor, baseDirectory: URL) async throws {
         for companion in model.companionFiles where companion.isRequired {
-            let available = companionStorageCandidates(for: companion, baseDirectory: baseDirectory)
-                .contains { completeFileExists(at: $0, expectedSize: companion.expectedFileSize) }
+            let available = Self.companionStorageCandidates(for: companion, baseDirectory: baseDirectory)
+                .contains { Self.completeFileExists(at: $0, expectedSize: companion.expectedFileSize) }
             guard available else {
                 try? await downloadCoordinator().purge(assetID: model.id)
                 throw LiteRTDownloadError.invalidResponse
@@ -669,9 +679,9 @@ final class LiteRTModelStore: ModelInstaller {
     private func purgeIncompletePrimaryArtifactIfNeeded(for model: ModelDescriptor) {
         guard model.expectedFileSize > 0 else { return }
 
-        for artifact in primaryArtifactCandidates(for: model)
+        for artifact in Self.primaryArtifactCandidates(for: model)
             where isUserModelPath(artifact) && FileManager.default.fileExists(atPath: artifact.path) {
-            guard !completeFileExists(at: artifact, expectedSize: model.expectedFileSize),
+            guard !Self.completeFileExists(at: artifact, expectedSize: model.expectedFileSize),
                   let attrs = try? FileManager.default.attributesOfItem(atPath: artifact.path),
                   let size = attrs[.size] as? Int64 else {
                 continue

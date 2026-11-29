@@ -285,7 +285,7 @@ class ASRService {
 
         let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let asrMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
-        print("[ASR] ReazonSpeech transcribe done: \(String(format: "%.0f", asrMs))ms, text=\"\(result)\"")
+        print("[ASR] ReazonSpeech transcribe done: \(String(format: "%.0f", asrMs))ms")
         return result
     }
 
@@ -342,7 +342,7 @@ class ASRService {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let detectedLang = results.first?.language ?? "?"
             let asrMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
-            print("[ASR] WhisperKit transcribe done: results=\(results.count), lang=\(detectedLang), \(String(format: "%.0f", asrMs))ms, text=\"\(transcript)\"")
+            print("[ASR] WhisperKit transcribe done: results=\(results.count), lang=\(detectedLang), \(String(format: "%.0f", asrMs))ms")
             return transcript
         } catch {
             print("[ASR] ❌ WhisperKit transcription failed: \(error)")
@@ -376,7 +376,7 @@ class ASRService {
         let result = recognizer.getResult()
         let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let asrMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
-        print("[ASR] Sherpa transcribe done: \(String(format: "%.0f", asrMs))ms, text=\"\(text)\"")
+        print("[ASR] Sherpa transcribe done: \(String(format: "%.0f", asrMs))ms")
         return text
     }
 

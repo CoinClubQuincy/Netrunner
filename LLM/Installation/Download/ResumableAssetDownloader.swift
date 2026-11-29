@@ -1074,8 +1074,12 @@ final class BackgroundDownloadSession: NSObject, URLSessionDownloadDelegate, URL
     private var transfers: [Int: BackgroundTransfer] = [:]
     private var manifestRootPaths: Set<String> = []
     private var backgroundCompletionHandlers: [String: () -> Void] = [:]
+    private let customConfiguration: URLSessionConfiguration?
 
     private lazy var session: URLSession = {
+        if let customConfiguration {
+            return URLSession(configuration: customConfiguration, delegate: self, delegateQueue: nil)
+        }
         let configuration: URLSessionConfiguration
         if Bundle.main.bundleURL.pathExtension == "app" {
             let bundleID = Bundle.main.bundleIdentifier ?? "com.phoneclaw.app"
@@ -1093,7 +1097,8 @@ final class BackgroundDownloadSession: NSObject, URLSessionDownloadDelegate, URL
         return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }()
 
-    private override init() {
+    init(configuration: URLSessionConfiguration? = nil) {
+        customConfiguration = configuration
         super.init()
     }
 
