@@ -188,6 +188,7 @@
 		4E7A1C0D2B3F4A5E6C7D8E05 /* NetRunnerRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */; };
 		9FA6B9715802416AA19374A1 /* NetRunnerSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */; };
+		B69C727254AB959B667821BD /* NetRunnerGraphExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */; };
 		45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */; };
 		90460BB03BCAABD261130E43 /* GmailAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D58546A399685F9C32DF2CF /* GmailAdapter.swift */; };
 		60EDD0841F8785B6B19D4E4E /* AuthorityContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D0B256F3D9B1C29798EE4FC /* AuthorityContext.swift */; };
@@ -412,6 +413,7 @@
 		4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerRoot.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSpokenField.swift; sourceTree = "<group>"; };
 		9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSetup.swift; sourceTree = "<group>"; };
+		9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerGraphExecutor.swift; path = Tools/NetRunnerGraphExecutor.swift; sourceTree = SOURCE_ROOT; };
 		10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaAuthority.swift; path = Tools/StellaAuthority.swift; sourceTree = SOURCE_ROOT; };
 		5D58546A399685F9C32DF2CF /* GmailAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GmailAdapter.swift; path = Authority/GmailAdapter.swift; sourceTree = SOURCE_ROOT; };
 		1D0B256F3D9B1C29798EE4FC /* AuthorityContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthorityContext.swift; path = Authority/AuthorityContext.swift; sourceTree = SOURCE_ROOT; };
@@ -932,6 +934,7 @@
 				4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */,
 				9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */,
+				9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */,
 				10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */,
 				5D58546A399685F9C32DF2CF /* GmailAdapter.swift */,
 				1D0B256F3D9B1C29798EE4FC /* AuthorityContext.swift */,
@@ -1323,6 +1326,7 @@
 				4E7A1C0D2B3F4A5E6C7D8E05 /* NetRunnerRoot.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */,
 				9FA6B9715802416AA19374A1 /* NetRunnerSetup.swift in Sources */,
+				B69C727254AB959B667821BD /* NetRunnerGraphExecutor.swift in Sources */,
 				45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */,
 				90460BB03BCAABD261130E43 /* GmailAdapter.swift in Sources */,
 				60EDD0841F8785B6B19D4E4E /* AuthorityContext.swift in Sources */,

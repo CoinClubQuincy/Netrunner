@@ -175,6 +175,16 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-graph-exec-tests-") as tmp:
+            binary = Path(tmp) / "graph-exec-tests"
+            result = subprocess.run([swiftc, "-parse-as-library", str(root / "Tools/NetRunnerGoalGraph.swift"),
+                                     str(root / "Tools/NetRunnerGraphExecutor.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerGraphExecutorTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-authority-tests-") as tmp:
             binary = Path(tmp) / "authority-tests"
             sources = sorted(str(p) for p in (root / "Authority").glob("*.swift"))
