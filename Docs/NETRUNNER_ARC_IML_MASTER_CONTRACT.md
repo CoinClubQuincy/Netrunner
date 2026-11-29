@@ -1,5 +1,7 @@
 # NetRunner / ARC / IML — unified completion contract
 
+**Roadmap entry point (2026-11-29):** [NETRUNNER_MASTER_ROADMAP.md](NETRUNNER_MASTER_ROADMAP.md) consolidates the latest owner direction, local Stella digital-ghost role, operational Authority, universal internet access, milestones and additional acceptance gates A22–A30. This detailed contract remains in force where compatible; do not treat it as a separate competing roadmap.
+
 ## Goal
 One human-facing technology environment for maximum feasible engineering and authorized security/device operations, accessible through slab phone, foldable Duo, Eyes, Watch, Ears and Link. Stella behaves like Stark's JARVIS (inspiration, not separate mode). Local-first, speech/touch, no owned keyboard. Blue regular mode for precise planning/building/verifying; red Quickhack for compressed adaptive authorized technical operations. Both share identity, memory, sessions, capabilities, approvals and evidence. Duo folds to standard phone, unfolds to Stella at left and 2–4 readable Claude-like AI consoles; each toggles to a true web mind map. Minimal icons/names, subtle hexagon glow, independent captions/voice, real data only. IML generates temporary and saved full experiences, not generic widget templates.
 
