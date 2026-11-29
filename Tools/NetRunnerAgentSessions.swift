@@ -1,0 +1,228 @@
+import Foundation
+import SwiftUI
+
+// Real remote agent sessions for Multi-Terminal (roadmap M5.02-M5.04, M6).
+// Stella stays the only interface the owner talks to; she dispatches into a
+// persistent Claude Code session on the paired Mac (MacGateway provider
+// "claude/claude-code") and the session's actual transcript shows in a column.
+// ARC sessions remain held (owner authorization); nothing here contacts ARC.
+
+struct NetRunnerAgentTurn: Codable, Equatable, Sendable {
+    enum Role: String, Codable, Sendable { case owner, agent, system }
+    var role: Role
+    var text: String
+    var at: Date
+}
+
+struct NetRunnerAgentSession: Codable, Identifiable, Equatable, Sendable {
+    var id: UUID
+    var provider: String          // "claude-code"
+    var macID: String
+    var macName: String
+    var title: String
+    var workdir: String?
+    var turns: [NetRunnerAgentTurn]
+    var createdAt: Date
+}
+
+enum NetRunnerSSE {
+    /// One "data: {...}" line -> delta text; nil for keep-alives, [DONE] and non-data lines.
+    static func delta(_ line: String) -> String? {
+        guard line.hasPrefix("data: ") else { return nil }
+        let payload = line.dropFirst(6)
+        guard payload != "[DONE]", let data = payload.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choice = (json["choices"] as? [[String: Any]])?.first,
+              let delta = choice["delta"] as? [String: Any], let text = delta["content"] as? String else { return nil }
+        return text
+    }
+}
+
+@MainActor
+final class NetRunnerAgentSessionStore: ObservableObject {
+    static let shared = NetRunnerAgentSessionStore()
+    @Published private(set) var sessions: [NetRunnerAgentSession] = []
+    @Published private(set) var running: Set<UUID> = []
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+
+    private static func url() throws -> URL {
+        let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("NetRunnerAgentSessions", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        return dir.appendingPathComponent("sessions.json")
+    }
+    init() { load() }
+    func load() {
+        guard let url = try? Self.url(), let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode([NetRunnerAgentSession].self, from: data) else { return }
+        sessions = list
+    }
+    private func save() {
+        guard let url = try? Self.url(), let data = try? JSONEncoder().encode(sessions) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    static func pairedMac() -> (binding: MacBinding, base: URL, token: String)? {
+        for b in BindingStore().all() {
+            let token = b.secret.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let ep = b.endpoint, let root = URL(string: ep), !token.isEmpty, token != "(pending-handshake)" else { continue }
+            return (b, root.appendingPathComponent("v1"), token)
+        }
+        return nil
+    }
+
+    func create(title: String, workdir: String?) throws -> NetRunnerAgentSession {
+        guard let mac = Self.pairedMac() else { throw StellaDeviceError.unavailable }
+        let s = NetRunnerAgentSession(id: UUID(), provider: "claude-code", macID: mac.binding.macID, macName: mac.binding.name,
+                                      title: String(title.prefix(60)), workdir: workdir, turns: [], createdAt: Date())
+        sessions.insert(s, at: 0)
+        if sessions.count > 12 { sessions.removeLast(sessions.count - 12) }
+        save()
+        return s
+    }
+
+    func find(_ ref: String) -> NetRunnerAgentSession? {
+        sessions.first { $0.id.uuidString.lowercased() == ref.lowercased() } ??
+            sessions.first { $0.title.lowercased() == ref.lowercased() }
+    }
+
+    private func append(_ id: UUID, _ turn: NetRunnerAgentTurn) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[i].turns.append(turn)
+        if sessions[i].turns.count > 400 { sessions[i].turns.removeFirst(sessions[i].turns.count - 400) }
+    }
+    private func extendLast(_ id: UUID, _ text: String) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }), !sessions[i].turns.isEmpty else { return }
+        sessions[i].turns[sessions[i].turns.count - 1].text += text
+    }
+
+    /// Sends and streams into the transcript. Returns the agent's full reply.
+    func send(_ sessionID: UUID, prompt: String) async throws -> String {
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { throw StellaDeviceError.invalid }
+        guard !running.contains(sessionID) else { throw StellaDeviceError.busy }
+        guard let mac = Self.pairedMac(), mac.binding.macID == session.macID else { throw StellaDeviceError.unavailable }
+        var req = URLRequest(url: mac.base.appendingPathComponent("chat/completions"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 900
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer " + mac.token, forHTTPHeaderField: "Authorization")
+        var body: [String: Any] = ["model": "claude/claude-code", "stream": true,
+                                   "messages": [["role": "user", "content": prompt]],
+                                   "netrunner_session": session.id.uuidString]
+        if let w = session.workdir { body["netrunner_workdir"] = w }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        append(sessionID, .init(role: .owner, text: prompt, at: Date()))
+        append(sessionID, .init(role: .agent, text: "", at: Date()))
+        running.insert(sessionID)
+        defer { running.remove(sessionID); save() }
+        var reply = ""
+        do {
+            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else {
+                extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
+                throw StellaDeviceError.unavailable
+            }
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                if let d = NetRunnerSSE.delta(line) { reply += d; extendLast(sessionID, d) }
+            }
+        } catch is CancellationError {
+            extendLast(sessionID, "\n[stopped by owner]")
+            throw StellaDeviceError.cancelled
+        }
+        return reply
+    }
+
+    func dispatch(_ sessionID: UUID, prompt: String) {
+        tasks[sessionID]?.cancel()
+        tasks[sessionID] = Task { [weak self] in _ = try? await self?.send(sessionID, prompt: prompt) }
+    }
+    func stop(_ sessionID: UUID) { tasks[sessionID]?.cancel() }
+}
+
+enum NetRunnerAgentSessionTools {
+    static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "stella-agent-session",
+            description: "Work with real Claude Code sessions running on the owner's paired Mac. action=start creates a persistent session; action=send gives it a task; action=list shows sessions. The session keeps its own context, so do not repeat history.",
+            parameters: "action: start|send|list; title: session name (start); prompt: task text (send); session: session title or id (send)",
+            requiredParameters: ["action"], skipFollowUp: true, execute: { args in
+                guard let action = args["action"] as? String else { throw StellaDeviceError.invalid }
+                return try await run(action: action, args: args)
+            }))
+    }
+
+    @MainActor
+    static func run(action: String, args: [String: Any]) async throws -> String {
+        let store = NetRunnerAgentSessionStore.shared
+        switch action {
+        case "list":
+            let rows = store.sessions.map { "\($0.title) [\($0.id.uuidString.prefix(8))] on \($0.macName), \($0.turns.count) turns" }
+            return successPayload(result: rows.isEmpty ? "No agent sessions yet." : rows.joined(separator: "\n"))
+        case "start":
+            guard !NetRunnerNetworkPolicy.isolated else { return failurePayload(error: "Network isolation is on; the Mac session is an Extended environment.") }
+            guard NetRunnerAgentSessionStore.pairedMac() != nil else { return failurePayload(error: "No paired Mac with a gateway token. Pair one in Settings.") }
+            let title = (args["title"] as? String).map { String($0.prefix(60)) } ?? "Claude Code"
+            let s = try store.create(title: title, workdir: nil)
+            return successPayload(result: "Started Claude Code session '\(s.title)' on \(s.macName) (read-only plan mode). It appears in Multi-Terminal.")
+        case "send":
+            guard !NetRunnerNetworkPolicy.isolated else { return failurePayload(error: "Network isolation is on. Nothing was sent.") }
+            guard let prompt = args["prompt"] as? String, (1...8000).contains(prompt.count) else { throw StellaDeviceError.invalid }
+            let ref = (args["session"] as? String) ?? store.sessions.first?.id.uuidString ?? ""
+            guard let s = store.find(ref) ?? store.sessions.first else { return failurePayload(error: "No agent session. Start one first.") }
+            try await StellaAppLock.requireUnlocked()
+            guard await StellaNativeConsent.ask(title: "Send to Claude Code on \(s.macName)?",
+                                                detail: "Leaves this phone (Extended).\nSession: \(s.title)\n\n\(prompt.prefix(500))") else {
+                return failurePayload(error: "Not sent.")
+            }
+            store.dispatch(s.id, prompt: prompt)
+            return successPayload(result: "Sent to '\(s.title)' on \(s.macName). Follow the live transcript in Multi-Terminal.")
+        default:
+            throw StellaDeviceError.invalid
+        }
+    }
+}
+
+struct NRAgentSessionTranscript: View {
+    let sessionID: UUID
+    @ObservedObject private var store = NetRunnerAgentSessionStore.shared
+
+    var body: some View {
+        let session = store.sessions.first { $0.id == sessionID }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let session {
+                        Text("claude-code · \(session.macName) · plan mode").font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
+                        if session.turns.isEmpty {
+                            Text("Session ready. Ask Stella to send it a task.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)
+                        }
+                        ForEach(Array(session.turns.enumerated()), id: \.offset) { i, t in
+                            Text((t.role == .owner ? "> " : "") + t.text)
+                                .font(Theme.mono(12))
+                                .foregroundStyle(t.role == .owner ? Theme.textPrimary : Theme.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .id(i)
+                        }
+                        if store.running.contains(sessionID) {
+                            HStack {
+                                Text("running…").font(Theme.mono(11)).foregroundStyle(Theme.cyan)
+                                Spacer()
+                                Button("Stop") { store.stop(sessionID) }.font(Theme.mono(11))
+                            }
+                        }
+                    } else {
+                        Text("Session removed.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                .padding(14)
+            }
+            .onChange(of: session?.turns.last?.text.count ?? 0) { _, _ in
+                if let n = session?.turns.count, n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) }
+            }
+        }
+    }
+}

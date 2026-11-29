@@ -52,6 +52,7 @@ enum NRPaneSource: Identifiable, Equatable {
     case device
     case arc
     case session(ChatSessionSummary)
+    case agent(NetRunnerAgentSession)
     case graph(NetRunnerGoalGraph)
     case observation(StellaPlan)
     case empty(Int)
@@ -60,6 +61,7 @@ enum NRPaneSource: Identifiable, Equatable {
         case .device: return "device"
         case .arc: return "arc"
         case .session(let session): return "session-\(session.id.uuidString)"
+        case .agent(let a): return "agent-\(a.id.uuidString)"
         case .graph(let g): return g.id.uuidString
         case .observation(let run): return "run-" + run.id.uuidString
         case .empty(let i): return "empty-\(i)"
@@ -70,6 +72,7 @@ enum NRPaneSource: Identifiable, Equatable {
         case .device: return "iPhone"
         case .arc: return "ARC"
         case .session(let session): return session.title
+        case .agent(let a): return a.title
         case .graph(let g): return g.title
         case .observation: return "Stella"
         case .empty: return "Empty"
@@ -80,6 +83,7 @@ enum NRPaneSource: Identifiable, Equatable {
         case .device: return "Stella · local"
         case .arc: return "Observation jobs"
         case .session: return "Saved conversation"
+        case .agent(let a): return "Claude Code · \(a.macName)"
         case .graph: return "Plan draft"
         case .observation: return "Observation run"
         case .empty: return "No session linked"
@@ -125,12 +129,12 @@ final class NRWorkspaceModel: ObservableObject {
         }
     }
 
-    func sources(count: Int, mode: NRMode, sessions: [ChatSessionSummary], includesARC: Bool = false,
-                 preferredProject: UUID? = nil) -> [NRPaneSource] {
+    func sources(count: Int, mode: NRMode, sessions: [ChatSessionSummary], agents: [NetRunnerAgentSession] = [],
+                 includesARC: Bool = false, preferredProject: UUID? = nil) -> [NRPaneSource] {
         if mode == .map {
             return [.device] + graphs.prefix(count - 1).map(NRPaneSource.graph)
         }
-        var available = sessions.map(NRPaneSource.session) + graphs.map(NRPaneSource.graph) + [.device]
+        var available = agents.map(NRPaneSource.agent) + sessions.map(NRPaneSource.session) + graphs.map(NRPaneSource.graph) + [.device]
         if includesARC { available.insert(.arc, at: min(1, sessions.count)) }
         var out = Array(available.prefix(count))
         if mode == .multi, let project = graphs.first(where: { $0.id == preferredProject }) {
@@ -180,12 +184,13 @@ struct NetRunnerRoot: View {
     @AppStorage(ArcBridge.endpointKey) private var arcLAN = ""
     @AppStorage(ArcBridge.tailnetKey) private var arcTailnet = ""
     @StateObject private var workspace = NRWorkspaceModel()
+    @ObservedObject private var agentStore = NetRunnerAgentSessionStore.shared
 
     private var arcConfigured: Bool { !arcLAN.isEmpty || !arcTailnet.isEmpty }
 
     private var paneSources: [NRPaneSource] {
         workspace.sources(count: paneCount, mode: mode, sessions: engine.sessionStore.sessionSummaries,
-                          includesARC: arcConfigured, preferredProject: directoryProjectID)
+                          agents: agentStore.sessions, includesARC: arcConfigured, preferredProject: directoryProjectID)
     }
 
     var body: some View {
@@ -759,6 +764,8 @@ struct NRPane: View {
         switch source {
         case .session(let session):
             return session.id == engine.sessionStore.currentSessionID && engine.isProcessing
+        case .agent(let a):
+            return NetRunnerAgentSessionStore.shared.running.contains(a.id)
         case .observation(let run):
             return run.records.contains { $0.state == .running }
         default:
@@ -809,6 +816,8 @@ struct NRPane: View {
                 mapBody
             } else if case .session(let session) = source {
                 NRSessionTranscript(session: session, engine: engine)
+            } else if case .agent(let a) = source {
+                NRAgentSessionTranscript(sessionID: a.id)
             } else if case .arc = source {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
@@ -862,7 +871,7 @@ struct NRPane: View {
         case .empty:
             return [("no session", Theme.textTertiary),
                     ("Start a conversation with Stella to fill this column.", Theme.textTertiary)]
-        case .session, .arc:
+        case .session, .arc, .agent:
             return []
         }
     }
@@ -891,7 +900,7 @@ struct NRPane: View {
         case .session(let session):
             NRWebGraph(model: .environment(graphs: [], sessions: [session], connections: connections), openPlan: openPlan)
         case .arc: NRWebGraph(model: environment, openPlan: openPlan, initialSelection: "arc")
-        case .device, .empty: NRWebGraph(model: environment, openPlan: openPlan)
+        case .device, .empty, .agent: NRWebGraph(model: environment, openPlan: openPlan)
         }
     }
 }
