@@ -11,7 +11,9 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M0.01 | Reconcile branches | DONE | 4f8c5f4 | uncommitted 32-file tree committed (71c7b2a..52618e4); roadmap branch merged | PR #5 (CI runner fix) open, merge is owner's |
 | M0.03 | Single ledger | DONE | this file | — | — |
 | M1.01 | Clean reproducible build | SIMULATOR | 3d7bc5d | `logs/sim-build-agents.log` BUILD SUCCEEDED (Xcode 26.6, iOS 26.5 sim) | signed device build of this commit not yet made; hosted CI pending PR #5 |
-| M1.02–M1.04 | Physical install, airplane mode, Face ID on device | OPEN | — | earlier signed d3c7e38 installed 11-29 | **Owner: connect + unlock iPhone 14 Pro Max** |
+| M1.02 | Physical install + cold launch | DEVICE | ef99ede | signed build27.log; `logs/install-ef99ede.log`; launched PID 5255; `evidence/20261129-1621/0-lock.png` (real pre-auth status: Gemma on disk, 7.1 GB free, 70% charging) | — |
+| M1.02b | Gemma 4 E2B + offline ASR present on device | DEVICE (files) | ef99ede | app container: gemma-4-E2B-it.litertlm 2.41 GB, sherpa-asr-en, silero VAD | inference answer on device not yet observed (needs owner prompt) |
+| M1.03–M1.04 | Airplane-mode voice/chat, native tools, Face ID unlock, reboot without Mac | OPEN | ef99ede | — | **Owner: hands-on steps on the phone** (cannot be driven from the Mac) |
 | M1.04 | Lock lifecycle (simulator) | SIMULATOR | 3d7bc5d | `evidence/20261129-1555-sim/*.png`: unenrolled → explicit FAIL; enrolled → Authenticate | device run |
 | M2.01 | Typed transactional store + migrations | UNIT | 31ce3b6 | `Authority/AuthorityStore.swift`; AuthorityTests (restart, corrupt store refuses) | SQLCipher-level encryption not added; relies on iOS file protection |
 | M2.02 | Identity registry, project boundaries, wrong-sender prevention | UNIT + FIXTURE | 31ce3b6 | personal sender rejected for business project; missing identity fails closed; Gmail token principal mismatch sends nothing | live Gmail token registration (**owner credential**) |
@@ -23,12 +25,12 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M2.08 | Backup / restore | UNIT | 31ce3b6 | digest check, rollback refusal, restored store enforces same rules | Drive/iCloud target and backup encryption (**owner storage auth**) |
 | M2.09 | Cross-chat/provider continuity | PARTIAL | 31ce3b6 | `stella-authority-context` tool; envelope tests | automatic prompt injection not wired (delta-cached prompt pipeline) |
 | M3.03 | Account-bound Gmail send | FIXTURE | 31ce3b6 | `Authority/GmailAdapter.swift`; header-injection bug found and fixed by tests | LIVE send never exercised (no unsolicited sends; needs owner token) |
-| M5.01 | Context envelope | UNIT | 31ce3b6 | project/alias resolution, decline surfaced, no credential refs in prompt | intent misrouting (greeting → diagnostics) still open |
+| M5.01 | Context envelope + routing | UNIT | 31ce3b6, 9b3f4f0 | envelope tests; explanatory questions answer directly (regression for 11-29 misroute), live-state questions still route; 115 core tests | on-device confirmation pending |
 | M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
 | M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7 | 12 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect | not yet bound to Board/Map UI or real job dispatch |
 | M6.03–M6.05 | Board/Map bound to run events | OPEN | — | executor exposes `NetRunnerRunState` for rendering | UI binding |
 | M6 Multi-Terminal | Real sessions in columns | SOURCE | 3d7bc5d | `.agent` panes render streamed Claude Code transcript | device/simulator run with paired Mac |
-| M8 | Quickhack via gateway, voice authoring | OPEN | — | existing native read-only quickhacks | next loop |
+| M8.07 | Quickhack scans gated + audited | UNIT | ef99ede | checkLocal: wildcard forbid blocks, decisions in audit chain (48 Authority checks) | voice authoring/versioning (M8.04–M8.06) open |
 | M4, A07/A09 live, ARC adapter | ARC | BLOCKED | — | — | **Owner: ARC authorization hold** |
 | M9 | Mac/Duo/Watch/Eyes/Ears | BLOCKED | — | — | hardware + owner |
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
