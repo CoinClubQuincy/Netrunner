@@ -175,6 +175,16 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-authority-tests-") as tmp:
+            binary = Path(tmp) / "authority-tests"
+            sources = sorted(str(p) for p in (root / "Authority").glob("*.swift"))
+            result = subprocess.run([swiftc, "-parse-as-library", *sources,
+                                     str(root / "Tests/NetRunnerStandalone/AuthorityTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")

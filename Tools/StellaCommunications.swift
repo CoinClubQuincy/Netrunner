@@ -28,6 +28,9 @@ final class StellaCommunicationPresenter: NSObject, MFMailComposeViewControllerD
         guard to.contains("@"), !to.contains(","), !to.contains(";"), !to.contains(where: { $0.isWhitespace }) else {
             throw StellaDeviceError.invalid
         }
+        if let reason = AuthorityRuntime.nativeMailBlock(to: to, subject: subject, body: body) {
+            return failurePayload(error: reason)
+        }
         guard await StellaNativeConsent.ask(title: "Open email draft?", detail: "To: " + to + "\nSubject: " + subject),
               !Task.isCancelled else { throw StellaDeviceError.cancelled }
         try await StellaAppLock.requireUnlocked()

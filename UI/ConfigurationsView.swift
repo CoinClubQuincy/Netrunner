@@ -376,6 +376,7 @@ struct ConfigurationsView: View {
                 StellaBLESettings()
                 StellaAppActionSettings()
                 StellaCommunicationSettings()
+                StellaAuthoritySettings()
                 StellaHomeSettings()
                 StellaNFCSettings()
                 StellaAuditSettings()
