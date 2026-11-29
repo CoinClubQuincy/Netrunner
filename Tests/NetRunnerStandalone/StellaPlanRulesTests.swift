@@ -68,6 +68,46 @@ enum StellaPlanRuleTests {
         require(roundtrip == goal, "goal survives encoding")
         let plan = StellaPlan(id: UUID(), created: Date(), updated: Date(), records: [StellaPlanRecord(step: goal)])
         let restored = try JSONDecoder().decode(StellaPlan.self, from: JSONEncoder().encode(plan))
+        require(restored.quickhackID == nil, "legacy runs decode without a Quickhack ID")
+        require(!StellaQuickhack.canSave(plan), "unexecuted observation cannot become a Quickhack")
+        let verified = StellaPlan(id: UUID(), created: plan.created, updated: plan.updated, records: [
+            StellaPlanRecord(step: goal, state: .succeeded, output: "Measured storage passed")
+        ])
+        let quickhack = try StellaQuickhack(name: "  Storage check  ", plan: verified)
+        require(quickhack.name == "Storage check" && quickhack.version == 1 && quickhack.steps == [goal],
+                "saved Quickhack retains approved inputs and verification thresholds")
+        let decoded = try JSONDecoder().decode(StellaQuickhack.self, from: JSONEncoder().encode(quickhack))
+        try decoded.validate()
+        require(decoded == quickhack, "Quickhack definition survives storage")
+        var previousFormat = try JSONSerialization.jsonObject(with: JSONEncoder().encode(quickhack)) as! [String: Any]
+        previousFormat.removeValue(forKey: "revision")
+        let legacyQuickhack = try JSONDecoder().decode(
+            StellaQuickhack.self, from: JSONSerialization.data(withJSONObject: previousFormat))
+        try legacyQuickhack.validate()
+        require(legacyQuickhack.revisionNumber == 1 && legacyQuickhack.steps == [goal],
+                "existing saved Quickhacks open as revision one")
+        let renamed = try legacyQuickhack.revised(name: "Disk readiness", using: nil)
+        require(renamed.id == legacyQuickhack.id && renamed.revisionNumber == 2 && renamed.steps == [goal],
+                "rename increments revision and keeps approved steps")
+        let updatedGoal = StellaPlanStep(id: "storage", operation: .phoneStorage, dependencies: [],
+                                         minimumAvailableStorageBytes: 2048)
+        let alternate = StellaPlan(id: UUID(), created: plan.created, updated: plan.updated, records: [
+            StellaPlanRecord(step: updatedGoal, state: .succeeded, output: "Measured storage passed")
+        ])
+        let replacement = try renamed.revised(name: renamed.name, using: alternate)
+        require(replacement.revisionNumber == 3 && replacement.steps == [updatedGoal] && renamed.steps == [goal],
+                "verified replacement preserves the prior revision")
+        let remoteCompleted = StellaPlan(id: UUID(), created: plan.created, updated: plan.updated, records: [
+            StellaPlanRecord(step: .init(id: "arc", operation: .arcStatus, dependencies: []),
+                              state: .succeeded, output: "Remote result")
+        ])
+        require(!StellaQuickhack.canSave(remoteCompleted), "remote operations cannot become on-device Quickhacks")
+        do {
+            _ = try StellaQuickhack(name: "Two\nlines", plan: verified)
+            require(false, "control characters rejected in Quickhack names")
+        } catch StellaPlanError.invalidQuickhack {
+            print("PASS: control characters rejected in Quickhack names")
+        }
         require(restored.recheckOf == nil, "legacy-compatible plan lineage")
         let linked = StellaPlan(id: UUID(), created: Date(), updated: Date(), records: [StellaPlanRecord(step: goal)], recheckOf: plan.id)
         let restoredLink = try JSONDecoder().decode(StellaPlan.self, from: JSONEncoder().encode(linked))

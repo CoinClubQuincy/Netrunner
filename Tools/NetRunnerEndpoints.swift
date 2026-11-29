@@ -37,7 +37,8 @@ private final class EndpointNoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-struct NetRunnerJournalEntry: Codable, Identifiable {
+struct NetRunnerJournalEntry: Codable, Identifiable, Equatable, Sendable {
+    static let retentionLimit = 300
     var id = UUID()
     var date = Date()
     let capability: String
@@ -47,7 +48,12 @@ struct NetRunnerJournalEntry: Codable, Identifiable {
 
 actor NetRunnerJournal {
     static let shared = NetRunnerJournal()
-    private let limit = 300
+    private let limit = NetRunnerJournalEntry.retentionLimit
+
+    private enum RecoveryError: LocalizedError {
+        case sourcesUnavailable
+        var errorDescription: String? { "Some recovery receipts couldn’t be read. Refresh the Operations Journal to retry." }
+    }
 
     private func file() throws -> URL {
         var root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -72,7 +78,45 @@ actor NetRunnerJournal {
         rows.append(NetRunnerJournalEntry(capability: String(capability.prefix(120)),
                                           outcome: String(outcome.prefix(80)),
                                           receipt: receipt.map { String($0.prefix(120)) }))
-        try JSONEncoder().encode(Array(rows.suffix(limit))).write(to: file(), options: [.atomic, .completeFileProtection])
+        try write(Array(rows.suffix(limit)))
+    }
+
+    private func write(_ rows: [NetRunnerJournalEntry]) throws {
+        try JSONEncoder().encode(rows).write(to: file(), options: [.atomic, .completeFileProtection])
+    }
+
+    func reconcileRecovery(session: UUID) async throws {
+        try await StellaAppLock.validateTicket(session)
+        var receipts: [NetRunnerJournalEntry] = []
+        var sourceUnavailable = false
+        do { receipts += try await StellaPlanStore.shared.quickhackRecoveryReceipts() }
+        catch { sourceUnavailable = true }
+        do { receipts += try await StellaKnowledgeStore.shared.recoveryReceipts() }
+        catch { sourceUnavailable = true }
+        try Task.checkCancellation()
+        try await StellaAppLock.validateTicket(session)
+
+        let existing = try entries()
+        var ids = Set(existing.map(\.id))
+        let missing = receipts.filter { ids.insert($0.id).inserted }
+        if !missing.isEmpty {
+            let merged = (existing + missing).sorted {
+                if $0.date != $1.date { return $0.date < $1.date }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            let retained = Array(merged.suffix(limit))
+            if retained != existing { try write(retained) }
+        }
+        if sourceUnavailable { throw RecoveryError.sourcesUnavailable }
+    }
+
+    func entriesIncludingRecovery(session: UUID) async throws -> (rows: [NetRunnerJournalEntry], incomplete: Bool) {
+        var incomplete = false
+        do { try await reconcileRecovery(session: session) }
+        catch RecoveryError.sourcesUnavailable { incomplete = true }
+        try Task.checkCancellation()
+        try await StellaAppLock.validateTicket(session)
+        return (try entries(), incomplete)
     }
 }
 
@@ -255,9 +299,12 @@ enum NetRunnerEndpoints {
             }))
         registry.register(RegisteredTool(name: "netrunner-journal", description: "Read recent local API and Arc execution metadata.",
             parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
-                let rows = try await NetRunnerJournal.shared.entries()
-                let data = try JSONEncoder().encode(Array(rows.suffix(20)))
-                return successPayload(result: String(decoding: data, as: UTF8.self))
+                let ticket = try await StellaAppLock.sessionTicket()
+                let journal = try await NetRunnerJournal.shared.entriesIncludingRecovery(session: ticket)
+                let data = try JSONEncoder().encode(Array(journal.rows.suffix(20)))
+                return successPayload(result: String(decoding: data, as: UTF8.self), extras: [
+                    "recovery_receipts_incomplete": journal.incomplete
+                ])
             }))
     }
 }

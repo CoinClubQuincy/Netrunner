@@ -272,7 +272,7 @@ struct NetRunnerOperationsSettings: View {
                     Button("Remove", role: .destructive) { removal = row.id }
                 }
             }
-            Text("Recent API / Arc journal").font(.subheadline)
+            Text("Operations Journal").font(.subheadline)
             ForEach(journal.suffix(15).reversed()) { row in
                 VStack(alignment: .leading) {
                     Text(row.capability).font(.caption)
@@ -299,8 +299,22 @@ struct NetRunnerOperationsSettings: View {
 
     private func refresh() async {
         do {
-            workflows = try await NetRunnerWorkflows.shared.list()
-            journal = try await NetRunnerJournal.shared.entries()
+            let ticket = try StellaAppLock.sessionTicket()
+            var messages: [String] = []
+            var currentJournal: [NetRunnerJournalEntry] = []
+            var currentWorkflows: [NetRunnerWorkflow] = []
+            do {
+                let view = try await NetRunnerJournal.shared.entriesIncludingRecovery(session: ticket)
+                currentJournal = view.rows
+                if view.incomplete { messages.append("Some recovery receipts couldn’t be read.") }
+            } catch { messages.append(error.localizedDescription) }
+            do { currentWorkflows = try await NetRunnerWorkflows.shared.list() }
+            catch { messages.append(error.localizedDescription) }
+            try Task.checkCancellation()
+            try StellaAppLock.validateTicket(ticket)
+            workflows = currentWorkflows
+            journal = currentJournal
+            message = messages.joined(separator: "\n")
         } catch { message = error.localizedDescription }
     }
 }

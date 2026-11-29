@@ -1,9 +1,22 @@
 import Foundation
+import CoreTransferable
 import SwiftUI
+import UniformTypeIdentifiers
+
+extension Notification.Name {
+    static let nrObservationRunsChanged = Notification.Name("netrunner.observationRunsChanged")
+}
 
 actor StellaPlanStore {
+    private struct QuickhackFile: Codable {
+        var revisions: [StellaQuickhack] = []
+        var recoveryReceipts: [NetRunnerJournalEntry] = []
+    }
+
     static let shared = StellaPlanStore()
     private var active: UUID?
+    private var stopRequested = false
+    private var observationTask: Task<String, Error>?
     private let limit = 24
     private func file() throws -> URL {
         var root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -39,19 +52,21 @@ actor StellaPlanStore {
         let data = try JSONEncoder().encode(rows)
         guard data.count <= 8 * 1024 * 1024 else { throw StellaPlanError.capacity }
         try data.write(to: file(), options: [.atomic, .completeFileProtection])
+        NotificationCenter.default.post(name: .nrObservationRunsChanged, object: nil)
     }
     func list() throws -> [StellaPlan] { try read() }
     func get(_ id: UUID) throws -> StellaPlan {
         guard let row = try read().first(where: { $0.id == id }) else { throw StellaPlanError.missing }
         return row
     }
-    func create(_ steps: [StellaPlanStep], recheckOf: UUID? = nil) throws -> StellaPlan {
+    func create(_ steps: [StellaPlanStep], recheckOf: UUID? = nil, quickhack: StellaQuickhack? = nil) throws -> StellaPlan {
         try StellaPlanRules.validate(steps)
         var rows = try read()
         guard rows.count < limit else { throw StellaPlanError.capacity }
         let now = Date()
         let row = StellaPlan(id: UUID(), created: now, updated: now,
-                             records: steps.map { StellaPlanRecord(step: $0) }, recheckOf: recheckOf)
+                             records: steps.map { StellaPlanRecord(step: $0) }, recheckOf: recheckOf,
+                             quickhackID: quickhack?.id, quickhackRevision: quickhack?.revisionNumber)
         rows.append(row)
         try write(rows)
         return row
@@ -66,7 +81,149 @@ actor StellaPlanStore {
         try write(read().filter { $0.id != id })
     }
 
+    private func quickhacksFile() throws -> URL {
+        try file().deletingLastPathComponent().appendingPathComponent("quickhacks.json")
+    }
+
+    func listQuickhacks(session: UUID) async throws -> [StellaQuickhack] {
+        try await StellaAppLock.validateTicket(session)
+        var seen = Set<UUID>()
+        return try readQuickhacks().reversed().filter { seen.insert($0.id).inserted }.reversed()
+    }
+
+    func quickhackHistory(_ id: UUID, session: UUID) async throws -> [StellaQuickhack] {
+        try await StellaAppLock.validateTicket(session)
+        return try readQuickhacks().filter { $0.id == id }.reversed()
+    }
+
+    private func readQuickhacks() throws -> [StellaQuickhack] {
+        try readQuickhackFile().revisions
+    }
+
+    func quickhackRecoveryReceipts() throws -> [NetRunnerJournalEntry] {
+        try readQuickhackFile().recoveryReceipts
+    }
+
+    private func readQuickhackFile() throws -> QuickhackFile {
+        let url = try quickhacksFile()
+        guard FileManager.default.fileExists(atPath: url.path) else { return QuickhackFile() }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: 1_048_577) ?? Data()
+        guard data.count <= 1_048_576 else { throw StellaPlanError.corrupt }
+        let decoder = JSONDecoder()
+        let state: QuickhackFile
+        if let decoded = try? decoder.decode(QuickhackFile.self, from: data) {
+            state = decoded
+        } else if let legacy = try? decoder.decode([StellaQuickhack].self, from: data) {
+            state = QuickhackFile(revisions: legacy)
+        } else { throw StellaPlanError.corrupt }
+        var revisions: [UUID: Int] = [:]
+        for row in state.revisions {
+            try row.validate()
+            guard row.revisionNumber == revisions[row.id, default: 0] + 1 else { throw StellaPlanError.corrupt }
+            revisions[row.id] = row.revisionNumber
+        }
+        guard revisions.count <= limit, state.recoveryReceipts.count <= NetRunnerJournalEntry.retentionLimit,
+              Set(state.recoveryReceipts.map(\.id)).count == state.recoveryReceipts.count else {
+            throw StellaPlanError.corrupt
+        }
+        return state
+    }
+
+    private func writeQuickhacks(_ state: QuickhackFile) throws {
+        let data = try JSONEncoder().encode(state)
+        guard data.count <= 1_048_576 else { throw StellaPlanError.capacity }
+        try data.write(to: quickhacksFile(), options: [.atomic, .completeFileProtection])
+    }
+
+    func saveQuickhack(from runID: UUID, name: String, session: UUID) async throws -> StellaQuickhack {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        let quickhack = try StellaQuickhack(name: name, plan: get(runID))
+        var state = try readQuickhackFile()
+        guard Set(state.revisions.map(\.id)).count < limit else { throw StellaPlanError.capacity }
+        state.revisions.append(quickhack)
+        try writeQuickhacks(state)
+        return quickhack
+    }
+
+    func reviseQuickhack(_ expected: StellaQuickhack, name: String, sourceRunID: UUID?, session: UUID) async throws -> StellaQuickhack {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        guard active == nil else { throw StellaPlanError.busy }
+        var state = try readQuickhackFile()
+        guard state.revisions.last(where: { $0.id == expected.id }) == expected else { throw StellaPlanError.quickhackChanged }
+        let source = try sourceRunID.map { try get($0) }
+        let updated = try expected.revised(name: name, using: source)
+        guard updated.name != expected.name || updated.steps != expected.steps else { return expected }
+        state.revisions.append(updated)
+        try writeQuickhacks(state)
+        return updated
+    }
+
+    func removeQuickhack(_ expected: StellaQuickhack, session: UUID) async throws {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        guard active == nil else { throw StellaPlanError.busy }
+        var state = try readQuickhackFile()
+        guard state.revisions.last(where: { $0.id == expected.id }) == expected else { throw StellaPlanError.quickhackChanged }
+        state.revisions.removeAll { $0.id == expected.id }
+        try writeQuickhacks(state)
+    }
+
+    func restoreQuickhack(_ revision: StellaQuickhack, replacing expected: StellaQuickhack, session: UUID) async throws -> StellaQuickhack {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        guard active == nil else { throw StellaPlanError.busy }
+        var state = try readQuickhackFile()
+        guard state.revisions.last(where: { $0.id == expected.id }) == expected, state.revisions.contains(revision) else {
+            throw StellaPlanError.quickhackChanged
+        }
+        let restored = try expected.restoring(revision)
+        guard restored.name != expected.name || restored.steps != expected.steps else { return expected }
+        state.revisions.append(restored)
+        state.recoveryReceipts.append(NetRunnerJournalEntry(
+            capability: "quickhack.restore", outcome: "restored revision \(revision.revisionNumber) as \(restored.revisionNumber)",
+            receipt: restored.id.uuidString))
+        state.recoveryReceipts = Array(state.recoveryReceipts.suffix(NetRunnerJournalEntry.retentionLimit))
+        try writeQuickhacks(state)
+        return restored
+    }
+
+    func runQuickhack(_ approved: StellaQuickhack, session: UUID) async throws -> StellaPlan {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        guard active == nil else { throw StellaPlanError.busy }
+        guard try readQuickhacks().last(where: { $0.id == approved.id }) == approved else { throw StellaPlanError.quickhackChanged }
+        let run = try create(approved.steps, quickhack: approved)
+        guard let steps = StellaPlanRules.batch(run.records) else { throw StellaPlanError.notReady }
+        active = run.id
+        defer { endRun() }
+        return try await performBatch(run, steps: steps, session: session, expectedArc: [])
+    }
+
+    func requestStop(session: UUID) async throws -> UUID? {
+        try await StellaAppLock.validateTicket(session)
+        guard let active else { return nil }
+        stopRequested = true
+        observationTask?.cancel()
+        return active
+    }
+
+    private func endRun() {
+        active = nil
+        stopRequested = false
+        observationTask = nil
+    }
+
+    private func checkStop() throws {
+        try Task.checkCancellation()
+        if stopRequested { throw CancellationError() }
+    }
+
     private func execute(_ op: StellaPlanOperation) async throws -> String {
+        try checkStop()
         if let name = op.registeredObservation {
             guard let tool = ToolRegistry.shared.find(name: name), tool.isParameterless else {
                 throw StellaPlanError.invalid
@@ -81,6 +238,7 @@ actor StellaPlanStore {
         let result: String
         do {
             try await StellaAppLock.validateTicket(ticket)
+            try checkStop()
             result = try await StellaSystemRouter.local(.storage)
             try await StellaAppLock.validateTicket(ticket)
         } catch {
@@ -103,7 +261,7 @@ actor StellaPlanStore {
         guard rows[i].records == approved, let j = StellaPlanRules.next(rows[i].records, retry: retry), rows[i].records[j].step == expectedStep else { throw StellaPlanError.notReady }
         guard !expectedStep.operation.remote || (Self.arcConfiguration() == expectedArc && !NetRunnerNetworkPolicy.isolated) else { throw StellaPlanError.declined }
         active = id
-        defer { active = nil }
+        defer { endRun() }
         return try await performStep(id, rows: rows, i: i, j: j, session: session)
     }
 
@@ -119,22 +277,32 @@ actor StellaPlanStore {
         var output: String
         var mismatch = false
         do {
-            try Task.checkCancellation()
+            try checkStop()
             try await StellaAppLock.validateTicket(session)
-            let value = try await execute(operation)
-            try Task.checkCancellation()
+            try checkStop()
+            let task = Task { try await execute(operation) }
+            observationTask = task
+            defer { observationTask = nil }
+            let value = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
             try await StellaAppLock.validateTicket(session)
+            try checkStop()
             let evaluation = StellaPlanRules.evaluate(rows[i].records[j].step, payload: value)
             state = evaluation.satisfied ? .succeeded : .failed
             mismatch = evaluation.mismatch
             output = evaluation.explanation + "\n" + String(value.prefix(12000))
             if value.count > 12000 { output += "\n[Display truncated]" }
-        } catch is CancellationError {
-            state = .interrupted
-            output = "Cancelled or interrupted; no completion was verified."
         } catch {
-            state = .failed
-            output = "Observation failed: " + String(error.localizedDescription.prefix(300))
+            if stopRequested || Task.isCancelled || error is CancellationError {
+                state = .interrupted
+                output = "Cancelled or interrupted; no completion was verified."
+            } else {
+                state = .failed
+                output = "Observation failed: " + String(error.localizedDescription.prefix(300))
+            }
         }
         // Read again after suspension to avoid overwriting unrelated plan edits.
         var latest = try read()
@@ -169,7 +337,7 @@ actor StellaPlanStore {
         guard !hasRemote || (Self.arcConfiguration() == expectedArc && !NetRunnerNetworkPolicy.isolated)
         else { throw StellaPlanError.declined }
         active = id
-        defer { active = nil }
+        defer { endRun() }
         return try await performBatch(initial, steps: steps, session: session, expectedArc: expectedArc)
     }
 
@@ -178,8 +346,9 @@ actor StellaPlanStore {
         let hasRemote = steps.contains { $0.operation.remote }
         var latest = initial
         for step in steps {
-            try Task.checkCancellation()
+            try checkStop()
             try await StellaAppLock.validateTicket(session)
+            try checkStop()
             guard !hasRemote || Self.arcConfiguration() == expectedArc else { throw StellaPlanError.declined }
             let rows = try read()
             guard let i = rows.firstIndex(where: { $0.id == id }),
@@ -202,15 +371,17 @@ actor StellaPlanStore {
               let steps = StellaPlanRules.batch(approved), !steps.isEmpty else { throw StellaPlanError.notReady }
         guard try read().count <= limit - (StellaPlanRules.reassessmentLimit - 1) else { throw StellaPlanError.capacity }
         active = id
-        defer { active = nil }
+        defer { endRun() }
         for attempt in 1...StellaPlanRules.reassessmentLimit {
-            try Task.checkCancellation()
+            try checkStop()
             try await StellaAppLock.validateTicket(session)
+            try checkStop()
             current = try await performBatch(current, steps: steps, session: session, expectedArc: [])
             if !StellaPlanRules.shouldReassess(current.records, attempts: attempt) { return current }
             try await Task.sleep(nanoseconds: 5_000_000_000)
-            try Task.checkCancellation()
+            try checkStop()
             try await StellaAppLock.validateTicket(session)
+            try checkStop()
             guard try get(current.id).records == current.records else { throw StellaPlanError.notReady }
             current = try create(approved.map(\.step), recheckOf: current.id)
             active = current.id
@@ -220,8 +391,13 @@ actor StellaPlanStore {
 
     func report(_ id: UUID) async throws -> String {
         let row = try get(id)
-        let text = (["Stella observation plan \(row.id.uuidString)",
-                     "Complete: \(StellaPlanRules.complete(row.records))", "Recheck of: \(row.recheckOf?.uuidString ?? "none")", "Updated: \(row.updated.formatted())"] +
+        var header = ["Stella observation plan \(row.id.uuidString)",
+                      "Complete: \(StellaPlanRules.complete(row.records))",
+                      "Recheck of: \(row.recheckOf?.uuidString ?? "none")", "Updated: \(row.updated.formatted())"]
+        if let quickhackID = row.quickhackID {
+            header.append("Quickhack \(quickhackID.uuidString), revision \(row.quickhackRevision ?? 1)")
+        }
+        let text = (header +
             row.records.map { "\($0.step.id) · \($0.step.reviewDescription) · \($0.state.rawValue)\n\($0.output ?? "No result")" })
             .joined(separator: "\n\n")
         let name = "stella-plan-" + UUID().uuidString.lowercased() + ".txt"
@@ -238,7 +414,7 @@ enum StellaPlanTools {
                 }
                 let steps = try JSONDecoder().decode([StellaPlanStep].self, from: Data(text.utf8))
                 let row = try await StellaPlanStore.shared.create(steps)
-                return successPayload(result: "Draft saved. Review and run it in Stella Plans in General settings. No observation has executed. Plan ID: " + row.id.uuidString)
+                return successPayload(result: "Draft saved for review in Cyberdeck → Runs. Plan ID: " + row.id.uuidString)
             }))
         registry.register(RegisteredTool(name: "stella-plan-list", description: "List saved typed observation plan IDs and completion counts.",
             parameters: "{}", isParameterless: true, skipFollowUp: true, execute: { _ in
@@ -256,23 +432,76 @@ enum StellaPlanTools {
     }
 }
 struct StellaPlanSettings: View {
+    var showsExecutionGraph = false
+    var openConsole: ((UUID) -> Void)?
+    var initialRunID: UUID?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var plans: [StellaPlan] = []
+    @State private var mappedPlan: UUID?
+    @State private var viewingBoard = false
+    @State private var selectedStep: String?
     @State private var running = false
     @State private var batchTask: Task<Void, Never>?
     @State private var message = ""
     @State private var remove: UUID?
+    @State private var quickhackSource: UUID?
+    @State private var quickhackName = ""
+    private var displayedPlans: [StellaPlan] {
+        guard let initialRunID, let linked = plans.first(where: { $0.id == initialRunID }) else { return plans }
+        return [linked] + plans.filter { $0.id != initialRunID }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Stella Plans").font(.headline)
-            Text("Review model-drafted observation plans. Approve one step or an exact batch of remaining read-only observations. No arbitrary commands. A batch stops at its first failure and never retries.").font(.caption)
+            if !showsExecutionGraph { Text("Stella Plans").font(.headline) }
+            Text("Review and approve read-only checks. A batch stops at its first failure.").font(.caption)
+            if showsExecutionGraph {
+                HStack {
+                    Button("Draft iPhone storage check") { draftStorageCheck() }.disabled(running)
+                    Spacer()
+                    NavigationLink("Saved Quickhacks") { StellaQuickhackLibrary() }.disabled(running)
+                }
+            }
             Button("Refresh plans") { Task { await refresh() } }
-            ForEach(plans) { plan in
+            ForEach(displayedPlans) { plan in
                 VStack(alignment: .leading, spacing: 5) {
+                    if showsExecutionGraph {
+                        Button(mappedPlan == plan.id ? "Hide map" : "Show run map") {
+                            mappedPlan = mappedPlan == plan.id ? nil : plan.id
+                            viewingBoard = false
+                            selectedStep = nil
+                        }
+                        if mappedPlan == plan.id {
+                            Picker("Run view", selection: $viewingBoard) {
+                                Text("Map").tag(false)
+                                Text("Board").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            if viewingBoard {
+                                runBoard(plan)
+                            } else {
+                                NRWebGraph(model: .observation(plan), selection: $selectedStep)
+                                    .frame(height: 320)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.border))
+                                    .id(plan.id)
+                            }
+                        }
+                        if let openConsole {
+                            Button("Open in Multi-Terminal") { openConsole(plan.id) }.disabled(running)
+                        }
+                    }
                     Text(plan.id.uuidString).font(.caption2).textSelection(.enabled)
+                    if plan.quickhackID != nil {
+                        Text("Quickhack revision \(plan.quickhackRevision ?? 1)").font(.caption2)
+                    }
                     if let source = plan.recheckOf { Text("Recheck of " + source.uuidString).font(.caption2) }
                     ForEach(plan.records, id: \.step.id) { record in
                         Text(record.step.id + " · " + record.step.reviewDescription + " · " + record.state.rawValue).font(.caption)
-                        if let output = record.output { Text(String(output.prefix(600))).font(.caption2).textSelection(.enabled) }
+                        if let output = record.output {
+                            DisclosureGroup("Evidence for " + record.step.id) {
+                                Text(output).font(.caption2).textSelection(.enabled)
+                            }
+                        }
                     }
                     HStack {
                         Button("Run next step") { startSingle(plan, retry: false) }.disabled(running || StellaPlanRules.next(plan.records, retry: false) == nil)
@@ -301,13 +530,48 @@ struct StellaPlanSettings: View {
                         }
                         Button("Remove plan", role: .destructive) { remove = plan.id }.disabled(running)
                     }
+                    if showsExecutionGraph && StellaQuickhack.canSave(plan) {
+                        if quickhackSource == plan.id {
+                            NRSpokenField("Quickhack name", text: $quickhackName)
+                            HStack {
+                                Button("Save Quickhack") { saveQuickhack(from: plan.id) }
+                                    .disabled(running || quickhackName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button("Cancel") { quickhackSource = nil }.disabled(running)
+                            }
+                        } else {
+                            Button("Save as Quickhack") {
+                                quickhackName = ""
+                                quickhackSource = plan.id
+                            }.disabled(running)
+                        }
+                    }
                 }.padding(.vertical, 4)
             }
-            if batchTask != nil { Button("Stop after current observation", role: .cancel) { batchTask?.cancel() } }
+            if batchTask != nil { Button("Stop observations", role: .cancel) { batchTask?.cancel() } }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
         }
-        .task { await refresh() }
+        .task {
+            await refresh()
+            if let initialRunID {
+                if plans.contains(where: { $0.id == initialRunID }) { mappedPlan = initialRunID }
+                else if message.isEmpty { message = "The linked observation run is no longer saved on this iPhone." }
+            }
+        }
+        .task(id: running && showsExecutionGraph) {
+            guard running && showsExecutionGraph else { return }
+            while running && !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                    try await reload()
+                } catch {
+                    return
+                }
+            }
+        }
         .onDisappear { batchTask?.cancel() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { batchTask?.cancel() }
+        }
         .confirmationDialog("Remove saved plan and its evidence?", isPresented: Binding(get: { remove != nil },
             set: { if !$0 { remove = nil } })) {
                 Button("Remove", role: .destructive) {
@@ -320,6 +584,81 @@ struct StellaPlanSettings: View {
                 }
             }
     }
+
+    private func saveQuickhack(from runID: UUID) {
+        guard !running else { return }
+        let name = quickhackName
+        running = true
+        batchTask = Task {
+            defer { running = false; batchTask = nil }
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                let saved = try await StellaPlanStore.shared.saveQuickhack(from: runID, name: name, session: ticket)
+                try StellaAppLock.validateTicket(ticket)
+                quickhackSource = nil
+                message = "Saved “\(saved.name)” to Quickhacks."
+            } catch is CancellationError {
+                return
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func runBoard(_ plan: StellaPlan) -> some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(StellaStepState.allCases, id: \.self) { state in
+                    let records = plan.records.filter { $0.state == state }
+                    if !records.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(state.title).font(.headline)
+                            ForEach(records, id: \.step.id) { record in
+                                Button {
+                                    selectedStep = record.step.id
+                                    viewingBoard = false
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(record.step.id).foregroundStyle(Theme.textPrimary)
+                                        Text(record.step.reviewDescription)
+                                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens this step on the map")
+                            }
+                        }
+                        .frame(width: 180, alignment: .leading)
+                        .padding(12)
+                        .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+    }
+
+    private func draftStorageCheck() {
+        guard !running else { return }
+        running = true
+        batchTask = Task {
+            defer { running = false; batchTask = nil }
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                try Task.checkCancellation()
+                let step = StellaPlanStep(id: "storage", operation: .phoneStorage, dependencies: [],
+                                          minimumAvailableStorageBytes: 1_073_741_824)
+                let plan = try await StellaPlanStore.shared.create([step])
+                try Task.checkCancellation()
+                try StellaAppLock.validateTicket(ticket)
+                mappedPlan = plan.id
+                message = "Drafted a check for at least 1 GiB of available iPhone storage."
+                await refresh()
+            } catch is CancellationError {
+                return
+            } catch { message = error.localizedDescription }
+        }
+    }
+
     private func startSingle(_ plan: StellaPlan, retry: Bool) {
         guard !running, let index = StellaPlanRules.next(plan.records, retry: retry) else { return }
         let step = plan.records[index].step
@@ -385,7 +724,309 @@ struct StellaPlanSettings: View {
         }
     }
     private func refresh() async {
-        do { plans = try await StellaPlanStore.shared.list() }
+        do { try await reload() }
+        catch is CancellationError { return }
         catch { message = error.localizedDescription }
+    }
+
+    private func reload() async throws {
+        let ticket = try StellaAppLock.sessionTicket()
+        let saved = try await StellaPlanStore.shared.list()
+        try Task.checkCancellation()
+        try StellaAppLock.validateTicket(ticket)
+        plans = saved
+    }
+}
+
+struct StellaQuickhackLibrary: View {
+    private enum Sheet: Identifiable {
+        case edit(StellaQuickhack)
+        case history(StellaQuickhack)
+
+        var id: String {
+            switch self {
+            case .edit(let item): "edit-" + item.id.uuidString
+            case .history(let item): "history-" + item.id.uuidString
+            }
+        }
+    }
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var saved: [StellaQuickhack] = []
+    @State private var task: Task<Void, Never>?
+    @State private var result: StellaPlan?
+    @State private var removal: StellaQuickhack?
+    @State private var sheet: Sheet?
+    @State private var message = ""
+
+    var body: some View {
+        List {
+            Section("On this iPhone") {
+                ForEach(saved) { quickhack in
+                    HStack {
+                        Button { run(quickhack) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(quickhack.name)
+                                Text("Revision \(quickhack.revisionNumber)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        Menu {
+                            Button("Edit") { sheet = .edit(quickhack) }
+                            Button("Version history") { sheet = .history(quickhack) }
+                            ShareLink(item: quickhack, preview: SharePreview(quickhack.name)) {
+                                Label("Export definition", systemImage: "square.and.arrow.up")
+                            }
+                            Button("Remove", role: .destructive) { removal = quickhack }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Options for \(quickhack.name)")
+                    }
+                    .disabled(task != nil)
+                }
+                if saved.isEmpty {
+                    Text("Save a completed iPhone check from Cyberdeck → Runs.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let result {
+                Section("Latest run") {
+                    Text(StellaPlanRules.complete(result.records) ? "All checks passed." : "Run stopped. See the saved evidence.")
+                    ForEach(result.records, id: \.step.id) { record in
+                        LabeledContent(record.step.id, value: record.state.title)
+                    }
+                    Text("Evidence is available in Cyberdeck → Runs.").font(.caption)
+                }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .navigationTitle("Saved Quickhacks")
+        .toolbar {
+            if task != nil { Button("Stop", role: .cancel) { task?.cancel() } }
+        }
+        .task { await refresh() }
+        .sheet(item: $sheet, onDismiss: { Task { await refresh() } }) { item in
+            NavigationStack {
+                switch item {
+                case .edit(let quickhack): StellaQuickhackEditor(quickhack: quickhack)
+                case .history(let quickhack): StellaQuickhackHistory(quickhack: quickhack)
+                }
+            }
+        }
+        .onDisappear { task?.cancel() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { task?.cancel() }
+        }
+        .confirmationDialog("Remove saved Quickhack?", isPresented: Binding(get: { removal != nil },
+            set: { if !$0 { removal = nil } })) {
+                Button("Remove", role: .destructive) {
+                    guard let item = removal, task == nil else { return }
+                    removal = nil
+                    task = Task {
+                        defer { task = nil }
+                        do {
+                            let ticket = try StellaAppLock.sessionTicket()
+                            try await StellaPlanStore.shared.removeQuickhack(item, session: ticket)
+                            await refresh()
+                        } catch is CancellationError {
+                            return
+                        } catch { message = error.localizedDescription }
+                    }
+                }
+            }
+    }
+
+    private func run(_ quickhack: StellaQuickhack) {
+        guard task == nil else { return }
+        task = Task {
+            defer { task = nil }
+            result = nil
+            message = ""
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                guard let order = StellaPlanRules.batch(quickhack.steps.map { StellaPlanRecord(step: $0) }) else {
+                    throw StellaPlanError.invalidQuickhack
+                }
+                let steps = order.map { $0.id + ": " + $0.reviewDescription }.joined(separator: "\n")
+                let detail = "Revision \(quickhack.revisionNumber) on this iPhone\n\n" + steps +
+                    "\n\nThe run stops at the first failed check."
+                guard await StellaNativeConsent.ask(title: "Run “\(quickhack.name)”?", detail: detail) else { return }
+                try Task.checkCancellation()
+                let run = try await StellaPlanStore.shared.runQuickhack(quickhack, session: ticket)
+                try StellaAppLock.validateTicket(ticket)
+                result = run
+            } catch is CancellationError {
+                return
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func refresh() async {
+        do {
+            let ticket = try StellaAppLock.sessionTicket()
+            let items = try await StellaPlanStore.shared.listQuickhacks(session: ticket)
+            try Task.checkCancellation()
+            try StellaAppLock.validateTicket(ticket)
+            saved = items
+        } catch is CancellationError {
+            return
+        } catch { message = error.localizedDescription }
+    }
+}
+
+private struct StellaQuickhackEditor: View {
+    let quickhack: StellaQuickhack
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var candidates: [StellaPlan] = []
+    @State private var source: UUID?
+    @State private var message = ""
+    @State private var saveTask: Task<Void, Never>?
+
+    var body: some View {
+        Form {
+            NRSpokenField("Quickhack name", text: $name)
+            Picker("Steps", selection: $source) {
+                Text("Keep current steps").tag(UUID?.none)
+                ForEach(candidates) { plan in
+                    let labels = plan.records.map { $0.step.id }.joined(separator: ", ")
+                    Text(labels + " · " + plan.updated.formatted()).tag(Optional(plan.id))
+                }
+            }
+            if let candidate = candidates.first(where: { $0.id == source }) {
+                Section("Replacement checks") {
+                    ForEach(candidate.records, id: \.step.id) { record in Text(record.step.reviewDescription) }
+                }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .navigationTitle("Edit Quickhack")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save revision") { save() }
+                    .disabled(saveTask != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .task {
+            name = quickhack.name
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                let plans = try await StellaPlanStore.shared.list()
+                try Task.checkCancellation()
+                try StellaAppLock.validateTicket(ticket)
+                candidates = plans.filter(StellaQuickhack.canSave).sorted { $0.updated > $1.updated }
+            } catch is CancellationError {
+                return
+            } catch { message = error.localizedDescription }
+        }
+        .onDisappear { saveTask?.cancel() }
+    }
+
+    private func save() {
+        guard saveTask == nil else { return }
+        let editedName = name
+        let sourceRunID = source
+        saveTask = Task {
+            defer { saveTask = nil }
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                _ = try await StellaPlanStore.shared.reviseQuickhack(quickhack, name: editedName,
+                                                                     sourceRunID: sourceRunID, session: ticket)
+                try StellaAppLock.validateTicket(ticket)
+                dismiss()
+            } catch is CancellationError {
+                return
+            } catch { message = error.localizedDescription }
+        }
+    }
+}
+
+private struct StellaQuickhackHistory: View {
+    let quickhack: StellaQuickhack
+    @Environment(\.dismiss) private var dismiss
+    @State private var revisions: [StellaQuickhack] = []
+    @State private var message = ""
+    @State private var pendingRestore: StellaQuickhack?
+    @State private var restoreTask: Task<Void, Never>?
+
+    var body: some View {
+        List {
+            ForEach(revisions, id: \.revisionNumber) { revision in
+                DisclosureGroup("Revision \(revision.revisionNumber) · \(revision.name)") {
+                    if let source = revision.restoredFromRevision {
+                        Text("Restored from revision \(source)").font(.caption)
+                    }
+                    ForEach(revision.steps, id: \.id) { step in Text(step.reviewDescription) }
+                    ShareLink(item: revision, preview: SharePreview(revision.name)) {
+                        Label("Export definition", systemImage: "square.and.arrow.up")
+                    }
+                    if let latest = revisions.first, revision.revisionNumber < latest.revisionNumber {
+                        Button("Restore as new revision") { pendingRestore = revision }
+                            .disabled(restoreTask != nil)
+                    }
+                }
+            }
+            if !message.isEmpty { Text(message).font(.caption) }
+        }
+        .navigationTitle("Version history")
+        .toolbar { Button("Done") { dismiss() } }
+        .task { await refresh() }
+        .onDisappear { restoreTask?.cancel() }
+        .confirmationDialog("Restore this Quickhack?", isPresented: Binding(get: { pendingRestore != nil },
+            set: { if !$0 { pendingRestore = nil } }), presenting: pendingRestore) { revision in
+                Button("Restore revision \(revision.revisionNumber)") { restore(revision) }
+            } message: { _ in
+                Text("Your previous revisions and run evidence will stay in history. Running the restored steps requires approval.")
+            }
+    }
+
+    private func refresh() async {
+        do {
+            let ticket = try StellaAppLock.sessionTicket()
+            let saved = try await StellaPlanStore.shared.quickhackHistory(quickhack.id, session: ticket)
+            try Task.checkCancellation()
+            try StellaAppLock.validateTicket(ticket)
+            revisions = saved
+        } catch is CancellationError {
+            return
+        } catch { message = error.localizedDescription }
+    }
+
+    private func restore(_ revision: StellaQuickhack) {
+        guard restoreTask == nil, let latest = revisions.first else { return }
+        pendingRestore = nil
+        restoreTask = Task {
+            defer { restoreTask = nil }
+            do {
+                let ticket = try StellaAppLock.sessionTicket()
+                let restored = try await StellaPlanStore.shared.restoreQuickhack(revision, replacing: latest, session: ticket)
+                try StellaAppLock.validateTicket(ticket)
+                message = restored == latest ? "The current revision already uses these checks." :
+                    "Revision \(revision.revisionNumber) was restored as revision \(restored.revisionNumber)."
+                if restored != latest {
+                    do {
+                        try await NetRunnerJournal.shared.reconcileRecovery(session: ticket)
+                    } catch { message += " The Operations Journal will retry the saved receipt." }
+                }
+                await refresh()
+            } catch is CancellationError {
+                return
+            } catch { message = error.localizedDescription }
+        }
+    }
+}
+
+extension StellaQuickhack: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { quickhack in
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            return try encoder.encode(quickhack)
+        }
+        .suggestedFileName { "NetRunner-Quickhack-r\($0.revisionNumber)" }
     }
 }

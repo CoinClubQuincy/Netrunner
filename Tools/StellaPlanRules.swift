@@ -73,8 +73,10 @@ enum StellaNetworkPathGoal: String, Codable {
     case satisfied, unsatisfied
     case requiresConnection = "requires_connection"
 }
-enum StellaStepState: String, Codable {
+enum StellaStepState: String, Codable, CaseIterable {
     case ready, running, succeeded, failed, interrupted
+
+    var title: String { rawValue.capitalized }
 }
 struct StellaPlanRecord: Codable, Equatable {
     let step: StellaPlanStep
@@ -82,15 +84,92 @@ struct StellaPlanRecord: Codable, Equatable {
     var output: String? = nil
     var goalMismatch: Bool? = nil
 }
-struct StellaPlan: Codable, Identifiable {
+struct StellaPlan: Codable, Identifiable, Equatable {
     let id: UUID
     let created: Date
     var updated: Date
     var records: [StellaPlanRecord]
     var recheckOf: UUID? = nil
+    var quickhackID: UUID? = nil
+    var quickhackRevision: Int? = nil
 }
+
+struct StellaQuickhack: Codable, Identifiable, Equatable {
+    let id: UUID
+    let version: Int
+    let name: String
+    let steps: [StellaPlanStep]
+    private let revision: Int?
+    let restoredFromRevision: Int?
+    var revisionNumber: Int { revision ?? 1 }
+
+    init(name: String, plan: StellaPlan) throws {
+        guard Self.canSave(plan) else { throw StellaPlanError.notReady }
+        try self.init(id: UUID(), name: name, steps: plan.records.map(\.step), revision: 1)
+    }
+
+    private init(id: UUID, name: String, steps: [StellaPlanStep], revision: Int, restoredFromRevision: Int? = nil) throws {
+        self.id = id
+        self.version = 1
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.steps = steps
+        self.revision = revision
+        self.restoredFromRevision = restoredFromRevision
+        try validate()
+    }
+
+    func revised(name: String, using plan: StellaPlan?) throws -> Self {
+        let newSteps: [StellaPlanStep]
+        if let plan {
+            guard Self.canSave(plan) else { throw StellaPlanError.notReady }
+            newSteps = plan.records.map(\.step)
+        } else {
+            newSteps = steps
+        }
+        return try nextRevision(name: name, steps: newSteps)
+    }
+
+    func restoring(_ previous: Self) throws -> Self {
+        guard previous.id == id, previous.revisionNumber < revisionNumber else {
+            throw StellaPlanError.quickhackChanged
+        }
+        return try nextRevision(name: previous.name, steps: previous.steps, restoredFromRevision: previous.revisionNumber)
+    }
+
+    private func nextRevision(name: String, steps: [StellaPlanStep], restoredFromRevision: Int? = nil) throws -> Self {
+        let (next, overflow) = revisionNumber.addingReportingOverflow(1)
+        guard !overflow else { throw StellaPlanError.capacity }
+        return try Self(id: id, name: name, steps: steps, revision: next, restoredFromRevision: restoredFromRevision)
+    }
+
+    static func canSave(_ plan: StellaPlan) -> Bool {
+        StellaPlanRules.complete(plan.records) && plan.records.allSatisfy {
+            supports($0.step.operation) && $0.output?.isEmpty == false
+        }
+    }
+
+    func validate() throws {
+        guard version == 1, revisionNumber > 0,
+              restoredFromRevision.map({ $0 > 0 && $0 < revisionNumber }) ?? true,
+              (1...64).contains(name.count),
+              name.utf8.count <= 256, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              steps.allSatisfy({ Self.supports($0.operation) }) else {
+            throw StellaPlanError.invalidQuickhack
+        }
+        try StellaPlanRules.validate(steps)
+    }
+
+    private static func supports(_ operation: StellaPlanOperation) -> Bool {
+        switch operation {
+        case .phoneStatus, .phoneStorage, .phoneNetwork, .phoneClock, .phoneNotifications: return true
+        default: return false
+        }
+    }
+}
+
 enum StellaPlanError: LocalizedError {
-    case invalid, cycle, missing, busy, capacity, notReady, declined, corrupt
+    case invalid, cycle, missing, busy, capacity, notReady, declined, corrupt, invalidQuickhack, quickhackChanged
     var errorDescription: String? {
         switch self {
         case .invalid: return "Invalid plan. Use supported observation operations, unique IDs and valid dependencies."
@@ -101,6 +180,8 @@ enum StellaPlanError: LocalizedError {
         case .notReady: return "No eligible step is ready; inspect the plan for failed or interrupted dependencies."
         case .declined: return "Plan execution was not approved."
         case .corrupt: return "The local plan store is unreadable."
+        case .invalidQuickhack: return "Use a name of up to 64 characters and supported on-device checks."
+        case .quickhackChanged: return "The saved Quickhack changed. Reopen it and review the steps again."
         }
     }
 }

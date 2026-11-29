@@ -146,11 +146,14 @@ struct StellaLockedRoot: View {
     var body: some View {
         ZStack {
             if lock.unlocked {
-                NetRunnerRoot()
+                NetRunnerUnlockedRoot()
                     .allowsHitTesting(phase == .active)
                     .accessibilityHidden(phase != .active)
             } else {
                 NetRunnerLockTerminal(lock: lock, interactive: phase == .active)
+                    #if DEBUG
+                    .task { await NRSnapshotTour.captureLockIfRequested() }
+                    #endif
             }
             if phase != .active {
                 Theme.bg.ignoresSafeArea()

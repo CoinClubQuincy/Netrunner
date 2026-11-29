@@ -36,6 +36,7 @@ enum NetRunnerNetworkPolicy {
     static var webAllowed: Bool { !isolated && UserDefaults.standard.bool(forKey: webKey) }
     // Stella inference is strictly on-device; Arc remains an execution-only backend.
     static var remoteInferenceAllowed: Bool { false }
+    static var configuredInferenceAllowed: Bool { !isolated && UserDefaults.standard.bool(forKey: remoteInferenceKey) }
 }
 
 enum ArcBridge {
@@ -352,6 +353,7 @@ enum ArcBridge {
 }
 
 struct ArcBridgeSettings: View {
+    var showConnectionCheck = false
     @AppStorage(ArcBridge.enabledKey) private var enabled = false
     @AppStorage(ArcBridge.endpointKey) private var savedEndpoint = ""
     @AppStorage(ArcBridge.tailnetKey) private var savedTailnet = ""
@@ -360,6 +362,7 @@ struct ArcBridgeSettings: View {
     @State private var tailnet = ""
     @State private var token = ""
     @State private var message = ""
+    @State private var connectionCheck: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -408,58 +411,127 @@ struct ArcBridgeSettings: View {
                     message = "Connection forgotten."
                 } catch { message = error.localizedDescription }
             }
+            if showConnectionCheck {
+                Button(connectionCheck == nil ? "Check ARC connection" : "Checking ARC…") {
+                    connectionCheck = Task { @MainActor in
+                        defer { connectionCheck = nil }
+                        do {
+                            let ticket = try StellaAppLock.sessionTicket()
+                            _ = try await ArcBridge.capabilities()
+                            try Task.checkCancellation()
+                            try StellaAppLock.validateTicket(ticket)
+                            message = "ARC verified. The gateway answered a read-only request."
+                        } catch is CancellationError {
+                            return
+                        } catch {
+                            message = error.localizedDescription
+                        }
+                    }
+                }
+                .disabled(connectionCheck != nil || !enabled)
+            }
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .onAppear { endpoint = savedEndpoint; tailnet = savedTailnet }
+        .onDisappear {
+            connectionCheck?.cancel()
+            token = ""
+        }
     }
 }
 
 
 // Foreground-only polling of job metadata. No new jobs are started automatically.
 struct NetRunnerArcJobsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ArcBridge.enabledKey) private var enabled = false
+    @AppStorage(NetRunnerNetworkPolicy.isolationKey) private var isolated = true
     @State private var polling = false
+    @State private var manualRequest: Task<Void, Never>?
     @State private var rows: [ArcBridge.JobSummary] = []
     @State private var detail = ""
     @State private var message = ""
+
+    private var available: Bool { enabled && !isolated }
+    private var active: Bool { available && scenePhase == .active }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Arc observation jobs").font(.headline)
-            Toggle("Refresh job status every 5 seconds", isOn: $polling).disabled(!enabled)
-            Button("Refresh once") { Task { await refresh() } }.disabled(!enabled)
+            Text("ARC observation jobs").font(.headline)
+            if !available {
+                Text("Enable ARC and network connections in Model & ARC Setup.").font(.caption)
+            }
+            Toggle("Refresh job status every 5 seconds", isOn: $polling).disabled(!active)
+            Button("Refresh once") { request(.list) }.disabled(!active || polling || manualRequest != nil)
             ForEach(rows.prefix(20)) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.capability + " · " + row.state).font(.caption)
                     Text(row.id).font(.caption2).textSelection(.enabled)
-                    Button("Read result") {
-                        Task {
-                            do { detail = try await ArcBridge.inspectJob(row.id) }
-                            catch { message = error.localizedDescription }
-                        }
-                    }.disabled(!enabled)
+                    Button("Read result") { request(.result(row.id)) }
+                        .disabled(!active || manualRequest != nil)
                 }
             }
             if !message.isEmpty { Text(message).font(.caption) }
             if !detail.isEmpty { Text(detail).font(.caption).textSelection(.enabled) }
         }
-        .task(id: polling && enabled) {
-            guard polling && enabled else { return }
-            while !Task.isCancelled && polling && enabled {
-                await refresh()
+        .task(id: polling && active) {
+            guard polling && active else { return }
+            while !Task.isCancelled && polling && active {
+                if manualRequest == nil { await fetch(.list) }
                 do { try await Task.sleep(nanoseconds: 5_000_000_000) }
                 catch { return }
             }
         }
-        .onDisappear { polling = false }
-        .onChange(of: enabled) { _, value in
-            if !value { polling = false; rows = []; detail = ""; message = "" }
+        .onDisappear {
+            polling = false
+            manualRequest?.cancel()
+        }
+        .onChange(of: active) { _, isActive in
+            if !isActive { manualRequest?.cancel() }
+        }
+        .onChange(of: available) { _, allowed in
+            if !allowed { polling = false; rows = []; detail = ""; message = "" }
         }
     }
 
-    private func refresh() async {
-        guard enabled else { return }
-        do { rows = try await ArcBridge.recentJobs(); message = "" }
-        catch { message = error.localizedDescription }
+    private enum Read {
+        case list
+        case result(String)
+    }
+
+    private func request(_ read: Read) {
+        guard active, manualRequest == nil else { return }
+        manualRequest = Task { @MainActor in
+            defer { manualRequest = nil }
+            await fetch(read)
+        }
+    }
+
+    private func fetch(_ read: Read) async {
+        guard active else { return }
+        do {
+            let ticket = try StellaAppLock.sessionTicket()
+            switch read {
+            case .list:
+                let recent = try await ArcBridge.recentJobs()
+                try Task.checkCancellation()
+                try StellaAppLock.validateTicket(ticket)
+                if active {
+                    rows = recent
+                    message = recent.isEmpty ? "ARC returned no observation jobs." : ""
+                }
+            case .result(let id):
+                let result = try await ArcBridge.inspectJob(id)
+                try Task.checkCancellation()
+                try StellaAppLock.validateTicket(ticket)
+                if active {
+                    detail = result
+                    message = ""
+                }
+            }
+        } catch {
+            if !Task.isCancelled && active { message = error.localizedDescription }
+        }
     }
 }
 
@@ -468,16 +540,21 @@ struct NetRunnerArcJobsView: View {
 struct NetRunnerArcEventView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ArcBridge.enabledKey) private var enabled = false
+    @AppStorage(NetRunnerNetworkPolicy.isolationKey) private var isolated = true
     @State private var watching = false
     @State private var cursor: Int64 = 0
     @State private var feedID: String?
     @State private var rows: [ArcBridge.JobEvent] = []
     @State private var message = ""
+
+    private var available: Bool { enabled && !isolated }
+    private var active: Bool { available && scenePhase == .active }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Arc lifecycle evidence").font(.headline)
             Text("Foreground-only incremental status events; not terminal output.").font(.caption)
-            Toggle("Watch job transitions", isOn: $watching).disabled(!enabled)
+            Toggle("Watch job transitions", isOn: $watching).disabled(!active)
             Button("Reset event view") {
                 watching = false
                 rows = []
@@ -494,13 +571,15 @@ struct NetRunnerArcEventView: View {
             }
             if !message.isEmpty { Text(message).font(.caption) }
         }
-        .task(id: watching && enabled && scenePhase == .active) {
-            guard watching && enabled && scenePhase == .active else { return }
-            while !Task.isCancelled && watching && enabled && scenePhase == .active {
+        .task(id: watching && active) {
+            guard watching && active else { return }
+            while !Task.isCancelled && watching && active {
                 do {
+                    let ticket = try StellaAppLock.sessionTicket()
                     let batch = try await ArcBridge.jobEvents(after: cursor)
                     try Task.checkCancellation()
-                    guard enabled && watching && scenePhase == .active else { return }
+                    try StellaAppLock.validateTicket(ticket)
+                    guard active && watching else { return }
                     if let old = feedID, old != batch.feed_id {
                         rows = []
                         cursor = 0
@@ -528,7 +607,7 @@ struct NetRunnerArcEventView: View {
             }
         }
         .onDisappear { watching = false }
-        .onChange(of: enabled) { _, allowed in
+        .onChange(of: available) { _, allowed in
             if !allowed { watching = false; rows = []; cursor = 0; feedID = nil; message = "" }
         }
     }
