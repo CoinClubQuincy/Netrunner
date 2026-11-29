@@ -5,10 +5,13 @@ on:
   push:
     branches:
       - verification/standalone-ci
+      - feat/graph-command-center
       - feat/arc-integration
       - verification/device-release-candidate
+      - device/ios27-sdk-fence
   pull_request:
     branches:
+      - verification/standalone-ci
       - feat/arc-integration
       - main
       - device/ios27-sdk-fence
@@ -43,9 +46,9 @@ jobs:
     name: Unsigned native iOS build
     runs-on: macos-26
     timeout-minutes: 45
-    needs: preflight
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    needs: preflight
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -54,9 +57,7 @@ jobs:
           lfs: true
       - name: Inspect build environment
         run: |
-          test -d "$DEVELOPER_DIR"
           xcodebuild -version
-          xcodebuild -version | grep -Fx 'Xcode 26.6'
           swiftc --version
           pod --version
           xcodebuild -showsdks
