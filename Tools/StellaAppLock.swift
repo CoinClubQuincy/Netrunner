@@ -47,6 +47,7 @@ final class StellaAppLock: ObservableObject {
         authenticating = true
         message = ""
         do {
+            NRPerf.mark("faceid.prompt")
             let accepted = try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                                        localizedReason: "Unlock Stella and your NetRunner tools.")
             guard attempt == id else { return }
@@ -54,6 +55,7 @@ final class StellaAppLock: ObservableObject {
             // a success delivered after the app entered the background.
             unlocked = accepted && UIApplication.shared.applicationState != .background
             session = unlocked ? UUID() : nil
+            if unlocked { NRPerf.mark("faceid.unlocked", since: "faceid.prompt") }
             if !unlocked { message = "Authentication was not completed." }
         } catch {
             guard attempt == id else { return }

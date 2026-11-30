@@ -36,8 +36,18 @@ class ModelConfig {
     /// System prompt — 由 AgentEngine.loadSystemPrompt() 从 SYSPROMPT.md 注入，不在代码里硬编码。
     var systemPrompt = ""
 
+    /// One-time move back to GPU (11-30): an earlier recovery left phones pinned to CPU, where
+    /// a turn spent ~21 s in prefill. Startup now falls back to CPU by itself if GPU fails.
+    private static let preferredBackendGPUv2Key = "PhoneClaw.preferredBackendDefaultGPU.v2"
+
     private static func resolvePreferredBackend() -> String {
         let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: preferredBackendGPUv2Key) {
+            defaults.set(true, forKey: preferredBackendGPUv2Key)
+            defaults.set(true, forKey: preferredBackendDefaultGPUMigrationKey)
+            defaults.set(defaultPreferredBackend, forKey: preferredBackendDefaultsKey)
+            return defaultPreferredBackend
+        }
         let stored = normalizedPreferredBackend(
             defaults.string(forKey: preferredBackendDefaultsKey)
         )

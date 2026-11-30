@@ -24,6 +24,7 @@ struct PhoneClawApp: App {
         // on the first litert_lm_engine_create(). GPU Metal accelerator must be
         // registered before that happens, otherwise GPU engines can never be
         // created in this process. See Docs/RUNTIME_ARCHITECTURE_PLAN.md §VI.
+        NRPerf.mark("app.init")
         LiteRTBootstrap.bootstrap()
         LiveLandBackgroundContinuation.shared.register()
 

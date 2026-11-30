@@ -123,6 +123,7 @@ extension AgentEngine {
     }
 
     func logPromptDiagnostics(label: String, prompt: String) {
+        NRPerf.mark("llm.pass", "label=\(label) prompt_chars=\(prompt.count)", since: "turn.send")
         let markers = [
             "<|turn>system",
             "<|turn>user",

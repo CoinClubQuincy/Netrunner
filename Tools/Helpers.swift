@@ -718,3 +718,32 @@ private func nextDate(
 
     return nil
 }
+
+/// Carries tool arguments into a child task (values are plain JSON-like data).
+struct ToolArgsBox: @unchecked Sendable {
+    let args: [String: Any]
+    init(_ args: [String: Any]) { self.args = args }
+}
+
+/// Runs a tool with a time limit. Returns nil on timeout; the tool task is cancelled.
+enum ToolTimeout {
+    static func run<T>(seconds: Double, _ operation: @escaping () async throws -> T) async throws -> T? {
+        let box = UncheckedOperation(operation)
+        return try await withThrowingTaskGroup(of: UncheckedResult<T>.self) { group in
+            group.addTask { UncheckedResult(value: try await box.operation()) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return UncheckedResult(value: nil)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { return nil }
+            return first.value
+        }
+    }
+
+    private struct UncheckedOperation<T>: @unchecked Sendable {
+        let operation: () async throws -> T
+        init(_ operation: @escaping () async throws -> T) { self.operation = operation }
+    }
+    private struct UncheckedResult<T>: @unchecked Sendable { let value: T? }
+}

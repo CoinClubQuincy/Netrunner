@@ -74,15 +74,37 @@ extension AgentEngine {
         return skillRegistry.loadBody(skillId: resolvedSkillName)
     }
 
+    /// Backstop so a stuck tool can never freeze the conversation. Long enough for tools that
+    /// wait on the owner (consent sheets, Face ID).
+    static let toolTimeoutSeconds: Double = 120
+
+    static func timeoutMessage(_ toolName: String) -> String {
+        "\(toolName) did not finish within \(Int(toolTimeoutSeconds)) seconds. Its result is unknown; check before trying again."
+    }
+
     func handleToolExecution(toolName: String, args: [String: Any]) async throws -> String {
-        return try await toolRegistry.execute(name: toolName, args: args)
+        let registry = toolRegistry
+        let box = ToolArgsBox(args)
+        NRPerf.mark("tool.start", "name=\(toolName)")
+        let result = try await ToolTimeout.run(seconds: Self.toolTimeoutSeconds) {
+            try await registry.execute(name: toolName, args: box.args)
+        }
+        NRPerf.mark("tool.done", "name=\(toolName) timeout=\(result == nil)", since: "tool.start")
+        return result ?? failurePayload(error: Self.timeoutMessage(toolName))
     }
 
     func handleToolExecutionCanonical(
         toolName: String,
         args: [String: Any]
     ) async throws -> CanonicalToolResult {
-        try await toolRegistry.executeCanonical(name: toolName, args: args)
+        let registry = toolRegistry
+        let box = ToolArgsBox(args)
+        NRPerf.mark("tool.start", "name=\(toolName)")
+        let result = try await ToolTimeout.run(seconds: Self.toolTimeoutSeconds) {
+            try await registry.executeCanonical(name: toolName, args: box.args)
+        }
+        NRPerf.mark("tool.done", "name=\(toolName) timeout=\(result == nil) ok=\(result?.success ?? false)", since: "tool.start")
+        return result ?? canonicalToolResult(toolName: toolName, toolResult: failurePayload(error: Self.timeoutMessage(toolName)))
     }
 
     // MARK: - 初始化
@@ -99,6 +121,7 @@ extension AgentEngine {
         reconcileSelectedModelIfUnavailable()
         applyModelSelection()
         loadSystemPrompt()       // 从 SYSPROMPT.md 注入 system prompt
+        appendStellaCapabilities()
         resetPromptPipelineState()
         messages = sessionStore.loadPersistedSessions()
         applySamplingConfig()
@@ -114,10 +137,21 @@ extension AgentEngine {
             Task {
                 // Coordinator handles: setPreferredBackend → inference.load
                 // 同时维护 RuntimeSessionState: idle → loading → ready | failed
-                try? await coordinator.load(
-                    modelID: selectedModelID,
-                    backend: backend
-                )
+                let started = CFAbsoluteTimeGetCurrent()
+                NRPerf.mark("model.load.start", "backend=\(backend)")
+                do {
+                    try await coordinator.load(modelID: selectedModelID, backend: backend)
+                    NRPerf.mark("model.ready", "backend=\(backend)", since: "model.load.start")
+                    log("[Model] startup load \(selectedModelID) on \(backend) ready in \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000)) ms")
+                } catch where backend == "gpu" {
+                    // Stella must come up: fall back to CPU for this launch, keep the GPU preference.
+                    log("[Model] GPU load failed (\(error.localizedDescription)); falling back to CPU for this launch")
+                    NRPerf.mark("model.gpu.failed", error.localizedDescription)
+                    try? await coordinator.load(modelID: selectedModelID, backend: "cpu")
+                    NRPerf.mark("model.ready", "backend=cpu-fallback", since: "model.load.start")
+                } catch {
+                    log("[Model] startup load failed: \(error.localizedDescription)")
+                }
             }
         } else {
             log("[Model] selected model \(config.selectedModelID) is not installed; waiting for user selection/download")
@@ -234,6 +268,14 @@ extension AgentEngine {
         #endif
         try file.setResourceValues(values)
         config.systemPrompt = content
+        appendStellaCapabilities()
+    }
+
+    /// NetRunner capabilities live in the system prompt (read once per KV session); each
+    /// turn only adds a one-line "Right now" status. Not written to the owner's prompt file.
+    func appendStellaCapabilities() {
+        guard !config.systemPrompt.contains(StellaSituation.capabilitiesMarker) else { return }
+        config.systemPrompt += "\n\n" + StellaSituation.capabilities
     }
 
     func applySamplingConfig() {

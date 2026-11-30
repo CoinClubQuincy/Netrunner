@@ -77,6 +77,7 @@ enum PCLog {
         chunksPerSec: Double,
         headroomMB: Int
     ) {
+        NRPerf.mark("reply.done", "ttft_ms=\(ttftMs) tokens=\(chunks) tok_per_s=\(String(format: "%.1f", chunksPerSec)) headroom_mb=\(headroomMB)")
         logger.info("[Perf] ttft_ms=\(ttftMs) chunks=\(chunks) chunks_per_sec=\(String(format: "%.1f", chunksPerSec)) headroom_mb=\(headroomMB)")
     }
 
