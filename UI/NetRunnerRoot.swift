@@ -750,6 +750,14 @@ private struct NRPlanBoard: View {
                    let node = run.graph.nodes.first(where: { $0.id == pending }), node.role != .owner {
                     if runs.dispatching.contains(pending) {
                         Label("Claude Code working…", systemImage: "terminal").font(.footnote).foregroundStyle(Theme.cyan)
+                    } else if st.pendingDispatched {
+                        Text("Sent earlier; the result was lost. Check the Mac session, then choose Passed or Failed.")
+                            .font(.footnote).foregroundStyle(Theme.warning)
+                        Button { Task { await runs.dispatchToClaude(graph, resendUnknown: true) } } label: {
+                            Label("Resend to Claude Code", systemImage: "arrow.clockwise")
+                        }
+                        .font(.footnote).tint(Theme.warning)
+                        .accessibilityHint("Sends this card again. Only use it if the Mac session shows the earlier request did not run")
                     } else {
                         Button { Task { await runs.dispatchToClaude(graph) } } label: {
                             Label("Send to Claude Code", systemImage: "terminal")

@@ -30,6 +30,14 @@ enum NetRunnerGraphExecutorTests {
         // 2. Persistence: reopen the log, same state.
         let reopened = try NetRunnerGraphRun(graph: graph, logURL: dir.appendingPathComponent("r1.jsonl"))
         require(reopened.state == run1.state, "state rebuilt identically from durable events")
+        // Same plan id and text but rebuilt with fresh card ids: the log cannot be replayed onto it.
+        var rebuilt = NetRunnerGoalGraph.initial(title: "Ship feature")
+        rebuilt.id = graph.id
+        rebuilt.nodes[3].acceptance = graph.nodes[3].acceptance
+        var refusedRebuilt = false
+        do { _ = try NetRunnerGraphRun(graph: rebuilt, logURL: dir.appendingPathComponent("r1.jsonl")) }
+        catch NetRunnerGraphRun.RunError.graphMismatch { refusedRebuilt = true }
+        require(refusedRebuilt, "log is refused for a plan rebuilt with different card ids (no silent mis-replay)")
 
         // 3. End check keeps failing: reassess loop bounded by budget.
         let run3 = try NetRunnerGraphRun(graph: graph, budget: .init(maxVisits: 40, maxLoops: 2), logURL: dir.appendingPathComponent("r3.jsonl"))
@@ -61,6 +69,28 @@ enum NetRunnerGraphExecutorTests {
         try run4b.reconcile(.init(outcome: .success, evidence: "checked: effect present"))
         let after = await run4b.execute(run: { _ in .init(outcome: .success, evidence: "") }, check: { _ in .init(outcome: .success, evidence: "") })
         require(after == .accepted && sideEffects == 1, "reconciled run continues without duplicate side effect")
+
+        // 4b. Step mode: "started, never sent" vs "sent, outcome unknown" survive a restart.
+        let url4b = dir.appendingPathComponent("r4b.jsonl")
+        do {
+            let step = try NetRunnerGraphRun(graph: graph, logURL: url4b)
+            _ = try step.beginNextAttempt()
+            try step.reconcile(.init(outcome: .success, evidence: "start ok"))
+            _ = try step.beginNextAttempt()   // Execution started, app killed before sending
+        }
+        let unsent = try NetRunnerGraphRun(graph: graph, logURL: url4b)
+        require(unsent.state.pendingAttempt == exec && !unsent.state.pendingDispatched && unsent.state.pendingSends == 0,
+                "after restart an attempt that never left the device is known to be unsent")
+        try unsent.markDispatched(note: "test send")
+        let sent = try NetRunnerGraphRun(graph: graph, logURL: url4b)
+        require(sent.state.status == .reconcileRequired && sent.state.pendingDispatched && sent.state.pendingSends == 1,
+                "after restart a sent attempt with no result is outcome-unknown, not unsent")
+        try sent.reconcile(.init(outcome: .success, evidence: "transcript shows the work done"))
+        require(!sent.state.pendingDispatched && sent.state.pendingAttempt == nil, "reconciling clears the sent marker")
+        let idle = try NetRunnerGraphRun(graph: graph, logURL: dir.appendingPathComponent("r4c.jsonl"))
+        var refusedIdle = false
+        do { try idle.markDispatched() } catch { refusedIdle = true }
+        require(refusedIdle, "nothing can be marked sent without a started attempt")
 
         // 5. Changing the approved end condition mid-run is refused.
         let url5 = dir.appendingPathComponent("r5.jsonl")

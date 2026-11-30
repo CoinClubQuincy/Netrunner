@@ -63,7 +63,21 @@ final class LiveGatewayHTTPTests: XCTestCase {
                 FileManager.default.createFile(atPath: transcriptURL.path, contents: nil); return try! FileHandle(forWritingTo: transcriptURL) }()
             h.seekToEndOfFile(); h.write(Data((s + "\n").utf8)); try? h.close()
         }
-        let g = Self.plan()
+        // The app saves the plan (card and link ids) with the run; reopen with the same ids.
+        var g = Self.plan()
+        let idsFile = evidence.appendingPathComponent("graph-ids.json")
+        if let data = try? Data(contentsOf: idsFile),
+           let saved = try? JSONDecoder().decode([String: [UUID]].self, from: data),
+           let nodeIDs = saved["nodes"], let edgeIDs = saved["edges"],
+           nodeIDs.count == g.nodes.count, edgeIDs.count == g.edges.count {
+            let remap = Dictionary(uniqueKeysWithValues: zip(g.nodes.map(\.id), nodeIDs))
+            for i in g.nodes.indices { g.nodes[i].id = nodeIDs[i] }
+            for i in g.edges.indices {
+                g.edges[i].id = edgeIDs[i]; g.edges[i].from = remap[g.edges[i].from]!; g.edges[i].to = remap[g.edges[i].to]!
+            }
+        } else {
+            try JSONEncoder().encode(["nodes": g.nodes.map(\.id), "edges": g.edges.map(\.id)]).write(to: idsFile)
+        }
         let run = try NetRunnerGraphRun(graph: g, budget: .init(maxVisits: 12, maxLoops: 3), logURL: log)
         note("===== phase \(phase) opened run: status=\(run.state.status.rawValue) events=\(run.events.count) pending=\(run.state.pendingAttempt.map { id in g.nodes.first { $0.id == id }?.title ?? "?" } ?? "none")")
 
@@ -89,6 +103,8 @@ final class LiveGatewayHTTPTests: XCTestCase {
                                        "messages": [["role": "user", "content": prompt]],
                                        "netrunner_session": evaluator ? evalSession : execSession,
                                        "netrunner_workdir": workspace, "netrunner_mode": mode, "netrunner_operations": ops]
+            // Same as the app: a durable "sent" marker before the request leaves.
+            try run.markDispatched(note: mode)
             let t0 = Date()
             let (code, raw) = try await request("v1/chat/completions", token: tok, body: body, timeout: 900)
             sends += 1
@@ -100,10 +116,15 @@ final class LiveGatewayHTTPTests: XCTestCase {
             return r
         }
 
-        while run.state.status == .running {
-            // A pending attempt after relaunch is sent as is: no second attempt is started.
+        // After relaunch a started-but-unsent card shows "Awaiting result" (reconcileRequired);
+        // the owner's Send dispatches that same attempt. No second attempt is started.
+        while run.state.status == .running || (run.state.status == .reconcileRequired && run.state.pendingAttempt != nil) {
             let node: NetRunnerGraphNode
-            if let pending = run.state.pendingAttempt, let n = g.nodes.first(where: { $0.id == pending }) { node = n }
+            if let pending = run.state.pendingAttempt, let n = g.nodes.first(where: { $0.id == pending }) {
+                // Sent before the interruption with no result: outcome unknown, never re-sent blindly.
+                if run.state.pendingDispatched { note("===== '\(n.title)' was sent and its result lost: reconcile required, not re-sent"); break }
+                node = n
+            }
             else { guard let n = try run.beginNextAttempt() else { break }; node = n }
             let failedEvals = run.events.filter { $0.kind == .attemptFinished && $0.result?.outcome == .failure }.count
             if phase == "1", failedEvals >= 1 {

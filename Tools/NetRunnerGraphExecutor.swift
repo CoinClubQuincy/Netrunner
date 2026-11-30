@@ -30,7 +30,7 @@ enum NetRunnerRunStatus: String, Codable, Sendable {
 }
 
 struct NetRunnerRunEvent: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case started, attemptStarted, attemptFinished, edge, endCheck, finished }
+    enum Kind: String, Codable, Sendable { case started, attemptStarted, attemptFinished, edge, endCheck, finished, dispatched }
     var seq: Int
     var at: Date
     var kind: Kind
@@ -57,6 +57,11 @@ struct NetRunnerRunState: Equatable, Sendable {
     var traversed: [UUID] = []
     var status: NetRunnerRunStatus = .running
     var pendingAttempt: UUID?
+    /// The pending attempt's request left this device (a `dispatched` event was saved first).
+    /// False: started but never sent, safe to send. True: outcome unknown, reconcile first.
+    var pendingDispatched = false
+    /// Sends recorded for the pending attempt (more than one only after an explicit resend).
+    var pendingSends = 0
     var lastResult: NetRunnerNodeResult?
     /// Outcome recorded but its edge not yet taken (crash between the two writes).
     var unadvanced: UUID?
@@ -103,6 +108,9 @@ final class NetRunnerGraphRun: @unchecked Sendable {
                 guard let e = try? d.decode(NetRunnerRunEvent.self, from: Data(line.utf8)), e.seq == i + 1 else { throw RunError.logCorrupt }
                 events.append(e)
             }
+            // The log names cards by id: a plan rebuilt with fresh ids cannot replay it.
+            if let first = events.first, first.kind == .started,
+               first.node != graph.nodes.first(where: { $0.kind == .start })?.id { throw RunError.graphMismatch }
             if let first = events.first, first.kind == .started, first.note != Self.endHash(graph) + "|" + graph.id.uuidString {
                 // Same log, different graph or changed end condition: never silently continue.
                 guard first.note?.hasSuffix(graph.id.uuidString) == true else { throw RunError.graphMismatch }
@@ -198,14 +206,18 @@ final class NetRunnerGraphRun: @unchecked Sendable {
                 s.current = e.node; s.endHash = e.note
             case .attemptStarted, .endCheck:
                 s.pendingAttempt = e.node
+                s.pendingDispatched = false; s.pendingSends = 0
                 s.unadvanced = nil
                 if let n = e.node {
                     s.visits[n, default: 0] += 1
                     s.totalVisits += 1
                     s.route.append(n)
                 }
+            case .dispatched:
+                if e.node != nil, e.node == s.pendingAttempt { s.pendingDispatched = true; s.pendingSends += 1 }
             case .attemptFinished:
-                s.pendingAttempt = nil; s.lastResult = e.result; s.unadvanced = e.node
+                s.pendingAttempt = nil; s.pendingDispatched = false; s.pendingSends = 0
+                s.lastResult = e.result; s.unadvanced = e.node
             case .edge:
                 s.unadvanced = nil
                 if let id = e.edge {
@@ -215,6 +227,7 @@ final class NetRunnerGraphRun: @unchecked Sendable {
                 }
             case .finished:
                 s.status = e.status ?? .blocked; s.pendingAttempt = nil; s.unadvanced = nil
+                s.pendingDispatched = false; s.pendingSends = 0
             }
         }
         if s.pendingAttempt != nil && s.status == .running { s.status = .reconcileRequired }
@@ -238,7 +251,7 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             case .finished:
                 if e.status == .accepted { out[n, default: .init()].status = .accepted }
                 else if e.status != nil, out[n]?.status != .failed { out[n, default: .init()].status = .blocked }
-            case .started, .edge:
+            case .started, .edge, .dispatched:
                 break
             }
         }
@@ -294,6 +307,16 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             guard let pending = state.pendingAttempt else { return }
             try append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: pending, result: result, note: "reconciled"))
             try advance(from: pending, result: result)
+        }
+    }
+
+    /// Records, before the request is sent, that the pending attempt is leaving this device.
+    /// If the write fails nothing may be sent. After a crash this separates "started, never
+    /// sent" (safe to send) from "sent, outcome unknown" (reconcile, or an explicit resend).
+    func markDispatched(note: String? = nil) throws {
+        try exclusively {
+            guard let pending = state.pendingAttempt else { throw RunError.busy }
+            try append(.init(seq: 0, at: clock(), kind: .dispatched, node: pending, note: note))
         }
     }
 

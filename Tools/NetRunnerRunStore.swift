@@ -130,9 +130,15 @@ final class NetRunnerRunStore: ObservableObject {
     /// RESULT: PASS/FAIL line records the verdict and advances; anything else (no result line,
     /// connection lost, refused) leaves the card awaiting the owner. The attempt was durably
     /// started before sending, so a crash mid-send is an unknown outcome, never a silent re-send.
-    func dispatchToClaude(_ graph: NetRunnerGoalGraph) async {
+    /// A card already sent whose reply was lost (crash, disconnect) is not sent again unless the
+    /// owner explicitly chooses Resend after checking the Mac session's transcript.
+    func dispatchToClaude(_ graph: NetRunnerGoalGraph, resendUnknown: Bool = false) async {
         guard let r = run(for: graph), let pending = r.state.pendingAttempt,
               let node = r.graph.nodes.first(where: { $0.id == pending }), !dispatching.contains(pending) else { return }
+        if r.state.pendingDispatched && !resendUnknown {
+            notice[graph.id] = "This card was already sent and its result was lost. Check the Mac session in Multi-Terminal, then choose Passed or Failed, or Resend."
+            return
+        }
         guard !NetRunnerNetworkPolicy.isolated else {
             notice[graph.id] = "Network isolation is on; the Mac session is an Extended environment. Nothing was sent."; return
         }
@@ -172,6 +178,9 @@ final class NetRunnerRunStore: ObservableObject {
             }
             _ = try? authority.store.appendAudit(actor: "owner", subject: "dispatch:" + graph.id.uuidString, decision: "approved-plan", detail: payloadHash)
         }
+        // Durable "sent" marker before anything leaves the phone; no marker, no send.
+        do { try r.markDispatched(note: "\(mode) \(payloadHash.prefix(12))\(resendUnknown ? " resend" : "")") }
+        catch { notice[graph.id] = "Run log could not be saved; nothing was sent."; return }
         dispatching.insert(pending)
         notice[graph.id] = "Sent to \(session.title) (\(mode)). Live transcript in Multi-Terminal."
         defer { dispatching.remove(pending); revision += 1 }
