@@ -1,6 +1,6 @@
 #!/bin/bash
-# 把 SwiftPM 可执行打成 PhoneClawGateway.app —— 带 Info.plist (Local Network/Bonjour 权限 + 主窗口 + 菜单栏)。
-# 用法: bash build-app.sh   然后 open PhoneClawGateway.app
+# Packages the SwiftPM executable as NetRunner Gateway.app (Info.plist with Local Network/Bonjour,
+# main window and menu bar). Usage: bash build-app.sh, then open "NetRunner Gateway.app".
 set -e
 cd "$(dirname "$0")"
 
@@ -14,13 +14,13 @@ if [ ! -f "Assets/AppIcon.icns" ]; then
     echo "[icon] iconutil → AppIcon.icns"
     iconutil -c icns "Assets/AppIcon.iconset" -o "Assets/AppIcon.icns"
   else
-    echo "[icon] 生成 Mac AppIcon.icns …"
+    echo "[icon] generating AppIcon.icns …"
     python3 "Assets/generate_mac_icon.py"
   fi
 fi
 
-APP="PhoneClawGateway.app"
-echo "[2/4] 组装 $APP …"
+APP="NetRunner Gateway.app"
+echo "[2/4] assembling $APP …"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
@@ -42,12 +42,12 @@ if [ ! -f "$APP/Contents/Resources/AppIcon.icns" ]; then
   exit 1
 fi
 if [ "$copied_resource_bundle" -eq 0 ]; then
-  echo "[warn] 未找到 SwiftPM 资源 bundle; App 将使用主 bundle 内的 AppIcon.icns"
+  echo "[warn] no SwiftPM resource bundle found; using AppIcon.icns from the main bundle"
 fi
 touch "$APP"
 
-echo "[3/4] ad-hoc 签名 (给 TCC/Local Network 一个身份) …"
-codesign --force --sign - "$APP"
+echo "[3/4] ad-hoc signing (gives macOS privacy controls a stable identity) …"
+codesign --force --sign - "$APP" 2>&1 | grep -v "replacing existing signature" || true
 
 echo "[4/4] done → $(pwd)/$APP"
-echo "运行: open $APP   (首次会弹「本地网络」权限, 点允许)"
+echo "run: open \"$APP\"  (first launch asks for Local Network access; click Allow)"

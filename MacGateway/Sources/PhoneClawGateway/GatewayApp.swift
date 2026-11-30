@@ -16,12 +16,12 @@ struct PhoneClawGatewayApp: App {
     @State private var model = GatewayModel()
 
     var body: some Scene {
-        WindowGroup("PhoneClaw Gateway", id: "main") {
+        WindowGroup("NetRunner Gateway", id: "main") {
             GatewayDashboardView(model: model)
         }
         .defaultSize(width: 1280, height: 854)
 
-        MenuBarExtra("PhoneClaw Gateway", systemImage: "antenna.radiowaves.left.and.right") {
+        MenuBarExtra("NetRunner Gateway", systemImage: "antenna.radiowaves.left.and.right") {
             GatewayPopover(model: model)
         }
         .menuBarExtraStyle(.window)   // 富 SwiftUI 弹窗,而非简单菜单
@@ -865,7 +865,7 @@ final class GatewayModel {
         case .openRouter:
             return [
                 "HTTP-Referer": "https://phoneclaw.local",
-                "X-Title": "PhoneClaw Gateway",
+                "X-Title": "NetRunner Gateway",
             ]
         default:
             return [:]
@@ -1107,7 +1107,7 @@ struct GatewayDashboardView: View {
             HStack(spacing: 14) {
                 SoftIcon(systemName: "link", color: GatewayTheme.accent, size: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("PhoneClaw")
+                    Text("NetRunner")
                         .font(.system(size: 18, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textPrimary)
                     Text("Gateway")
@@ -3709,7 +3709,7 @@ struct GatewayPopover: View {
             HStack(spacing: 12) {
                 SoftIcon(systemName: "link", color: GatewayTheme.accent, size: 38)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("PhoneClaw")
+                    Text("NetRunner")
                         .font(.system(size: 15, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textPrimary)
                     Text("Gateway")

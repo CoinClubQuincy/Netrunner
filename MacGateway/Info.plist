@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>PhoneClaw Gateway</string>
+    <string>NetRunner Gateway</string>
     <key>CFBundleDisplayName</key>
-    <string>PhoneClaw Gateway</string>
+    <string>NetRunner Gateway</string>
     <key>CFBundleIdentifier</key>
     <string>ai.phoneclaw.gateway</string>
     <key>CFBundleExecutable</key>
@@ -15,9 +15,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.1</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <!-- 标准 Mac 客户端:有 Dock 图标和主窗口;菜单栏作为辅助入口 -->
@@ -25,7 +25,7 @@
     <false/>
     <!-- 局域网隐私: 没有这两项, macOS 会挡掉 Bonjour 广播 + 局域网服务, 手机发现不到 -->
     <key>NSLocalNetworkUsageDescription</key>
-    <string>PhoneClaw Gateway 在局域网内向你的 iPhone 提供本机 LLM 推理。</string>
+    <string>NetRunner Gateway lets your paired iPhone start Claude Code sessions on this Mac over your local network.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_phoneclaw-llm._tcp</string>
