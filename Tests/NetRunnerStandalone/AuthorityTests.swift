@@ -196,6 +196,7 @@ enum AuthorityTests {
         require(try store.auditEvents().contains { $0.subject == "local:quickhack.ble" && $0.decision == "blocked" }, "local scan decisions audited")
         try await gmailTests(dir: dir, now: now)
         try await smtpTests(dir: dir, now: now)
+        try grantTests(dir: dir, now: now)
         print("Authority: \(passed) checks passed")
     }
 
@@ -353,5 +354,34 @@ enum AuthorityTests {
         do { _ = try await gw.dispatch(e, actor: "stella") { try await smtp.send($0, password: fake.password) }; require(false, "drop") }
         catch { require(try store.journal("s-5")?.state == .unknown, "connection lost after message: unknown outcome, never auto-resent") }
         require(blocked(try gw.evaluate(e), containing: "unknown outcome"), "unknown SMTP send blocks retry until reconciled")
+    }
+
+    static func grantTests(dir: URL, now: Date) throws {
+        let store = try AuthorityStore(url: dir.appendingPathComponent("grant.sqlite"))
+        var clockNow = now
+        let gw = AuthorityGateway(store: store, clock: { clockNow })
+        let grant = AuthorityGrant(id: "g1", subject: "plan-1", title: "Slug", workspace: "/Users/o/code/slug", modes: ["build", "evaluate"],
+                                   operations: ["swift test", "swift build"], endHash: "e1", approvedBy: "owner", approvedAt: now,
+                                   expiresAt: now.addingTimeInterval(8 * 3600), revokedAt: nil)
+        let rev0 = store.policyRevision
+        try store.put(grant, actor: "owner")
+        require(store.policyRevision > rev0, "granting changes policy revision")
+        func covered(_ ws: String = "/Users/o/code/slug", mode: String = "build", ops: [String] = ["swift test"], end: String = "e1") throws -> Bool {
+            try gw.coveringGrant(subject: "plan-1", workspace: ws, mode: mode, operations: ops, endHash: end, payloadHash: "h", actor: "stella") != nil
+        }
+        require(try covered(), "routine build within the grant needs no new approval")
+        require(try covered(mode: "evaluate"), "evaluation within the grant covered")
+        require(try !covered("/Users/o/code/other"), "other workspace not covered")
+        require(try !covered(ops: ["swift test", "git push"]), "ungranted command not covered")
+        require(try !covered(end: "e2"), "changed end condition voids the grant")
+        require(try !covered(mode: "deploy"), "deploy never covered by a build grant")
+        clockNow = now.addingTimeInterval(9 * 3600)
+        require(try !covered(), "expired grant not covered")
+        clockNow = now
+        var revoked = grant; revoked.revokedAt = now
+        try store.put(revoked, actor: "owner")
+        require(try !covered(), "revoked grant not covered")
+        require(try store.auditEvents().contains { $0.subject == "grant:g1" && $0.decision == "used" }
+                && store.auditEvents().contains { $0.subject == "grant:plan-1" && $0.decision == "not-covered" }, "grant use and refusal audited")
     }
 }

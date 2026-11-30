@@ -106,6 +106,26 @@ final class AuthorityGateway: @unchecked Sendable {
         return block
     }
 
+    /// Finds an active grant covering the request; every use or refusal is audited.
+    func coveringGrant(subject: String, workspace: String, mode: String, operations: [String],
+                       endHash: String, payloadHash: String, actor: String) throws -> AuthorityGrant? {
+        let grants = try store.all(AuthorityGrant.self).filter { $0.subject == subject }
+        var reasons: [String] = []
+        for grant in grants {
+            if let why = grant.refusal(subject: subject, workspace: workspace, mode: mode, operations: operations,
+                                       endHash: endHash, at: clock()) {
+                reasons.append(why)
+            } else {
+                try store.appendAudit(actor: actor, subject: "grant:" + grant.id, decision: "used",
+                                      detail: "\(mode) \(workspace) payload \(payloadHash)")
+                return grant
+            }
+        }
+        try store.appendAudit(actor: actor, subject: "grant:" + subject, decision: "not-covered",
+                              detail: (reasons.isEmpty ? ["no grant"] : reasons).joined(separator: " | ") + " payload \(payloadHash)")
+        return nil
+    }
+
     // MARK: Lifecycle
 
     @discardableResult

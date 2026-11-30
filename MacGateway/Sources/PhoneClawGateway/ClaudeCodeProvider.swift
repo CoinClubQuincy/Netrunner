@@ -7,17 +7,48 @@ import Foundation
 //   inside an owner-configured allowlist; anything else runs in a scratch directory.
 // - Streams assistant text as OpenAI-style SSE deltas; terminates the process on cancel.
 
+/// Work modes (owner-governed). Plan is read-only. Evaluate reads and runs permitted
+/// verification commands but cannot edit. Build edits files only inside a workspace the
+/// owner registered for Build on this Mac and runs only permitted commands. Deployment and
+/// publishing commands are never permitted here.
+enum ClaudeWorkMode: String, Sendable { case plan, build, evaluate }
+
 struct ClaudeCodeSessionProvider: GatewayProvider {
     let id: String
     let command: String
     let allowedRoots: [String]
+    let buildRoots: [String]
+    let permittedCommands: [String]
     let permissionMode: String
 
-    init(id: String, command: String, allowedRoots: [String] = [], permissionMode: String = "plan") {
+    static let defaultCommands = ["swift build", "swift test", "xcodebuild", "make", "npm test", "pnpm test", "pytest", "go test", "cargo test"]
+    static let forbiddenWords = ["push", "deploy", "publish", "release", "sudo", "rm -rf", "curl", "ssh", "scp"]
+
+    init(id: String, command: String, allowedRoots: [String] = [], buildRoots: [String] = [],
+         permittedCommands: [String] = ClaudeCodeSessionProvider.defaultCommands, permissionMode: String = "plan") {
         self.id = id
         self.command = command
-        self.allowedRoots = allowedRoots.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-        self.permissionMode = ["plan", "default"].contains(permissionMode) ? permissionMode : "plan"
+        let std = { (p: String) in URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
+        self.buildRoots = buildRoots.map(std)
+        self.allowedRoots = (allowedRoots.map(std) + self.buildRoots)
+        self.permittedCommands = permittedCommands.filter(Self.commandAcceptable)
+        self.permissionMode = "plan" // default for requests without a mode; Build/Evaluate are per request via authorize()
+    }
+
+    /// Owner configuration lines: "/path" (plan/evaluate), "build:/path" (also build),
+    /// "allow:<command prefix>" (replaces the default command list).
+    static func configured(id: String, command: String, lines: [String]) -> ClaudeCodeSessionProvider {
+        let roots = lines.filter { $0.hasPrefix("/") }
+        let build = lines.filter { $0.hasPrefix("build:/") }.map { String($0.dropFirst(6)) }
+        let allow = lines.filter { $0.hasPrefix("allow:") }.map { String($0.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
+        return ClaudeCodeSessionProvider(id: id, command: command, allowedRoots: roots, buildRoots: build,
+                                         permittedCommands: allow.isEmpty ? defaultCommands : allow)
+    }
+
+    static func commandAcceptable(_ c: String) -> Bool {
+        let lower = c.lowercased()
+        guard !c.isEmpty, c.count <= 80, !c.contains(where: { ";&|`$<>()\n\\*".contains($0) }) else { return false }
+        return !forbiddenWords.contains { lower.contains($0) }
     }
 
     func health() async -> GatewayProviderHealth {
@@ -67,20 +98,69 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         var prompt: String
         var session: String?
         var workdir: String?
+        var mode: ClaudeWorkMode = .plan
+        var operations: [String] = []
     }
     static func parseRequest(_ body: Data) -> Request? {
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let prompt = GatewayBody.lastUserContent(body), !prompt.isEmpty else { return nil }
         let session = (json["netrunner_session"] as? String).flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
-        return Request(prompt: prompt, session: session, workdir: json["netrunner_workdir"] as? String)
+        let mode = (json["netrunner_mode"] as? String).flatMap(ClaudeWorkMode.init(rawValue:)) ?? .plan
+        let ops = (json["netrunner_operations"] as? [String]) ?? []
+        return Request(prompt: prompt, session: session, workdir: json["netrunner_workdir"] as? String, mode: mode, operations: ops)
+    }
+    private static func inside(_ path: String, _ roots: [String]) -> Bool {
+        roots.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
     func workingDirectory(_ requested: String?) -> String? {
         guard let requested else { return nil }
         let path = URL(fileURLWithPath: requested).standardizedFileURL.resolvingSymlinksInPath().path
-        return allowedRoots.contains { path == $0 || path.hasPrefix($0 + "/") } ? path : nil
+        return Self.inside(path, allowedRoots) ? path : nil
     }
-    func arguments(for request: Request, resume: Bool) -> [String] {
-        var args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", permissionMode]
+
+    enum Refusal: Error, Equatable, CustomStringConvertible {
+        case workspaceRequired(ClaudeWorkMode)
+        case notBuildWorkspace(String)
+        var description: String {
+            switch self {
+            case .workspaceRequired(let m): return "\(m.rawValue) mode needs a workspace registered on this Mac. Nothing ran."
+            case .notBuildWorkspace(let p): return "\(p) is not registered for Build on this Mac. Nothing ran."
+            }
+        }
+    }
+
+    /// Resolves the request to an exact, enforced invocation, or refuses before anything runs.
+    func authorize(_ request: Request) throws -> (cwd: String?, operations: [String]) {
+        let cwd = workingDirectory(request.workdir)
+        let ops = request.operations.filter { permittedCommands.contains($0) }
+        switch request.mode {
+        case .plan:
+            return (cwd, [])
+        case .evaluate:
+            guard let cwd else { throw Refusal.workspaceRequired(.evaluate) }
+            return (cwd, ops)
+        case .build:
+            guard let cwd else { throw Refusal.workspaceRequired(.build) }
+            guard Self.inside(cwd, buildRoots) else { throw Refusal.notBuildWorkspace(cwd) }
+            return (cwd, ops)
+        }
+    }
+
+    func arguments(for request: Request, resume: Bool, operations: [String] = []) -> [String] {
+        var args = ["-p", "--output-format", "stream-json", "--verbose"]
+        let readOnly = ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"]
+        let commands = operations.map { "Bash(\($0):*)" }
+        let neverHere = ["WebFetch", "WebSearch", "Bash(git push:*)"]
+        switch request.mode {
+        case .plan:
+            args += ["--permission-mode", "plan"]
+        case .evaluate:
+            args += ["--permission-mode", "dontAsk", "--allowedTools"] + readOnly + commands
+            args += ["--disallowedTools", "Edit", "Write", "NotebookEdit"] + neverHere
+        case .build:
+            args += ["--permission-mode", "acceptEdits", "--allowedTools"] + readOnly + ["Edit", "Write"] + commands
+            args += ["--disallowedTools", "NotebookEdit"] + neverHere
+        }
         if let s = request.session { args += resume ? ["--resume", s] : ["--session-id", s] }
         args += ["--", request.prompt]
         return args
@@ -107,10 +187,18 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         guard let path = Self.resolve(command) else { throw GatewayProviderError.unsupportedCLI("Claude Code CLI not found.") }
         guard let request = Self.parseRequest(body) else { throw GatewayProviderError.invalidResponse }
         let resume = request.session.map(Self.known) ?? false
+        let grant: (cwd: String?, operations: [String])
+        do { grant = try authorize(request) } catch let refusal as Refusal {
+            let payload: [String: Any] = ["choices": [["delta": ["content": "[NetRunner gateway] " + refusal.description]]]]
+            if let d = try? JSONSerialization.data(withJSONObject: payload), let s = String(data: d, encoding: .utf8) {
+                yield("data: " + s + "\n"); yield("\n")
+            }
+            return
+        }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments(for: request, resume: resume)
-        let cwd = workingDirectory(request.workdir) ?? NSTemporaryDirectory()
+        process.arguments = arguments(for: request, resume: resume, operations: grant.operations)
+        let cwd = grant.cwd ?? NSTemporaryDirectory()
         process.currentDirectoryURL = URL(fileURLWithPath: cwd)
         process.standardInput = FileHandle(forReadingAtPath: "/dev/null")
         let out = Pipe()

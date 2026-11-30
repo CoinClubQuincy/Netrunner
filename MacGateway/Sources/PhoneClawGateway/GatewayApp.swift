@@ -248,7 +248,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     var shortDescription: String {
         switch self {
         case .codexCLI: return "本机 Codex 命令"
-        case .claudeCodeCLI: return "Claude Code sessions on this Mac (read-only plan mode)"
+        case .claudeCodeCLI: return "Claude Code sessions on this Mac: plan (read-only), evaluate, and build only in workspaces listed as build:/path"
         case .antigravityCLI: return "本机 Antigravity 命令"
         case .ollama: return "本机 Ollama 服务"
         case .openai: return "OpenAI 官方 API"
@@ -537,11 +537,8 @@ final class GatewayModel {
                 advertisedModels: Self.configuredModels(from: config.modelsText)
             )
         case .claudeCodeCLI:
-            return ClaudeCodeSessionProvider(
-                id: name,
-                command: baseURL,
-                allowedRoots: Self.configuredModels(from: config.modelsText).filter { $0.hasPrefix("/") }
-            )
+            return ClaudeCodeSessionProvider.configured(id: name, command: baseURL,
+                                                        lines: Self.configuredModels(from: config.modelsText))
         case .antigravityCLI:
             let antigravityModels = Self.configuredModels(from: config.modelsText)
                 .filter { $0 != "antigravity" }

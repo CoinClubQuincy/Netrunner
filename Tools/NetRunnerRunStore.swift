@@ -87,6 +87,45 @@ final class NetRunnerRunStore: ObservableObject {
 
     var macAvailable: Bool { NetRunnerAgentSessionStore.pairedMac() != nil }
 
+    // MARK: Build grants (standing approval for routine Build/Evaluate on one plan)
+
+    func activeGrant(for graph: NetRunnerGoalGraph) -> AuthorityGrant? {
+        let now = Date()
+        return (try? AuthorityRuntime.shared()?.store.all(AuthorityGrant.self))?
+            .filter { $0.subject == graph.id.uuidString && $0.revokedAt == nil && $0.expiresAt > now
+                      && $0.endHash == NetRunnerGraphRun.endHash(graph) }
+            .max { $0.approvedAt < $1.approvedAt }
+    }
+
+    /// Owner approves the exact scope shown; Face ID / app lock is required first.
+    func grantBuild(_ graph: NetRunnerGoalGraph, workspace: String, operations: [String], hours: Double = 8) async -> Bool {
+        let path = workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard path.hasPrefix("/"), !path.contains(".."), !operations.isEmpty else {
+            notice[graph.id] = "Workspace must be an absolute path on the Mac and at least one command chosen."; return false
+        }
+        guard let authority = AuthorityRuntime.shared() else { notice[graph.id] = "Local Authority unavailable."; return false }
+        let grant = AuthorityGrant(id: "grant-" + UUID().uuidString.lowercased(), subject: graph.id.uuidString, title: graph.title,
+                                   workspace: path, modes: ["build", "evaluate"], operations: operations,
+                                   endHash: NetRunnerGraphRun.endHash(graph), approvedBy: "owner", approvedAt: Date(),
+                                   expiresAt: Date().addingTimeInterval(hours * 3600), revokedAt: nil)
+        do { try await StellaAppLock.requireUnlocked() } catch { return false }
+        guard await StellaNativeConsent.ask(title: "Allow Claude Code to build?", detail: grant.scopeSummary
+                + "\n\nCards in this plan may then edit code and run these commands in that workspace without asking each time. The Mac gateway must also list the workspace as build:.") else { return false }
+        do { try authority.store.put(grant, actor: "owner") } catch { notice[graph.id] = "Grant not saved: \(error)"; return false }
+        notice[graph.id] = nil
+        revision += 1
+        return true
+    }
+
+    func revokeGrant(_ graph: NetRunnerGoalGraph) {
+        guard let authority = AuthorityRuntime.shared() else { return }
+        for var g in (try? authority.store.all(AuthorityGrant.self)) ?? [] where g.subject == graph.id.uuidString && g.revokedAt == nil {
+            g.revokedAt = Date()
+            try? authority.store.put(g, actor: "owner")
+        }
+        revision += 1
+    }
+
     /// Sends the card awaiting a result to Claude Code on the paired Mac. An explicit
     /// RESULT: PASS/FAIL line records the verdict and advances; anything else (no result line,
     /// connection lost, refused) leaves the card awaiting the owner. The attempt was durably
@@ -113,15 +152,31 @@ final class NetRunnerRunStore: ObservableObject {
         let session: NetRunnerAgentSession
         do { session = try self.session(for: graph, evaluator: evaluator) }
         catch { notice[graph.id] = "Could not open a Claude Code session: \(error)"; return }
-        guard await StellaNativeConsent.ask(title: "Send this card to Claude Code on \(session.macName)?",
-                                            detail: "Leaves this phone (Extended). Read-only plan mode.\nSession: \(session.title)\n\n\(prompt.prefix(700))") else {
-            notice[graph.id] = "Not sent."; return
+
+        // Mode: Build for execution cards, Evaluate for evaluation/end cards, when an active
+        // grant covers it; otherwise read-only Plan with a full-text consent for this send.
+        let wantedMode = evaluator ? "evaluate" : "build"
+        let payloadHash = AuthorityHash.hex(Data(prompt.utf8))
+        var mode = "plan", workdir: String? = nil, operations: [String] = []
+        if let grant = activeGrant(for: graph),
+           (try? authority.gateway.coveringGrant(subject: graph.id.uuidString, workspace: grant.workspace, mode: wantedMode,
+                                                 operations: grant.operations, endHash: NetRunnerGraphRun.endHash(r.graph),
+                                                 payloadHash: payloadHash, actor: "stella")) != nil {
+            mode = wantedMode; workdir = grant.workspace; operations = grant.operations
+        } else {
+            // Full payload review; approval bound to this exact text by its hash in the audit log.
+            guard await StellaNativeConsent.ask(title: "Send this card to Claude Code on \(session.macName)?",
+                                                detail: "Leaves this phone (Extended). Read-only plan mode (no build grant).\nSession: \(session.title)\nSHA-256 \(payloadHash.prefix(12))\n\n\(prompt)") else {
+                notice[graph.id] = "Not sent."; return
+            }
+            _ = try? authority.store.appendAudit(actor: "owner", subject: "dispatch:" + graph.id.uuidString, decision: "approved-plan", detail: payloadHash)
         }
         dispatching.insert(pending)
-        notice[graph.id] = "Sent to \(session.title). Live transcript in Multi-Terminal."
+        notice[graph.id] = "Sent to \(session.title) (\(mode)). Live transcript in Multi-Terminal."
         defer { dispatching.remove(pending); revision += 1 }
         do {
-            let reply = try await NetRunnerAgentSessionStore.shared.send(session.id, prompt: prompt)
+            let reply = try await NetRunnerAgentSessionStore.shared.send(session.id, prompt: prompt, mode: mode,
+                                                                          workdir: workdir, operations: operations)
             // Still the same attempt? The owner may have decided while Claude worked.
             guard r.state.pendingAttempt == pending else { notice[graph.id] = "Claude replied after the card was decided; reply kept in the transcript."; return }
             if let result = NetRunnerCardDispatch.result(from: reply) {

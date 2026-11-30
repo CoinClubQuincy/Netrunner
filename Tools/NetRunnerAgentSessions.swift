@@ -98,7 +98,8 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     }
 
     /// Sends and streams into the transcript. Returns the agent's full reply.
-    func send(_ sessionID: UUID, prompt: String) async throws -> String {
+    func send(_ sessionID: UUID, prompt: String, mode: String = "plan", workdir: String? = nil,
+              operations: [String] = []) async throws -> String {
         guard let session = sessions.first(where: { $0.id == sessionID }) else { throw StellaDeviceError.invalid }
         guard !running.contains(sessionID) else { throw StellaDeviceError.busy }
         guard let mac = Self.pairedMac(), mac.binding.macID == session.macID else { throw StellaDeviceError.unavailable }
@@ -110,7 +111,10 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         var body: [String: Any] = ["model": "claude/claude-code", "stream": true,
                                    "messages": [["role": "user", "content": prompt]],
                                    "netrunner_session": session.id.uuidString]
-        if let w = session.workdir { body["netrunner_workdir"] = w }
+        if let w = workdir ?? session.workdir { body["netrunner_workdir"] = w }
+        // The Mac gateway enforces mode, workspace and commands itself; this only requests them.
+        body["netrunner_mode"] = mode
+        if !operations.isEmpty { body["netrunner_operations"] = operations }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         append(sessionID, .init(role: .owner, text: prompt, at: Date()))

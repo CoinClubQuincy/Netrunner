@@ -648,8 +648,14 @@ private struct NRPlanBoard: View {
     let editPlans: (UUID?) -> Void
     let openNode: (UUID, UUID) -> Void
     @ObservedObject private var runs = NetRunnerRunStore.shared
+    @State private var grantPlan: NetRunnerGoalGraph?
 
     var body: some View {
+        content.sheet(item: $grantPlan) { graph in NRBuildGrantSheet(graph: graph) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if graphs.isEmpty {
             ContentUnavailableView {
                 Label("No saved plans", systemImage: "point.3.connected.trianglepath.dotted")
@@ -773,6 +779,20 @@ private struct NRPlanBoard: View {
                     .disabled((try? graph.validate()) == nil)
                     .accessibilityHint("Walks the plan card by card; each step waits for your verdict")
             }
+            if runs.macAvailable {
+                if let grant = runs.activeGrant(for: graph) {
+                    HStack(spacing: 6) {
+                        Text("BUILD GRANT · \(URL(fileURLWithPath: grant.workspace).lastPathComponent) · until \(grant.expiresAt.formatted(date: .omitted, time: .shortened))")
+                            .font(Theme.mono(10)).foregroundStyle(Theme.cyan).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button("Revoke", role: .destructive) { runs.revokeGrant(graph) }.font(.caption)
+                    }
+                } else {
+                    Button("Allow build…") { grantPlan = graph }
+                        .font(.caption).tint(Theme.cyan)
+                        .accessibilityHint("Lets this plan's cards edit code and run chosen commands in one workspace on your Mac")
+                }
+            }
             if let notice = runs.notice[graph.id] {
                 Text(notice).font(.caption2).foregroundStyle(Theme.warning)
             }
@@ -816,6 +836,49 @@ private struct NRPlanBoard: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens this card on the map")
+    }
+}
+
+/// Scope for a standing Build grant: one Mac workspace and exact commands. Deploy, push and
+/// ARC are never offered. Paste or dictate the path; no keyboard composer for Stella herself.
+private struct NRBuildGrantSheet: View {
+    let graph: NetRunnerGoalGraph
+    @Environment(\.dismiss) private var dismiss
+    @State private var workspace = ""
+    @State private var chosen: Set<String> = ["swift test", "swift build"]
+    private let commands = ["swift test", "swift build", "xcodebuild", "npm test", "pnpm test", "make"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Plan") { Text(graph.title) }
+                Section {
+                    NRSpokenField("/Users/you/code/project", text: $workspace, exact: true)
+                } header: { Text("Workspace on your Mac") } footer: {
+                    Text("Must also be listed as build:/path in the Mac gateway's Claude Code settings. The gateway refuses anything else.")
+                }
+                Section("Commands Claude may run") {
+                    ForEach(commands, id: \.self) { c in
+                        Toggle(c, isOn: Binding(get: { chosen.contains(c) }, set: { on in if on { chosen.insert(c) } else { chosen.remove(c) } }))
+                            .font(Theme.mono(13))
+                    }
+                }
+                Section { Text("Valid 8 hours, for this plan and its current end condition. Never deploy, publish, push or ARC.").font(.footnote) }
+            }
+            .navigationTitle("Allow build")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Review") {
+                        Task {
+                            if await NetRunnerRunStore.shared.grantBuild(graph, workspace: workspace, operations: commands.filter(chosen.contains)) { dismiss() }
+                        }
+                    }
+                    .disabled(!workspace.hasPrefix("/") || chosen.isEmpty)
+                }
+            }
+        }
     }
 }
 

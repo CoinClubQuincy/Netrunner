@@ -43,6 +43,55 @@ final class ClaudeCodeProviderTests: XCTestCase {
         XCTAssertNil(p.workingDirectory(nil))
     }
 
+    private func tempRoots() -> (plan: String, build: String, cleanup: () -> Void) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("nr-modes-" + UUID().uuidString)
+        for d in ["plan", "build/repo"] { try? FileManager.default.createDirectory(at: base.appendingPathComponent(d), withIntermediateDirectories: true) }
+        let r = base.resolvingSymlinksInPath().path
+        return (r + "/plan", r + "/build", { try? FileManager.default.removeItem(at: base) })
+    }
+
+    func testConfigLinesAndCommandSafety() {
+        let p = ClaudeCodeSessionProvider.configured(id: "c", command: "claude",
+            lines: ["/tmp/a", "build:/tmp/b", "allow:swift test", "allow:git push", "allow:make; rm -rf /", "allow:npm run deploy"])
+        XCTAssertEqual(p.permittedCommands, ["swift test"], "push, deploy and shell metacharacters never become permitted")
+        XCTAssertTrue(p.buildRoots.contains { $0.hasSuffix("/b") } && p.allowedRoots.count == 2)
+        XCTAssertEqual(ClaudeCodeSessionProvider.configured(id: "c", command: "claude", lines: []).permittedCommands,
+                       ClaudeCodeSessionProvider.defaultCommands)
+    }
+
+    func testBuildOnlyInsideRegisteredBuildWorkspace() throws {
+        let roots = tempRoots(); defer { roots.cleanup() }
+        let p = ClaudeCodeSessionProvider(id: "c", command: "claude", allowedRoots: [roots.plan], buildRoots: [roots.build])
+        var r = ClaudeCodeSessionProvider.Request(prompt: "x", session: nil, workdir: roots.plan, mode: .build, operations: ["swift test"])
+        XCTAssertThrowsError(try p.authorize(r)) { XCTAssertEqual($0 as? ClaudeCodeSessionProvider.Refusal, .notBuildWorkspace(roots.plan)) }
+        r.workdir = nil
+        XCTAssertThrowsError(try p.authorize(r)) { XCTAssertEqual($0 as? ClaudeCodeSessionProvider.Refusal, .workspaceRequired(.build)) }
+        r.workdir = roots.build + "/repo"
+        r.operations = ["swift test", "git push origin main", "rm -rf /"]
+        let ok = try p.authorize(r)
+        XCTAssertEqual(ok.cwd, roots.build + "/repo")
+        XCTAssertEqual(ok.operations, ["swift test"], "only permitted commands pass")
+    }
+
+    func testModeArgumentsEnforceToolScope() throws {
+        let roots = tempRoots(); defer { roots.cleanup() }
+        let p = ClaudeCodeSessionProvider(id: "c", command: "claude", allowedRoots: [roots.plan], buildRoots: [roots.build])
+        let build = ClaudeCodeSessionProvider.Request(prompt: "do it", session: nil, workdir: roots.build, mode: .build, operations: ["swift test"])
+        let ba = p.arguments(for: build, resume: false, operations: try p.authorize(build).operations)
+        XCTAssertEqual(ba[ba.firstIndex(of: "--permission-mode")! + 1], "acceptEdits")
+        XCTAssertTrue(ba.contains("Edit") && ba.contains("Bash(swift test:*)") && ba.contains("Bash(git push:*)"))
+        XCTAssertFalse(ba.contains("bypassPermissions") || ba.contains("--dangerously-skip-permissions"))
+        XCTAssertEqual(Array(ba.suffix(2)), ["--", "do it"])
+        let eval = ClaudeCodeSessionProvider.Request(prompt: "check", session: nil, workdir: roots.plan, mode: .evaluate, operations: ["swift test"])
+        let ea = p.arguments(for: eval, resume: false, operations: try p.authorize(eval).operations)
+        XCTAssertEqual(ea[ea.firstIndex(of: "--permission-mode")! + 1], "dontAsk")
+        let disallowed = Array(ea[ea.firstIndex(of: "--disallowedTools")!...])
+        XCTAssertTrue(disallowed.contains("Edit") && disallowed.contains("Write"), "evaluator cannot edit")
+        let allowed = Array(ea[ea.firstIndex(of: "--allowedTools")!..<ea.firstIndex(of: "--disallowedTools")!])
+        XCTAssertFalse(allowed.contains("Edit") || allowed.contains("Write"))
+        XCTAssertNil(ClaudeCodeSessionProvider.parseRequest(body("x"))?.mode == .build ? 1 : nil, "mode defaults to plan")
+    }
+
     func testStreamLineParsing() {
         let a = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"},{"type":"tool_use","name":"Read"}]}}"#
         XCTAssertEqual(ClaudeCodeSessionProvider.text(fromStreamLine: a)?.0, "Hello")

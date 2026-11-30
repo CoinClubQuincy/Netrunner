@@ -5,7 +5,7 @@ import CryptoKit
 // Policy lives here, never in model history. No external model decides permission.
 
 enum AuthorityRecordKind: String, Codable, CaseIterable, Sendable {
-    case project, identity, rule, decision, relationship, correction
+    case project, identity, rule, decision, relationship, correction, grant
 }
 
 protocol AuthorityRecord: Codable, Sendable {
@@ -210,5 +210,40 @@ enum AuthorityError: Error, Equatable, CustomStringConvertible {
         case .reconcileRequired(let id): return "Action " + id + " has an unknown outcome. Reconcile with the provider before any retry."
         case .integrity: return "Backup integrity check failed."
         }
+    }
+}
+
+/// Standing owner grant for routine agent work on one plan (e.g. Claude Code Build/Evaluate).
+/// Bound to the plan, its protected end condition, one workspace, the modes and the exact
+/// commands. Revising middle plans stays covered; changing the end condition does not.
+struct AuthorityGrant: AuthorityRecord, Equatable {
+    static let kind = AuthorityRecordKind.grant
+    static let affectsPolicy = true
+    var id: String
+    var subject: String          // plan (graph) id
+    var title: String
+    var workspace: String        // absolute path on the paired Mac
+    var modes: [String]          // "build", "evaluate"
+    var operations: [String]     // exact command prefixes
+    var endHash: String
+    var approvedBy: String
+    var approvedAt: Date
+    var expiresAt: Date
+    var revokedAt: Date?
+
+    var scopeSummary: String {
+        "Plan: \(title)\nWorkspace on Mac: \(workspace)\nModes: \(modes.joined(separator: ", "))\nCommands: \(operations.isEmpty ? "none" : operations.joined(separator: ", "))\nExpires: \(expiresAt.formatted(date: .abbreviated, time: .shortened))\nNever: deploy, publish, push, ARC."
+    }
+
+    /// nil when this grant covers the request; otherwise the exact reason it does not.
+    func refusal(subject: String, workspace: String, mode: String, operations: [String], endHash: String, at now: Date) -> String? {
+        if revokedAt != nil { return "grant revoked" }
+        if now >= expiresAt { return "grant expired" }
+        if subject != self.subject { return "grant is for a different plan" }
+        if endHash != self.endHash { return "the plan's end condition changed since the grant" }
+        if workspace != self.workspace { return "workspace \(workspace) is not the granted \(self.workspace)" }
+        if !modes.contains(mode) { return "\(mode) mode is not granted" }
+        if let extra = operations.first(where: { !self.operations.contains($0) }) { return "command '\(extra)' is not granted" }
+        return nil
     }
 }
