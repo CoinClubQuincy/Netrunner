@@ -56,11 +56,14 @@ struct RemoteMacSettingsView: View {
                         if let status {
                             statusLine(status)
                         }
-                        if NetRunnerNetworkPolicy.remoteInferenceAllowed {
-                            macSection
-                            if !remoteModels.isEmpty { remoteModelsSection }
+                        // Pairing is for Claude Code sessions on the Mac (Extended environment);
+                        // it never replaces Stella's local model. Remote model inference stays
+                        // a separate, disabled switch.
+                        if NetRunnerNetworkPolicy.isolated {
+                            Text("Network isolation is on. Turn it off to pair a Mac for Claude Code sessions.").font(.caption)
                         } else {
-                            Text("Remote model inference is disabled. Enable it explicitly in General settings.").font(.caption)
+                            macSection
+                            if NetRunnerNetworkPolicy.remoteInferenceAllowed, !remoteModels.isEmpty { remoteModelsSection }
                         }
                     }
                     .padding(.horizontal, 24)
@@ -317,7 +320,7 @@ struct RemoteMacSettingsView: View {
             if binding != nil {
                 status = tr(
                     "已连接,选择下方模型即可",
-                    "Connected — pick a model below",
+                    "Paired. Claude Code sessions and Board cards can use this Mac.",
                     "接続済み。下のモデルを選択してください"
                 )
                 statusOK = true
