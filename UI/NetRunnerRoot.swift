@@ -598,8 +598,6 @@ struct NetRunnerRoot: View {
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
             row("Stella", on: mode == .stella) { setMode(.stella) }
-            row("Multi-Terminal", on: mode == .multi) { setMode(.multi) }
-            row("Cyberdeck", on: mode == .map) { setMode(.map) }
             Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
             row("New chat", on: false) {
                 setMode(.stella)
@@ -794,6 +792,23 @@ private struct NRPlanBoard: View {
                             .font(Theme.mono(10)).foregroundStyle(Theme.cyan).lineLimit(1)
                         Spacer(minLength: 4)
                         Button("Revoke", role: .destructive) { runs.revokeGrant(graph) }.font(.caption)
+                    }
+                    if runs.macAvailable {
+                        if runs.autoRunning.contains(graph.id) {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.mini).tint(Theme.cyan)
+                                Text("Running on its own…").font(.footnote).foregroundStyle(Theme.cyan)
+                                Spacer(minLength: 4)
+                                Button("Stop") { runs.stopAutomatic(graph) }.font(.footnote).tint(Theme.warning)
+                                    .accessibilityHint("Stops after the card in progress; the run can be resumed")
+                            }
+                        } else {
+                            Button { Task { await runs.runAutomatically(graph) } } label: {
+                                Label("Run automatically", systemImage: "play.circle")
+                            }
+                            .font(.footnote).buttonStyle(.borderedProminent).tint(Theme.cyan)
+                            .accessibilityHint("Sends each card to Claude Code under this build permission until the end conditions pass or you are needed")
+                        }
                     }
                 } else {
                     Button("Allow build…") { grantPlan = graph }

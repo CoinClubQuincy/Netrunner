@@ -250,6 +250,24 @@ enum NetRunnerGraphExecutorTests {
         do { _ = try NetRunnerGoalGraph.spoken(title: "x", start: "", steps: [], evaluation: "", doneWhen: "y"); require(false, "empty") }
         catch { require(true, "a plan needs at least one step") }
 
+        // Automatic traversal policy: sends only when safe; every other state stops for the owner.
+        func auto(_ st: NetRunnerRunStatus, pending: Bool = true, sent: Bool = false, grant: Bool = true,
+                  sends: Int = 0, stop: Bool = false) -> NetRunnerAutoStep {
+            NetRunnerAutoStep.next(status: st, hasPending: pending, pendingSent: sent, grantActive: grant,
+                                   sends: sends, maxSends: 12, stopRequested: stop)
+        }
+        require(auto(.running) == .send, "auto: pending unsent card under a grant is sent")
+        require(auto(.reconcileRequired) == .send, "auto: card started but never sent before a crash is sent once")
+        require(auto(.running, pending: false) == .beginNext, "auto: no pending card begins the next attempt")
+        require(auto(.accepted) == .done, "auto: accepted run finishes")
+        if case .stop = auto(.running, sent: true) { require(true, "auto: a sent card with a lost result is never resent automatically") } else { require(false, "auto lost result") }
+        if case .stop = auto(.running, grant: false) { require(true, "auto: expired or revoked grant stops") } else { require(false, "auto grant") }
+        if case .stop = auto(.running, sends: 12) { require(true, "auto: send limit stops") } else { require(false, "auto budget") }
+        if case .stop = auto(.endConditionChanged) { require(true, "auto: changed end conditions stop") } else { require(false, "auto end") }
+        if case .stop = auto(.budgetExhausted) { require(true, "auto: exhausted loop budget stops") } else { require(false, "auto exhausted") }
+        if case .stop = auto(.running, stop: true) { require(true, "auto: owner Stop wins over everything") } else { require(false, "auto stop") }
+        if case .stop = auto(.reconcileRequired, pending: false) { require(true, "auto: decision needed without a pending card stops") } else { require(false, "auto reconcile") }
+
         print("Graph executor: \(passed) checks passed")
     }
 }

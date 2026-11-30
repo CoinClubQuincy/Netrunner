@@ -5,6 +5,8 @@ import SwiftUI
 // plan in Application Support; the screens render `NetRunnerGraphRun.cards`, never a
 // separate copy of the state. Owner verdicts are local and take no external action.
 
+enum DispatchOutcome: Equatable { case advanced, needsOwner, notSent }
+
 @MainActor
 final class NetRunnerRunStore: ObservableObject {
     static let shared = NetRunnerRunStore()
@@ -132,24 +134,25 @@ final class NetRunnerRunStore: ObservableObject {
     /// started before sending, so a crash mid-send is an unknown outcome, never a silent re-send.
     /// A card already sent whose reply was lost (crash, disconnect) is not sent again unless the
     /// owner explicitly chooses Resend after checking the Mac session's transcript.
-    func dispatchToClaude(_ graph: NetRunnerGoalGraph, resendUnknown: Bool = false) async {
+    @discardableResult
+    func dispatchToClaude(_ graph: NetRunnerGoalGraph, resendUnknown: Bool = false, automatic: Bool = false) async -> DispatchOutcome {
         guard let r = run(for: graph), let pending = r.state.pendingAttempt,
-              let node = r.graph.nodes.first(where: { $0.id == pending }), !dispatching.contains(pending) else { return }
+              let node = r.graph.nodes.first(where: { $0.id == pending }), !dispatching.contains(pending) else { return .notSent }
         if r.state.pendingDispatched && !resendUnknown {
             notice[graph.id] = "This card was already sent and its result was lost. Check the Mac session in Multi-Terminal, then choose Passed or Failed, or Resend."
-            return
+            return .needsOwner
         }
         guard !NetRunnerNetworkPolicy.isolated else {
-            notice[graph.id] = "Network isolation is on; the Mac session is an Extended environment. Nothing was sent."; return
+            notice[graph.id] = "Network isolation is on; the Mac session is an Extended environment. Nothing was sent."; return .notSent
         }
-        guard macAvailable else { notice[graph.id] = "No paired Mac with a gateway token. Pair one in Settings."; return }
-        guard let authority = AuthorityRuntime.shared() else { notice[graph.id] = "Local Authority unavailable; nothing was sent."; return }
+        guard macAvailable else { notice[graph.id] = "No paired Mac with a gateway token. Pair one in Settings."; return .notSent }
+        guard let authority = AuthorityRuntime.shared() else { notice[graph.id] = "Local Authority unavailable; nothing was sent."; return .notSent }
         do {
             if let block = try authority.gateway.checkLocal(capability: "plan.dispatch.claude-code", scope: graph.title + " / " + node.title, actor: "owner") {
-                notice[graph.id] = "Blocked: " + block; return
+                notice[graph.id] = "Blocked: " + block; return .notSent
             }
             try await StellaAppLock.requireUnlocked()
-        } catch { notice[graph.id] = "Not sent: \(error)"; return }
+        } catch { notice[graph.id] = "Not sent: \(error)"; return .notSent }
 
         let card = r.cards[pending] ?? NetRunnerCardState()
         let priorFailure = r.events.last(where: { $0.kind == .attemptFinished && $0.result?.outcome == .failure })?.result?.evidence
@@ -157,7 +160,7 @@ final class NetRunnerRunStore: ObservableObject {
         let evaluator = node.role == .evaluator || node.kind == .end
         let session: NetRunnerAgentSession
         do { session = try self.session(for: graph, evaluator: evaluator) }
-        catch { notice[graph.id] = "Could not open a Claude Code session: \(error)"; return }
+        catch { notice[graph.id] = "Could not open a Claude Code session: \(error)"; return .notSent }
 
         // Mode: Build for execution cards, Evaluate for evaluation/end cards, when an active
         // grant covers it; otherwise read-only Plan with a full-text consent for this send.
@@ -170,17 +173,20 @@ final class NetRunnerRunStore: ObservableObject {
                                                  operations: grant.operations, endHash: NetRunnerGraphRun.endHash(r.graph),
                                                  payloadHash: payloadHash, actor: "stella")) != nil {
             mode = wantedMode; workdir = grant.workspace; operations = grant.operations
+        } else if automatic {
+            notice[graph.id] = "This card is not covered by the build permission (\(wantedMode)). Nothing was sent; send it yourself or renew the permission."
+            return .needsOwner
         } else {
             // Full payload review; approval bound to this exact text by its hash in the audit log.
             guard await StellaNativeConsent.ask(title: "Send this card to Claude Code on \(session.macName)?",
                                                 detail: "Leaves this phone (Extended). Read-only plan mode (no build grant).\nSession: \(session.title)\nSHA-256 \(payloadHash.prefix(12))\n\n\(prompt)") else {
-                notice[graph.id] = "Not sent."; return
+                notice[graph.id] = "Not sent."; return .notSent
             }
             _ = try? authority.store.appendAudit(actor: "owner", subject: "dispatch:" + graph.id.uuidString, decision: "approved-plan", detail: payloadHash)
         }
         // Durable "sent" marker before anything leaves the phone; no marker, no send.
         do { try r.markDispatched(note: "\(mode) \(payloadHash.prefix(12))\(resendUnknown ? " resend" : "")") }
-        catch { notice[graph.id] = "Run log could not be saved; nothing was sent."; return }
+        catch { notice[graph.id] = "Run log could not be saved; nothing was sent."; return .notSent }
         dispatching.insert(pending)
         notice[graph.id] = "Sent to \(session.title) (\(mode)). Live transcript in Multi-Terminal."
         defer { dispatching.remove(pending); revision += 1 }
@@ -188,18 +194,69 @@ final class NetRunnerRunStore: ObservableObject {
             let reply = try await NetRunnerAgentSessionStore.shared.send(session.id, prompt: prompt, mode: mode,
                                                                           workdir: workdir, operations: operations)
             // Still the same attempt? The owner may have decided while Claude worked.
-            guard r.state.pendingAttempt == pending else { notice[graph.id] = "Claude replied after the card was decided; reply kept in the transcript."; return }
+            guard r.state.pendingAttempt == pending else { notice[graph.id] = "Claude replied after the card was decided; reply kept in the transcript."; return .needsOwner }
             if let result = NetRunnerCardDispatch.result(from: reply) {
                 try r.reconcile(result)
                 notice[graph.id] = nil
                 if r.state.status == .running { _ = try r.beginNextAttempt() }
+                return .advanced
             } else {
                 notice[graph.id] = "Claude's reply did not end with RESULT: PASS or FAIL. Read the transcript and decide with Passed or Failed."
+                return .needsOwner
             }
         } catch {
             notice[graph.id] = "Outcome unknown (\(error)). Check the transcript, then decide with Passed or Failed."
+            return .needsOwner
         }
     }
+
+    // MARK: Automatic traversal (under a build grant)
+
+    /// Plans currently running on their own.
+    @Published private(set) var autoRunning: Set<UUID> = []
+    private var autoStopRequested: Set<UUID> = []
+
+    /// Runs the plan card by card under its build grant: start, build, evaluate, fix, done.
+    /// Stops only when the owner is needed: no or expired grant, a card the grant does not
+    /// cover, a lost or unreadable result, the phone locked, the run's budget, or Stop.
+    /// Every send still goes through the same checks, sent-marker and audit as a manual Send.
+    func runAutomatically(_ graph: NetRunnerGoalGraph) async {
+        guard !autoRunning.contains(graph.id) else { return }
+        guard activeGrant(for: graph) != nil else {
+            notice[graph.id] = "Allow build first: an automatic run needs a build permission for this plan."; return
+        }
+        autoRunning.insert(graph.id)
+        autoStopRequested.remove(graph.id)
+        defer { autoRunning.remove(graph.id); autoStopRequested.remove(graph.id); revision += 1 }
+        if let r = run(for: graph), r.state.status == .running || r.state.status == .reconcileRequired {
+            // Continue the existing run.
+        } else {
+            start(graph)
+        }
+        var sends = 0
+        while true {
+            guard let r = run(for: graph) else { return }
+            let st = r.state
+            let step = NetRunnerAutoStep.next(status: st.status, hasPending: st.pendingAttempt != nil,
+                                              pendingSent: st.pendingDispatched, grantActive: activeGrant(for: graph) != nil,
+                                              sends: sends, maxSends: r.budget.maxVisits,
+                                              stopRequested: autoStopRequested.contains(graph.id))
+            switch step {
+            case .done: notice[graph.id] = "Done: the end conditions passed."; return
+            case .stop(let reason): notice[graph.id] = reason; return
+            case .beginNext:
+                guard (try? r.beginNextAttempt()) != nil else { return }
+                revision += 1
+            case .send:
+                let outcome = await dispatchToClaude(graph, automatic: true)
+                sends += 1
+                revision += 1
+                guard outcome == .advanced else { return }   // the notice says what is needed
+            }
+        }
+    }
+
+    func stopAutomatic(_ graph: NetRunnerGoalGraph) { autoStopRequested.insert(graph.id) }
 
     /// Keeps the old log next to the new one for the record.
     func archive(_ graphID: UUID) {

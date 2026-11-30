@@ -421,3 +421,31 @@ enum NetRunnerCardDispatch {
         return nil
     }
 }
+
+/// Automatic traversal under a build grant: what to do next. Pure, so it is tested without
+/// the app. The runner only ever sends when this says `.send`; every other answer stops for
+/// the owner with a plain reason, or begins the next attempt (no side effect).
+enum NetRunnerAutoStep: Equatable {
+    case send, beginNext, done
+    case stop(String)
+
+    static func next(status: NetRunnerRunStatus, hasPending: Bool, pendingSent: Bool, grantActive: Bool,
+                     sends: Int, maxSends: Int, stopRequested: Bool) -> NetRunnerAutoStep {
+        if stopRequested { return .stop("Automatic run stopped. Resume any time.") }
+        switch status {
+        case .accepted: return .done
+        case .running, .reconcileRequired: break
+        case .budgetExhausted: return .stop("Stopped: the run's step or loop budget is used up.")
+        case .endConditionChanged: return .stop("Stopped: the end conditions changed. Review the plan and allow build again.")
+        case .blocked: return .stop("Stopped: no path forward from this card.")
+        case .journalFailed: return .stop("Stopped: the run log could not be saved.")
+        }
+        if !grantActive { return .stop("Build permission expired or was revoked. Renew it to continue.") }
+        if hasPending && pendingSent {
+            return .stop("This card was already sent and its result was lost. Check Multi-Terminal, then choose Passed or Failed, or Resend.")
+        }
+        if !hasPending { return status == .running ? .beginNext : .stop("Stopped: waiting for your decision.") }
+        if sends >= maxSends { return .stop("Stopped: send limit reached.") }
+        return .send
+    }
+}

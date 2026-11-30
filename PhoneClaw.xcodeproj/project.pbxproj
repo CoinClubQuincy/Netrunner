@@ -27,6 +27,8 @@
 		LLBUILD000000000000000012 /* LiveLandActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000011 /* LiveLandActivityAttributes.swift */; };
 		LLBUILD000000000000000013 /* LiveLandLauncherWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000012 /* LiveLandLauncherWidgets.swift */; };
 		0F13CB63EFD6EB20B60C013B /* ASRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C500DE8A47482D5DA7DA6D3 /* ASRService.swift */; };
+		E611293454E84E5194BFDC47 /* StellaLiveTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3AABFD49DA2434E81F7FEB4 /* StellaLiveTranscript.swift */; };
+		6B8B7E57171A408589D44F5C /* StellaReplySpeaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F40AD3BB7E241D697407DB3 /* StellaReplySpeaker.swift */; };
 		10405212EEF000AA04B72748 /* (null) in Sources */ = {isa = PBXBuildFile; };
 		1D6B9BBA44F194BB9B33BD65 /* (null) in Sources */ = {isa = PBXBuildFile; };
 		20B8C55E032BA07B3E640E80 /* Skills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 571908036E6DCED1D58C1E9E /* Skills.swift */; };
@@ -87,6 +89,7 @@
 		A31476EB2F856FD700318978 /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31476E92F856FD700318978 /* ChatMessage.swift */; };
 		A31476F62F85741500318978 /* Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31476F02F85741500318978 /* Planner.swift */; };
 		A31476F82F85741500318978 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31476F12F85741500318978 /* Router.swift */; };
+		8D2952EACBB344AC97D1435D /* QuickDialogueAct.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */; };
 		A27C0DEF0000000000000001 /* GuardedSkillRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27C0DEF0000000000000002 /* GuardedSkillRouter.swift */; };
 		A27C0DEF0000000000000003 /* IOS27FoundationSkillRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27C0DEF0000000000000004 /* IOS27FoundationSkillRouter.swift */; };
 		21A376D4F0444A74A8F6D2EE /* IOS27FoundationModelsInferenceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD57EFED3F6A41FC8B154FC9 /* IOS27FoundationModelsInferenceService.swift */; };
@@ -167,6 +170,7 @@
 		BB2000000000000000000008 /* LiteRTCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000008 /* LiteRTCatalog.swift */; };
 		BB2000000000000000000009 /* LiteRTModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000009 /* LiteRTModelStore.swift */; };
 		BB2000000000000000000012 /* PCLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000012 /* PCLog.swift */; };
+		D6CC2B8A1D5347B08804C947 /* NRPerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD40253BE3641018E3F6BF1 /* NRPerf.swift */; };
 		BB2000000000000000000099 /* AudioBypassTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000099 /* AudioBypassTest.swift */; };
 		BB2000000000000000000100 /* LanguageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000100 /* LanguageService.swift */; };
 		BB2000000000000000000101 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000101 /* L10n.swift */; };
@@ -195,6 +199,7 @@
 		390FDABC2272732B5908FA09 /* NetRunnerAgentSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */; };
 		B69C727254AB959B667821BD /* NetRunnerGraphExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */; };
 		45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */; };
+		D24353BFC202494ABE3DE171 /* StellaSituation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35891D8900C410EA464AAFD /* StellaSituation.swift */; };
 		90460BB03BCAABD261130E43 /* GmailAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D58546A399685F9C32DF2CF /* GmailAdapter.swift */; };
 		60EDD0841F8785B6B19D4E4E /* AuthorityContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D0B256F3D9B1C29798EE4FC /* AuthorityContext.swift */; };
 		249DBD997FBE62556FAA320D /* AuthorityGateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F920D5EDDA999F2600B6D64 /* AuthorityGateway.swift */; };
@@ -323,6 +328,8 @@
 		52F30C6348B834E5D157205F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		571908036E6DCED1D58C1E9E /* Skills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Skills.swift; sourceTree = "<group>"; };
 		7C500DE8A47482D5DA7DA6D3 /* ASRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ASRService.swift; path = Shared/Audio/ASRService.swift; sourceTree = SOURCE_ROOT; };
+		C3AABFD49DA2434E81F7FEB4 /* StellaLiveTranscript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaLiveTranscript.swift; path = Shared/Audio/StellaLiveTranscript.swift; sourceTree = SOURCE_ROOT; };
+		4F40AD3BB7E241D697407DB3 /* StellaReplySpeaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaReplySpeaker.swift; path = Shared/Audio/StellaReplySpeaker.swift; sourceTree = SOURCE_ROOT; };
 		83C5B0E5FD420CCB6BD8D1A4 /* LiveModeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveModeEngine.swift; path = Live/Core/LiveModeEngine.swift; sourceTree = SOURCE_ROOT; };
 		LLREF000000000000000003 /* LiveLandAgentResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandAgentResult.swift; path = LiveLand/Runtime/LiveLandAgentResult.swift; sourceTree = SOURCE_ROOT; };
 		LLREF000000000000000004 /* LiveLandSkillPromptHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandSkillPromptHaptics.swift; path = LiveLand/Runtime/LiveLandSkillPromptHaptics.swift; sourceTree = SOURCE_ROOT; };
@@ -350,6 +357,7 @@
 		A31476EF2F85741500318978 /* OutputCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputCleaner.swift; sourceTree = "<group>"; };
 		A31476F02F85741500318978 /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planner.swift; sourceTree = "<group>"; };
 		A31476F12F85741500318978 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
+		98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDialogueAct.swift; sourceTree = "<group>"; };
 		A27C0DEF0000000000000002 /* GuardedSkillRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardedSkillRouter.swift; sourceTree = "<group>"; };
 		A27C0DEF0000000000000004 /* IOS27FoundationSkillRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOS27FoundationSkillRouter.swift; sourceTree = "<group>"; };
 		A31476F22F85741500318978 /* ChatSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSessionStore.swift; sourceTree = "<group>"; };
@@ -405,6 +413,7 @@
 		BB1000000000000000000008 /* LiteRTCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteRTCatalog.swift; sourceTree = "<group>"; };
 		BB1000000000000000000009 /* LiteRTModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteRTModelStore.swift; sourceTree = "<group>"; };
 		BB1000000000000000000012 /* PCLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PCLog.swift; path = Shared/PCLog.swift; sourceTree = SOURCE_ROOT; };
+		EFD40253BE3641018E3F6BF1 /* NRPerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NRPerf.swift; path = Shared/NRPerf.swift; sourceTree = SOURCE_ROOT; };
 		BB1000000000000000000099 /* AudioBypassTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioBypassTest.swift; sourceTree = "<group>"; };
 		BB1000000000000000000100 /* LanguageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LanguageService.swift; path = Shared/LanguageService.swift; sourceTree = SOURCE_ROOT; };
 		BB1000000000000000000101 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = L10n.swift; path = Shared/L10n.swift; sourceTree = SOURCE_ROOT; };
@@ -425,6 +434,7 @@
 		97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAgentSessions.swift; path = Tools/NetRunnerAgentSessions.swift; sourceTree = SOURCE_ROOT; };
 		9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerGraphExecutor.swift; path = Tools/NetRunnerGraphExecutor.swift; sourceTree = SOURCE_ROOT; };
 		10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaAuthority.swift; path = Tools/StellaAuthority.swift; sourceTree = SOURCE_ROOT; };
+		C35891D8900C410EA464AAFD /* StellaSituation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaSituation.swift; path = Tools/StellaSituation.swift; sourceTree = SOURCE_ROOT; };
 		5D58546A399685F9C32DF2CF /* GmailAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GmailAdapter.swift; path = Authority/GmailAdapter.swift; sourceTree = SOURCE_ROOT; };
 		1D0B256F3D9B1C29798EE4FC /* AuthorityContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthorityContext.swift; path = Authority/AuthorityContext.swift; sourceTree = SOURCE_ROOT; };
 		1F920D5EDDA999F2600B6D64 /* AuthorityGateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthorityGateway.swift; path = Authority/AuthorityGateway.swift; sourceTree = SOURCE_ROOT; };
@@ -618,6 +628,7 @@
 				A31476EF2F85741500318978 /* OutputCleaner.swift */,
 				A31476F02F85741500318978 /* Planner.swift */,
 				A31476F12F85741500318978 /* Router.swift */,
+				98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */,
 				A27C0DEF0000000000000002 /* GuardedSkillRouter.swift */,
 				A27C0DEF0000000000000004 /* IOS27FoundationSkillRouter.swift */,
 				A31476F22F85741500318978 /* ChatSessionStore.swift */,
@@ -817,11 +828,14 @@
 				C6B2CA800EABEF23C3821C51 /* LiveVoiceConstants.swift */,
 				F3E547AAB840AEB6F57C71A4 /* PromptBuilder+LiveVoice.swift */,
 				7C500DE8A47482D5DA7DA6D3 /* ASRService.swift */,
+				C3AABFD49DA2434E81F7FEB4 /* StellaLiveTranscript.swift */,
+				4F40AD3BB7E241D697407DB3 /* StellaReplySpeaker.swift */,
 				8A5F58AC37EA816ED739551D /* ASRBackend.swift */,
 				357644EE0B2A47696762E171 /* LiveCameraService.swift */,
 				9C503EC6B19AD0CF5515B98E /* LiveComponentTest.swift */,
 				094A760C8A6DFD5E317AF5B8 /* LiveMetrics.swift */,
 				BB1000000000000000000012 /* PCLog.swift */,
+				EFD40253BE3641018E3F6BF1 /* NRPerf.swift */,
 				BB1000000000000000000100 /* LanguageService.swift */,
 				BB1000000000000000000101 /* L10n.swift */,
 				BB1000000000000000000102 /* PromptLocale.swift */,
@@ -951,6 +965,7 @@
 				97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */,
 				9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */,
 				10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */,
+				C35891D8900C410EA464AAFD /* StellaSituation.swift */,
 				5D58546A399685F9C32DF2CF /* GmailAdapter.swift */,
 				1D0B256F3D9B1C29798EE4FC /* AuthorityContext.swift */,
 				1F920D5EDDA999F2600B6D64 /* AuthorityGateway.swift */,
@@ -1203,6 +1218,7 @@
 				AA1000000000000000000021 /* Gemma4AudioModel.swift in Sources */,
 				A31476F62F85741500318978 /* Planner.swift in Sources */,
 				A31476F82F85741500318978 /* Router.swift in Sources */,
+				8D2952EACBB344AC97D1435D /* QuickDialogueAct.swift in Sources */,
 				A27C0DEF0000000000000001 /* GuardedSkillRouter.swift in Sources */,
 				A27C0DEF0000000000000003 /* IOS27FoundationSkillRouter.swift in Sources */,
 				A31476F92F85741500318978 /* ChatSessionStore.swift in Sources */,
@@ -1219,6 +1235,8 @@
 				F3B736266E38252D03E6C354 /* LiveVoiceConstants.swift in Sources */,
 				FEFA2136332FF2B38F71C999 /* PromptBuilder+LiveVoice.swift in Sources */,
 				0F13CB63EFD6EB20B60C013B /* ASRService.swift in Sources */,
+				E611293454E84E5194BFDC47 /* StellaLiveTranscript.swift in Sources */,
+				6B8B7E57171A408589D44F5C /* StellaReplySpeaker.swift in Sources */,
 				41A4AE7307B1AEB76793BDC9 /* ASRBackend.swift in Sources */,
 				7BB3AC9437469CCB6929F015 /* LiveCameraService.swift in Sources */,
 				839929FB52DF6A121DCEE82C /* LiveComponentTest.swift in Sources */,
@@ -1348,6 +1366,7 @@
 				390FDABC2272732B5908FA09 /* NetRunnerAgentSessions.swift in Sources */,
 				B69C727254AB959B667821BD /* NetRunnerGraphExecutor.swift in Sources */,
 				45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */,
+				D24353BFC202494ABE3DE171 /* StellaSituation.swift in Sources */,
 				90460BB03BCAABD261130E43 /* GmailAdapter.swift in Sources */,
 				60EDD0841F8785B6B19D4E4E /* AuthorityContext.swift in Sources */,
 				249DBD997FBE62556FAA320D /* AuthorityGateway.swift in Sources */,
@@ -1422,6 +1441,7 @@
 				D0B100000000000000000006 /* DownloadObserver.swift in Sources */,
 				D0B100000000000000000007 /* ResumableAssetDownloader.swift in Sources */,
 				BB2000000000000000000012 /* PCLog.swift in Sources */,
+				D6CC2B8A1D5347B08804C947 /* NRPerf.swift in Sources */,
 				BB2000000000000000000100 /* LanguageService.swift in Sources */,
 				BB2000000000000000000101 /* L10n.swift in Sources */,
 				BB2000000000000000000102 /* PromptLocale.swift in Sources */,
