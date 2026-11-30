@@ -640,6 +640,7 @@ private struct NRPlanBoard: View {
     @Binding var selection: UUID?
     let editPlans: (UUID?) -> Void
     let openNode: (UUID, UUID) -> Void
+    @ObservedObject private var runs = NetRunnerRunStore.shared
 
     private var graph: NetRunnerGoalGraph? {
         graphs.first { $0.id == selection } ?? graphs.first
@@ -670,8 +671,13 @@ private struct NRPlanBoard: View {
                 .tint(Theme.accent)
                 .frame(minHeight: 44)
                 .padding(.horizontal, 14)
+                runBar(for: graph)
                 Divider().overlay(Theme.border)
-                columns(for: graph)
+                if let run = runs.run(for: graph) {
+                    runColumns(for: graph, run: run)
+                } else {
+                    columns(for: graph)
+                }
             }
         } else {
             ContentUnavailableView {
@@ -684,6 +690,115 @@ private struct NRPlanBoard: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// Run controls: start, the budget, and the verdict for the card awaiting a result.
+    @ViewBuilder
+    private func runBar(for graph: NetRunnerGoalGraph) -> some View {
+        let _ = runs.revision
+        let run = runs.run(for: graph)
+        HStack(spacing: 12) {
+            if let run {
+                let st = run.state
+                let pending = st.pendingAttempt.flatMap { id in graph.nodes.first { $0.id == id } }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pending.map { "Now: " + $0.title } ?? st.status.title)
+                        .font(.footnote.weight(.semibold)).lineLimit(1)
+                        .foregroundStyle(st.status == .accepted ? Theme.accentGreen
+                                         : (st.status == .running || st.status == .reconcileRequired) ? Theme.cyan : Theme.warning)
+                    Text("steps \(st.totalVisits)/\(run.budget.maxVisits) · loops \(st.loops)/\(run.budget.maxLoops)")
+                        .font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
+                }
+                Spacer()
+                if pending != nil {
+                    Button("Failed") { runs.verdict(graph, passed: false) }
+                        .tint(Theme.warning)
+                        .accessibilityHint("Records that this step did not meet its plan and follows the failure link")
+                    Button("Passed") { runs.verdict(graph, passed: true) }
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        .accessibilityHint("Records that this step met its plan and moves to the next card")
+                } else if st.status == .running {
+                    Button("Next step") { runs.next(graph) }
+                } else {
+                    Button("New run") { runs.start(graph) }
+                }
+            } else {
+                Text("Not running. Start to walk the plan card by card; each step waits for your verdict.")
+                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+                Spacer()
+                Button("Start run") { runs.start(graph) }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .disabled((try? graph.validate()) == nil)
+            }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
+    }
+
+    private func runColumns(for graph: NetRunnerGoalGraph, run: NetRunnerGraphRun) -> some View {
+        let _ = runs.revision
+        let cards = run.cards
+        let order: [NetRunnerCardStatus] = [.running, .waiting, .failed, .blocked, .passed, .accepted]
+        let groups = Dictionary(grouping: graph.nodes) { cards[$0.id]?.status ?? .waiting }
+        return ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(order, id: \.self) { status in
+                    let nodes = groups[status, default: []]
+                    if !nodes.isEmpty {
+                        runColumn(status: status, nodes: nodes, cards: cards, planID: graph.id)
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .defaultScrollAnchor(.leading)
+    }
+
+    private func runColumn(status: NetRunnerCardStatus, nodes: [NetRunnerGraphNode],
+                           cards: [UUID: NetRunnerCardState], planID: UUID) -> some View {
+        let tint: Color = switch status {
+        case .running: Theme.cyan
+        case .passed, .accepted: Theme.accentGreen
+        case .failed, .blocked: Theme.warning
+        case .waiting: Theme.textSecondary
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(status.title).font(.headline).foregroundStyle(tint)
+                Spacer()
+                Text(nodes.count.formatted()).font(.footnote.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(nodes) { node in
+                        let card = cards[node.id] ?? NetRunnerCardState()
+                        Button { openNode(planID, node.id) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(node.title).font(.body).foregroundStyle(Theme.textPrimary)
+                                Text(node.role.rawValue.capitalized + (card.visits > 1 ? " · visit \(card.visits)" : ""))
+                                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+                                if !card.evidence.isEmpty {
+                                    Text(card.evidence).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary).lineLimit(2)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this card on the map")
+                        Divider().overlay(Theme.border)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(width: 220)
+        .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func columns(for graph: NetRunnerGoalGraph) -> some View {
@@ -759,6 +874,7 @@ struct NRPane: View {
     var isExpanded: Bool = false
     var toggleExpand: () -> Void = {}
     @StateObject private var probe = LockTerminalProbe()
+    @ObservedObject private var runs = NetRunnerRunStore.shared
 
     private var hasObservedActivity: Bool {
         switch source {
@@ -892,7 +1008,7 @@ struct NRPane: View {
     @ViewBuilder private var mapBody: some View {
         switch source {
         case .graph(let g):
-            NRWebGraph(model: .plan(g), openPlan: openPlan, initialSelection: initialMapSelection,
+            NRWebGraph(model: .plan(g, cards: { let _ = runs.revision; return runs.run(for: g)?.cards }()), openPlan: openPlan, initialSelection: initialMapSelection,
                        onInitialSelection: onInitialMapSelection)
                 .id(g.id)
         case .observation(let run):
@@ -1023,7 +1139,7 @@ struct NRWebModel: Equatable {
     }
 
     /// A goal graph: objective at the center, start/plan/subplan/end around it, typed links.
-    static func plan(_ g: NetRunnerGoalGraph) -> NRWebModel {
+    static func plan(_ g: NetRunnerGoalGraph, cards: [UUID: NetRunnerCardState]? = nil) -> NRWebModel {
         let center = "objective"
         var nodes = [NRWebNode(id: center, title: g.title, kind: .center, label: "OBJECTIVE")]
         var edges: [NRWebEdge] = []
@@ -1032,8 +1148,16 @@ struct NRWebModel: Equatable {
             let label = (k == .start ? "STARTING CONDITION" : k == .end ? "END CONDITION" : k == .plan ? "PLAN" : "SUBPLAN")
             var detail = n.plan
             if !n.acceptance.isEmpty { detail += (detail.isEmpty ? "" : "\n") + "Done when: " + n.acceptance }
+            // With a live run, the run's event log decides the node's state; otherwise the manual status.
+            var state: String? = n.state.rawValue
+            if let cards {
+                let card = cards[n.id] ?? NetRunnerCardState()
+                state = card.status.mapState
+                if card.visits > 0 { detail += (detail.isEmpty ? "" : "\n") + "Run: \(card.status.title.lowercased()), visit \(card.visits)" }
+                if !card.evidence.isEmpty { detail += "\n" + card.evidence }
+            }
             nodes.append(NRWebNode(id: n.id.uuidString, title: n.title, kind: k, label: label, detail: detail,
-                                   state: n.state.rawValue, parent: n.parent?.uuidString))
+                                   state: state, parent: n.parent?.uuidString))
             edges.append(NRWebEdge(a: n.parent?.uuidString ?? center, b: n.id.uuidString, style: .hierarchy))
         }
         for e in g.edges {

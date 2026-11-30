@@ -84,6 +84,28 @@ enum NetRunnerGraphExecutorTests {
         do { _ = try NetRunnerGraphRun(graph: graph, logURL: url7); require(false, "corrupt") }
         catch let e as NetRunnerGraphRun.RunError { require(e == .logCorrupt, "corrupt event log refused") }
 
+        // Step mode (Board): owner verdicts drive the same durable log.
+        let stepURL = dir.appendingPathComponent("step.jsonl")
+        let step = try NetRunnerGraphRun(graph: graph, logURL: stepURL)
+        require(step.cards.isEmpty, "fresh run: every card waiting")
+        require(step.beginNextAttempt()?.id == start && step.cards[start]?.status == .running, "step starts current card as running")
+        require(step.beginNextAttempt() == nil, "no second attempt while one awaits a result")
+        step.reconcile(.init(outcome: .success, evidence: "owner: passed"))
+        require(step.cards[start]?.status == .passed && step.state.current == exec, "passed verdict advances to next card")
+        _ = step.beginNextAttempt(); step.reconcile(.init(outcome: .success, evidence: "built"))
+        _ = step.beginNextAttempt(); step.reconcile(.init(outcome: .failure, evidence: "owner: tests red"))
+        require(step.cards[eval]?.status == .failed && step.cards[eval]?.evidence == "owner: tests red" && step.state.current == exec,
+                "failed verdict shows on card and loops back")
+        _ = step.beginNextAttempt()
+        let resumed = try NetRunnerGraphRun(graph: graph, logURL: stepURL)
+        require(resumed.cards[exec]?.status == .running && resumed.cards[exec]?.visits == 2 && resumed.state.status == .reconcileRequired,
+                "awaiting card survives relaunch with visit count")
+        resumed.reconcile(.init(outcome: .success, evidence: "rebuilt"))
+        _ = resumed.beginNextAttempt(); resumed.reconcile(.init(outcome: .success, evidence: "green"))
+        _ = resumed.beginNextAttempt(); resumed.reconcile(.init(outcome: .success, evidence: "end met"))
+        require(resumed.state.status == .accepted && resumed.cards[end]?.status == .accepted && resumed.beginNextAttempt() == nil,
+                "accepted end card; finished run takes no more steps")
+
         print("Graph executor: \(passed) checks passed")
     }
 }

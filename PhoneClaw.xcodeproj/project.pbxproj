@@ -188,6 +188,7 @@
 		4E7A1C0D2B3F4A5E6C7D8E05 /* NetRunnerRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */; };
 		9FA6B9715802416AA19374A1 /* NetRunnerSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */; };
+		0008DA63EA3ED1AF4AA8729F /* NetRunnerRunStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B88A2ADADF69CEFD8B6E3F /* NetRunnerRunStore.swift */; };
 		7E10512A63DFDDA16AA1844F /* SMTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82FF2B019003C0643A6042C8 /* SMTPTransport.swift */; };
 		8F0CC0901C6BA82EC29A26F7 /* SMTPAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D92BD3B752DB8C8A43020A90 /* SMTPAdapter.swift */; };
 		758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B5553BA25D009855421D7 /* InterruptedReply.swift */; };
@@ -417,6 +418,7 @@
 		4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerRoot.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSpokenField.swift; sourceTree = "<group>"; };
 		9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSetup.swift; sourceTree = "<group>"; };
+		C3B88A2ADADF69CEFD8B6E3F /* NetRunnerRunStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRunStore.swift; path = Tools/NetRunnerRunStore.swift; sourceTree = SOURCE_ROOT; };
 		82FF2B019003C0643A6042C8 /* SMTPTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SMTPTransport.swift; path = Authority/SMTPTransport.swift; sourceTree = SOURCE_ROOT; };
 		D92BD3B752DB8C8A43020A90 /* SMTPAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SMTPAdapter.swift; path = Authority/SMTPAdapter.swift; sourceTree = SOURCE_ROOT; };
 		045B5553BA25D009855421D7 /* InterruptedReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InterruptedReply.swift; path = Agent/Engine/InterruptedReply.swift; sourceTree = SOURCE_ROOT; };
@@ -942,6 +944,7 @@
 				4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */,
 				9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */,
+				C3B88A2ADADF69CEFD8B6E3F /* NetRunnerRunStore.swift */,
 				82FF2B019003C0643A6042C8 /* SMTPTransport.swift */,
 				D92BD3B752DB8C8A43020A90 /* SMTPAdapter.swift */,
 				045B5553BA25D009855421D7 /* InterruptedReply.swift */,
@@ -1338,6 +1341,7 @@
 				4E7A1C0D2B3F4A5E6C7D8E05 /* NetRunnerRoot.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */,
 				9FA6B9715802416AA19374A1 /* NetRunnerSetup.swift in Sources */,
+				0008DA63EA3ED1AF4AA8729F /* NetRunnerRunStore.swift in Sources */,
 				7E10512A63DFDDA16AA1844F /* SMTPTransport.swift in Sources */,
 				8F0CC0901C6BA82EC29A26F7 /* SMTPAdapter.swift in Sources */,
 				758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */,

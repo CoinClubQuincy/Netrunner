@@ -48,6 +48,14 @@ struct NetRunnerRunState: Equatable, Sendable {
     var endHash: String?
 }
 
+enum NetRunnerCardStatus: String, Sendable { case waiting, running, passed, failed, accepted, blocked }
+
+struct NetRunnerCardState: Equatable, Sendable {
+    var status: NetRunnerCardStatus = .waiting
+    var visits = 0
+    var evidence = ""
+}
+
 final class NetRunnerGraphRun: @unchecked Sendable {
     let graph: NetRunnerGoalGraph
     let budget: NetRunnerRunBudget
@@ -81,7 +89,9 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             if let first = events.first, first.kind == .started, first.note != Self.endHash(graph) + "|" + graph.id.uuidString {
                 // Same log, different graph or changed end condition: never silently continue.
                 if first.note?.hasSuffix(graph.id.uuidString) == true {
-                    append(.init(seq: 0, at: clock(), kind: .finished, status: .endConditionChanged, note: "approved end condition changed"))
+                    if events.last?.status != .endConditionChanged {
+                        append(.init(seq: 0, at: clock(), kind: .finished, status: .endConditionChanged, note: "approved end condition changed"))
+                    }
                 } else { throw RunError.graphMismatch }
             }
         }
@@ -164,6 +174,49 @@ final class NetRunnerGraphRun: @unchecked Sendable {
         append(.init(seq: 0, at: clock(), kind: .edge, node: node, edge: edge.id))
     }
 
+    /// Step mode (Board): durably starts the attempt at the current node and returns it.
+    /// Its result is then recorded with `reconcile(_:)`, so a result lost to a crash and an
+    /// owner verdict take the same path. Nil when the run is not running or a budget stops it.
+    @discardableResult
+    func beginNextAttempt() -> NetRunnerGraphNode? {
+        let s = state
+        guard s.status == .running, s.pendingAttempt == nil else { return nil }
+        guard let current = s.current, let node = graph.nodes.first(where: { $0.id == current }) else {
+            append(.init(seq: 0, at: clock(), kind: .finished, status: .blocked, note: "lost position"))
+            return nil
+        }
+        let wouldLoop = node.kind == .start && (s.visits[current] ?? 0) >= 1
+        if s.totalVisits >= budget.maxVisits || (wouldLoop && s.loops >= budget.maxLoops) {
+            append(.init(seq: 0, at: clock(), kind: .finished, node: current, status: .budgetExhausted,
+                         note: "visits \(s.totalVisits)/\(budget.maxVisits), loops \(s.loops)/\(budget.maxLoops)"))
+            return nil
+        }
+        append(.init(seq: 0, at: clock(), kind: node.kind == .end ? .endCheck : .attemptStarted, node: current))
+        return node
+    }
+
+    /// Per-card status for the Board and Map, derived only from the event log.
+    var cards: [UUID: NetRunnerCardState] {
+        var out: [UUID: NetRunnerCardState] = [:]
+        for e in events {
+            guard let n = e.node else { continue }
+            switch e.kind {
+            case .attemptStarted, .endCheck:
+                out[n, default: .init()].visits += 1
+                out[n]!.status = .running
+            case .attemptFinished:
+                out[n, default: .init()].status = e.result?.outcome == .success ? .passed : .failed
+                out[n]!.evidence = e.result?.evidence ?? ""
+            case .finished:
+                if e.status == .accepted { out[n, default: .init()].status = .accepted }
+                else if e.status != nil, out[n]?.status != .failed { out[n, default: .init()].status = .blocked }
+            case .started, .edge:
+                break
+            }
+        }
+        return out
+    }
+
     /// Runs until accepted, blocked, out of budget, or an attempt needs reconciliation.
     /// `run` performs a middle/start node; `check` evaluates the frozen end condition.
     @discardableResult
@@ -179,17 +232,8 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             }
         }
         while state.status == .running {
-            let s = state
-            guard let current = s.current, let node = graph.nodes.first(where: { $0.id == current }) else {
-                append(.init(seq: 0, at: clock(), kind: .finished, status: .blocked, note: "lost position")); break
-            }
-            let wouldLoop = node.kind == .start && (s.visits[current] ?? 0) >= 1
-            if s.totalVisits >= budget.maxVisits || (wouldLoop && s.loops >= budget.maxLoops) {
-                append(.init(seq: 0, at: clock(), kind: .finished, node: current, status: .budgetExhausted,
-                             note: "visits \(s.totalVisits)/\(budget.maxVisits), loops \(s.loops)/\(budget.maxLoops)"))
-                break
-            }
-            append(.init(seq: 0, at: clock(), kind: node.kind == .end ? .endCheck : .attemptStarted, node: current))
+            guard let node = beginNextAttempt() else { break }
+            let current = node.id
             if node.kind == .end {
                 // endCheck counts as a visit for budget purposes
                 let result: NetRunnerNodeResult

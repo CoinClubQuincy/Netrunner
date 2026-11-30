@@ -1,0 +1,102 @@
+import Foundation
+import SwiftUI
+
+// Live runs for the Board and Map (roadmap M6.03–M6.05). One durable event log per
+// plan in Application Support; the screens render `NetRunnerGraphRun.cards`, never a
+// separate copy of the state. Owner verdicts are local and take no external action.
+
+@MainActor
+final class NetRunnerRunStore: ObservableObject {
+    static let shared = NetRunnerRunStore()
+    @Published private(set) var revision = 0
+    private var runs: [UUID: NetRunnerGraphRun] = [:]
+
+    private static func directory() throws -> URL {
+        let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("NetRunnerRuns", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return dir
+    }
+    private static func logURL(_ graphID: UUID) throws -> URL {
+        try directory().appendingPathComponent(graphID.uuidString + ".jsonl")
+    }
+
+    /// The current run for this plan, loaded from disk; nil if never started.
+    /// If the saved plan was edited so the log no longer fits it, the run is shown as blocked
+    /// (changed end condition) or not at all (different plan), never silently continued.
+    func run(for graph: NetRunnerGoalGraph) -> NetRunnerGraphRun? {
+        if let r = runs[graph.id], r.graph == graph { return r }
+        guard let url = try? Self.logURL(graph.id), FileManager.default.fileExists(atPath: url.path),
+              let r = try? NetRunnerGraphRun(graph: graph, logURL: url) else { return nil }
+        runs[graph.id] = r
+        return r
+    }
+
+    func start(_ graph: NetRunnerGoalGraph) {
+        archive(graph.id)
+        guard let url = try? Self.logURL(graph.id), let r = try? NetRunnerGraphRun(graph: graph, logURL: url) else { return }
+        runs[graph.id] = r
+        r.beginNextAttempt()
+        revision += 1
+    }
+
+    func next(_ graph: NetRunnerGoalGraph) {
+        run(for: graph)?.beginNextAttempt()
+        revision += 1
+    }
+
+    /// Owner verdict for the card awaiting a result; the run advances along the plan's links.
+    func verdict(_ graph: NetRunnerGoalGraph, passed: Bool) {
+        guard let r = run(for: graph), r.state.pendingAttempt != nil else { return }
+        r.reconcile(.init(outcome: passed ? .success : .failure, evidence: passed ? "owner: passed" : "owner: failed"))
+        if r.state.status == .running { r.beginNextAttempt() }
+        revision += 1
+    }
+
+    /// Keeps the old log next to the new one for the record.
+    func archive(_ graphID: UUID) {
+        runs[graphID] = nil
+        guard let url = try? Self.logURL(graphID), FileManager.default.fileExists(atPath: url.path) else { return }
+        let stamp = Int(Date().timeIntervalSince1970)
+        try? FileManager.default.moveItem(at: url, to: url.deletingPathExtension().appendingPathExtension("\(stamp).jsonl"))
+        revision += 1
+    }
+}
+
+extension NetRunnerRunStatus {
+    var title: String {
+        switch self {
+        case .running: return "Running"
+        case .accepted: return "Accepted"
+        case .blocked: return "Blocked"
+        case .budgetExhausted: return "Out of budget"
+        case .reconcileRequired: return "Awaiting result"
+        case .endConditionChanged: return "End condition changed"
+        }
+    }
+}
+
+extension NetRunnerCardStatus {
+    var title: String {
+        switch self {
+        case .waiting: return "Waiting"
+        case .running: return "Now"
+        case .passed: return "Passed"
+        case .failed: return "Failed"
+        case .accepted: return "Accepted"
+        case .blocked: return "Blocked"
+        }
+    }
+    /// The state string the Map already colors (running cyan, succeeded green, failed amber).
+    var mapState: String? {
+        switch self {
+        case .waiting: return nil
+        case .running: return "running"
+        case .passed: return "succeeded"
+        case .accepted: return "accepted"
+        case .failed: return "failed"
+        case .blocked: return "blocked"
+        }
+    }
+}
