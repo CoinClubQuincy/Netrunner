@@ -158,6 +158,44 @@ enum NetRunnerAgentSessionTools {
             }))
     }
 
+    /// Voice plan creation for the Cyberdeck. Saves a local draft; nothing runs until the
+    /// owner starts it on the Board.
+    static func registerPlanTool(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "stella-cyberdeck-plan",
+            description: "Create a Cyberdeck plan from what the owner said: starting conditions, ordered steps, how it will be independently evaluated, and the protected end condition. Saves a local draft shown on the Board and Map; it does not run anything.",
+            parameters: "title: plan name; start: what is true now; steps: the middle plans in order (one per line or 'then'); evaluation: how an independent check verifies the work; done_when: the end condition",
+            requiredParameters: ["title", "steps", "done_when"], skipFollowUp: true, execute: { args in
+                try await savePlan(args)
+            }))
+    }
+
+    @MainActor
+    static func savePlan(_ args: [String: Any]) async throws -> String {
+        let title = (args["title"] as? String) ?? ""
+        let stepsRaw = (args["steps"] as? [String])?.joined(separator: "\n") ?? (args["steps"] as? String) ?? ""
+        let graph: NetRunnerGoalGraph
+        do {
+            graph = try NetRunnerGoalGraph.spoken(title: title, start: (args["start"] as? String) ?? "",
+                                                  steps: NetRunnerGoalGraph.spokenSteps(stepsRaw),
+                                                  evaluation: (args["evaluation"] as? String) ?? "",
+                                                  doneWhen: (args["done_when"] as? String) ?? "")
+        } catch { return failurePayload(error: "A plan needs a title, at least one step and an end condition.") }
+        let ticket = try StellaAppLock.sessionTicket()
+        let url = try NRWorkspaceModel.storeURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var stored: [NetRunnerGoalGraph] = []
+        if let data = try? Data(contentsOf: url), data.count <= 8 * 1024 * 1024 {
+            stored = (try? JSONDecoder().decode([NetRunnerGoalGraph].self, from: data)) ?? []
+        }
+        guard stored.count < 24 else { return failurePayload(error: "24 saved plans is the limit. Remove one in Plan Studio first.") }
+        stored.append(graph)
+        try StellaAppLock.validateTicket(ticket)
+        try JSONEncoder().encode(stored).write(to: url, options: [.atomic, .completeFileProtection])
+        NotificationCenter.default.post(name: .nrSavedGraphs, object: nil)
+        let cards = graph.nodes.filter { $0.kind == .middle && $0.role == .executor }.map(\.title)
+        return successPayload(result: "Saved plan '\(graph.title)' with \(cards.count) step(s): \(cards.joined(separator: "; ")). Independent evaluation and the end condition are protected. Open Cyberdeck › Board to start it.")
+    }
+
     @MainActor
     static func run(action: String, args: [String: Any]) async throws -> String {
         let store = NetRunnerAgentSessionStore.shared

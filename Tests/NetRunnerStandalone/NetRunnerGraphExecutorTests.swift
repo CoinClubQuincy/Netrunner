@@ -202,6 +202,24 @@ enum NetRunnerGraphExecutorTests {
                 && NetRunnerCardDispatch.result(from: "RESULT: maybe") == nil && NetRunnerCardDispatch.result(from: "") == nil,
                 "no explicit final RESULT line: no verdict, owner decides")
 
+        // Voice-created plan (Stella): spoken steps become ordered cards; evaluation loops to the last step.
+        let steps = NetRunnerGoalGraph.spokenSteps("First add a slugify function, then write tests; finally update the README.")
+        require(steps == ["add a slugify function", "write tests", "update the README"], "spoken steps split into ordered cards")
+        let spokenPlan = try NetRunnerGoalGraph.spoken(title: "Slug demo", start: "Empty package", steps: steps,
+                                                       evaluation: "swift test passes", doneWhen: "slugify ships with passing tests")
+        let sEval = spokenPlan.nodes.first { $0.role == .evaluator }!, sLast = spokenPlan.nodes.first { $0.title == "update the README" }!
+        require(spokenPlan.nodes.count == 6 && spokenPlan.edges.contains { $0.from == sEval.id && $0.to == sLast.id && $0.condition == .failure },
+                "spoken plan validates with evaluation failure returning to the last step")
+        let sRun = try NetRunnerGraphRun(graph: spokenPlan, logURL: dir.appendingPathComponent("spoken.jsonl"))
+        var sEvalCalls = 0
+        let sStatus = await sRun.execute(run: { n in
+            if n.role == .evaluator { sEvalCalls += 1; return .init(outcome: sEvalCalls > 1 ? .success : .failure, evidence: "") }
+            return .init(outcome: .success, evidence: "")
+        }, check: { _ in .init(outcome: .success, evidence: "") })
+        require(sStatus == .accepted && sRun.state.loops == 1, "spoken plan runs to acceptance through one correction loop")
+        do { _ = try NetRunnerGoalGraph.spoken(title: "x", start: "", steps: [], evaluation: "", doneWhen: "y"); require(false, "empty") }
+        catch { require(true, "a plan needs at least one step") }
+
         print("Graph executor: \(passed) checks passed")
     }
 }
