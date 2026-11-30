@@ -643,10 +643,10 @@ final class GatewayModel {
         // 弹醒目的系统提示 (不藏在菜单栏弹窗里),激活 app 到前台。
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "允许「\(name)」连接?"
-        alert.informativeText = "这台设备想通过本机网关使用 LLM 推理。"
-        alert.addButton(withTitle: "允许")
-        alert.addButton(withTitle: "拒绝")
+        alert.messageText = "Allow \(name) to pair with this Mac?"
+        alert.informativeText = "NetRunner on this device will be able to start Claude Code sessions here. Build access stays limited to the workspaces listed as build: in Claude Code settings. Deploy, push and ARC are never allowed."
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Deny")
         return alert.runModal() == .alertFirstButtonReturn
     }
 
