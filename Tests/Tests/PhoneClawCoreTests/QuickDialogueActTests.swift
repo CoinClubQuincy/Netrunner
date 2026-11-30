@@ -34,4 +34,11 @@ final class QuickDialogueActTests: XCTestCase {
         // Long sentences starting with "and" are not treated as short follow-ups.
         XCTAssertEqual(act("and then I want you to write a long story about a dragon who learns to code"), "new_task")
     }
+
+    func testPlanRequestOwnsTurn() {
+        XCTAssertTrue(QuickDialogueAct.planRequestOwnsTurn("Make a Cyberdeck plan called Task Library. Steps: implement the task model."))
+        XCTAssertTrue(QuickDialogueAct.planRequestOwnsTurn("Create a plan called Health sync. Start: read the steps table."))
+        XCTAssertFalse(QuickDialogueAct.planRequestOwnsTurn("How many steps did I take today?"))
+        XCTAssertFalse(QuickDialogueAct.planRequestOwnsTurn("What's on my calendar tomorrow?"))
+    }
 }

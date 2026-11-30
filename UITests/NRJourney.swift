@@ -99,14 +99,17 @@ class NRJourney: XCTestCase {
     /// Sends and returns (reply text, seconds to first reply text, seconds total).
     @discardableResult
     func ask(_ text: String, timeout: TimeInterval = 180) -> (String, Double, Double) {
-        let before = responseCount
+        // Bubbles load lazily, so the visible count can stay the same; detect a new reply by
+        // the last reply's text changing.
+        let beforeText = lastResponseText
         pasteMessage(text)
         let start = Date()
         send()
         var first: Double = -1
         let deadline = start.addingTimeInterval(timeout)
         while Date() < deadline {
-            if first < 0, responseCount > before, !lastResponseText.trimmingCharacters(in: .whitespaces).isEmpty {
+            let now = lastResponseText
+            if first < 0, now != beforeText, !now.trimmingCharacters(in: .whitespaces).isEmpty {
                 first = Date().timeIntervalSince(start)
             }
             if first >= 0, mic.isEnabled, !mic.label.contains("Stop") { break }
@@ -118,5 +121,23 @@ class NRJourney: XCTestCase {
         log.append("  reply: " + String(reply.prefix(160)))
         step("reply \(String(text.prefix(24)))")
         return (reply, first, total)
+    }
+
+    /// Opens a screen from the Stella header menu ("Switch screen"), retrying until the menu shows.
+    func openScreen(_ title: String) {
+        let item = app.buttons[title]
+        for _ in 0..<3 {
+            app.buttons["Switch screen"].tap()
+            if item.waitForExistence(timeout: 5) { item.tap(); return }
+        }
+        XCTFail("could not open \(title) from the Switch screen menu")
+    }
+
+    /// True when the element has a frame inside the window (no hittability query, which fails
+    /// for elements scrolled off screen).
+    func onScreen(_ e: XCUIElement) -> Bool {
+        guard e.exists else { return false }
+        let f = e.frame, w = app.windows.firstMatch.frame
+        return !f.isEmpty && w.intersects(f) && f.midX > w.minX && f.midX < w.maxX
     }
 }

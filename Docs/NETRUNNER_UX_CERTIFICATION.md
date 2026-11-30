@@ -47,10 +47,10 @@ How to run
 
 | # | Checkpoint | Simulator | iPhone / Mac | Evidence |
 |---|---|---|---|---|
-| 3.01 | Voice → Stella creates a plan | NOT RUN | FAIL 11-30 (tool not exposed; fixed 56057ba, retest) | |
-| 3.02 | Board shows start / middle / end | NOT RUN | NOT RUN | |
+| 3.01 | Voice → Stella creates a plan | PASS 11-30 (pasted text; plan saved, 1 skill, no Mac tool) | FAIL 11-30 (tool not exposed; fixed 56057ba, retest) | sim 20261130-1556 |
+| 3.02 | Board shows start / middle / end | PASS 11-30 (column: start, 2 steps, evaluation, protected end) | NOT RUN | sim 20261130-1556 |
 | 3.03 | Edit a card by voice; add a plan | NOT RUN | NOT RUN | |
-| 3.04 | Map mirrors the Board | NOT RUN | NOT RUN | |
+| 3.04 | Map mirrors the Board | PASS 11-30 (new plan node under Plans on Map; same plan on Board) | NOT RUN | sim 20261130-1556 |
 | 3.05 | Authorize scope once (Face ID) | NOT RUN | NOT RUN | |
 | 3.06 | Run automatically | NOT RUN | NOT RUN | |
 | 3.07 | Start conditions read-only; build edits repo | — | PASS 11-30 Mac harness | 20261130-gateway-http |
@@ -68,3 +68,10 @@ unsupported/denied/failed/interrupted): NOT RUN.
 
 ## Journey 06 — Unified experience
 6.01–6.10: NOT RUN (depends on 01–04).
+
+## Simulator findings fixed 11-30
+- J3 run 1: plan saved, then an unrequested Claude Code session call failed and the reply
+  reported only the failure. Fix: Claude Code tool moved to its own skill (netrunner-claude-code).
+- J3 run 2: "Steps:" in the plan matched the Health skill, the two-skill planner failed.
+  Fix: plan-creation requests own the turn (QuickDialogueAct.planRequestOwnsTurn); golden T10.
+- J1 runs 3–6: context lost after relaunch (6-message cap; simulator headroom read as 0).

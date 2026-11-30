@@ -15,19 +15,36 @@ final class GoldenJourney3CyberdeckTests: NRJourney {
         XCTAssertTrue(reply.lowercased().contains("board") || reply.contains(title) || reply.lowercased().contains("saved"),
                       "Stella reports the saved plan")
 
-        app.buttons["Switch screen"].tap()
-        app.buttons["Cyberdeck"].tap()
+        openScreen("Cyberdeck")
         step("cyberdeck opened")
-        let plan = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        if !plan.waitForExistence(timeout: 10) {
-            for name in ["Columns", "Board"] where app.buttons[name].exists { app.buttons[name].tap() }
+        // Exact title only: the chat message that created the plan also contains it.
+        let exact = NSPredicate(format: "label == %@", title)
+        XCTAssertTrue(app.descendants(matching: .any).matching(exact).firstMatch.waitForExistence(timeout: 10),
+                      "the new plan is on the Map")
+        step("plan on map")
+        let board = app.buttons["Board"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "Board tab")
+        board.tap()
+        step("board opened")
+        // Columns scroll sideways; swipe until the new plan's column title is on screen.
+        let plan = app.staticTexts.matching(exact).firstMatch
+        var onBoard = false
+        for _ in 0..<12 where !onBoard {
+            onBoard = onScreen(plan) && plan.frame.minX >= 0
+            if !onBoard { app.swipeLeft(); usleep(400_000) }
         }
-        XCTAssertTrue(plan.waitForExistence(timeout: 10), "the new plan is on the Cyberdeck")
+        XCTAssertTrue(onBoard, "the new plan is on the Board")
         step("plan visible")
         plan.tap()
         step("plan opened")
-        let end = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'acceptance tests pass'")).firstMatch
-        XCTAssertTrue(end.waitForExistence(timeout: 10), "the protected end condition is shown")
+        // On screen only (the chat message off screen also contains this text).
+        let endQuery = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'acceptance tests pass'"))
+        var endShown = false
+        for _ in 0..<20 where !endShown {
+            endShown = endQuery.allElementsBoundByIndex.contains { onScreen($0) && $0.label.count < 200 }
+            if !endShown { usleep(500_000) }
+        }
+        XCTAssertTrue(endShown, "the protected end condition is shown")
         let allow = app.buttons["Allow build…"]
         log.append("allow build visible: \(allow.exists)")
         step("board detail")

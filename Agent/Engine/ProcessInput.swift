@@ -118,6 +118,10 @@ extension AgentEngine {
         var matchedSkillIdsForTurn = canRouteTextToSkills
             ? matchedSkillIds(for: normalizedText, allowSticky: false)
             : []
+        if matchedSkillIdsForTurn.count > 1, matchedSkillIdsForTurn.contains("netrunner-cyberdeck"),
+           QuickDialogueAct.planRequestOwnsTurn(normalizedText) {
+            matchedSkillIdsForTurn = ["netrunner-cyberdeck"]
+        }
         if !matchedSkillIdsForTurn.isEmpty {
             log("[SkillRouter] source=trigger action=useSkill selected=\(matchedSkillIdsForTurn.joined(separator: ",")) reason=trigger_match")
         }

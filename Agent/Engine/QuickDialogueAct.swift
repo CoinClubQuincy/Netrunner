@@ -47,4 +47,15 @@ enum QuickDialogueAct {
         }
         return .init(act: "new_task", executeTool: true, targetsPrevious: false)
     }
+
+    /// A request to create a Cyberdeck plan owns the turn: the plan's own words ("Steps: …",
+    /// "check my calendar module", "health endpoint") describe the work, they are not requests
+    /// to those skills. Matching them sent plan requests to the multi-skill planner, which
+    /// failed (simulator Journey 3, 11-30).
+    static func planRequestOwnsTurn(_ text: String) -> Bool {
+        let t = text.lowercased()
+        let phrases = ["cyberdeck plan", "make a plan", "create a plan", "new plan called",
+                       "plan called", "build plan", "make a cyberdeck", "create a cyberdeck"]
+        return phrases.contains { t.contains($0) }
+    }
 }
