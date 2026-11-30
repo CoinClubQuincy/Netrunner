@@ -106,12 +106,13 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(binding.contains("RemoteBindingCredentialStore.deleteBindingSecret"))
 
         XCTAssertTrue(gateway.contains("import Security"))
-        XCTAssertTrue(gateway.contains("GatewayCredentialStore.savePairedDeviceToken"))
-        XCTAssertTrue(gateway.contains("GatewayCredentialStore.loadPairedDeviceToken"))
+        // The gateway persists only a SHA-256 of each device token (no raw token in
+        // UserDefaults, and no Keychain read that could block a login-item launch).
         XCTAssertTrue(gateway.contains("GatewayCredentialStore.randomToken()"))
-        XCTAssertTrue(gateway.contains("Failed to persist pairing token"))
-        XCTAssertTrue(gateway.contains("case id, name, pairedAt, lastSeenAt"))
-        XCTAssertFalse(gateway.contains("case id, name, pairedAt, lastSeenAt, token"))
+        XCTAssertTrue(gateway.contains("tokenHash: PairedDevice.hash(token)"))
+        XCTAssertTrue(gateway.contains("SHA256.hash(data: Data(token.utf8))"))
+        XCTAssertFalse(gateway.contains("var token: String"))
+        XCTAssertFalse(gateway.contains("GatewayCredentialStore.loadPairedDeviceToken(macID"))
 
         XCTAssertTrue(gateway.contains("isAllowedPairOrigin(req)"))
         XCTAssertTrue(gateway.contains("Pairing origin denied"))
