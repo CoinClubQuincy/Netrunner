@@ -186,8 +186,11 @@ final class ChatSessionStore {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(ChatSessionRecord.self, from: data)
+        guard var record = try? decoder.decode(ChatSessionRecord.self, from: data) else { return nil }
+        record.messages = ChatMessage.repairInterruptedReplies(record.messages)
+        return record
     }
+
 
     // MARK: - New Session
 

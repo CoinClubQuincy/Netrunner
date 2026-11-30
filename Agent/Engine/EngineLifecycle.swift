@@ -471,7 +471,9 @@ extension AgentEngine {
 
         if let lastAssistant = messages.lastIndex(where: { $0.role == .assistant }) {
             let content = messages[lastAssistant].content.replacingOccurrences(of: "▍", with: "")
-            messages[lastAssistant].update(content: content)
+            let blank = content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && messages[lastAssistant].skillName == nil
+            messages[lastAssistant].update(content: blank ? ChatMessage.interruptedReplyNote : content)
         }
 
         // 4. Async: wait for stream termination → reset KV safely.

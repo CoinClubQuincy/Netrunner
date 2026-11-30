@@ -62,3 +62,18 @@ struct ChatSessionSummary: Identifiable, Codable, Equatable {
     var preview: String
     var updatedAt: Date
 }
+
+extension ChatMessage {
+    static var interruptedReplyNote: String { InterruptedReply.note }
+
+    static func repairInterruptedReplies(_ messages: [ChatMessage]) -> [ChatMessage] {
+        messages.map { message in
+            guard InterruptedReply.isBlank(isAssistant: message.role == .assistant, content: message.content,
+                                           hasSkill: message.skillName != nil,
+                                           hasMedia: !message.images.isEmpty || !message.audios.isEmpty) else { return message }
+            var repaired = message
+            repaired.content = InterruptedReply.note
+            return repaired
+        }
+    }
+}

@@ -139,7 +139,7 @@ def main():
                 return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-session-tests-") as tmp:
             binary = Path(tmp) / "session-tests"
-            result = subprocess.run([swiftc, str(root / "Agent/Engine/ChatMessage.swift"),
+            result = subprocess.run([swiftc, str(root / "Agent/Engine/ChatMessage.swift"), str(root / "Agent/Engine/InterruptedReply.swift"),
                                      str(root / "Agent/Engine/ChatSessionStore.swift"),
                                      str(root / "Tests/NetRunnerStandalone/ChatSessionContinuityTests.swift"),
                                      "-o", str(binary)], cwd=root)

@@ -353,6 +353,11 @@ struct NetRunnerUnlockedRoot: View {
             _ = engine.reconcileSelectedModelIfUnavailable(refreshInstallStates: true)
             finished = engine.selectedModelCanLoad()
         }
+        .onDisappear {
+            // Locking removes this view and its engine; end the turn cleanly so the
+            // saved conversation never keeps a silent, empty reply.
+            engine.cancelActiveGeneration()
+        }
     }
 
     private func complete(_ modelID: String) {
