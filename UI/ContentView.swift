@@ -566,6 +566,8 @@ struct ContentView: View {
                                 audios: msg.audios
                             )
                             .equatable()
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("stella.user")
                         case .response(let block):
                             let isLastItem = item.id == displayItems.last?.id
                             let isStreamingResponseText = engine.isProcessing && isLastItem
@@ -583,6 +585,8 @@ struct ContentView: View {
                                 onFollowUpSuggestion: applyFollowUpSuggestion
                             )
                             .equatable()
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("stella.response")
                         }
                     }
                     if showsInlineBriefing {
@@ -1602,6 +1606,7 @@ struct ContentView: View {
         NRPerf.mark("mic.tap")
         liveTranscript.start(asr: holdToTalkASR)
         tapStartTask = Task {
+            guard !StellaMicFixture.active else { return }
             if await audioCapture.startCapture() { NRPerf.mark("mic.recording", since: "mic.tap") }
         }
     }
@@ -1617,18 +1622,21 @@ struct ContentView: View {
             asrIsWarming = true
             // Apple SpeechTranscriber gives the final text directly; the fallback returns nil.
             let liveFinal = await liveTranscript.finish()
-            guard let snapshot = audioCapture.stopCapture() else { asrIsWarming = false; liveTranscript.clear(); return }
+            let snapshot = audioCapture.stopCapture()
             _ = audioCapture.consumeLatestSnapshot()
-            guard snapshot.duration >= 0.45 else { asrIsWarming = false; liveTranscript.clear(); return }
+            let haveLiveText = liveFinal?.isEmpty == false
+            guard haveLiveText || (snapshot?.duration ?? 0) >= 0.45 else { asrIsWarming = false; liveTranscript.clear(); return }
             let transcript: String
-            if let liveFinal, !liveFinal.isEmpty {
+            if let liveFinal, haveLiveText {
                 transcript = liveFinal
-            } else {
+            } else if let snapshot {
                 _ = await holdASRWarmupTask?.value
                 holdASRWarmupTask = nil
                 transcript = await Task.detached {
                     await holdToTalkASR.transcribe(samples: snapshot.pcm, sampleRate: Int(snapshot.sampleRate))
                 }.value
+            } else {
+                transcript = ""
             }
             asrIsWarming = false
             NRPerf.mark("asr.final", "engine=\(liveFinal?.isEmpty == false ? "apple" : "sherpa") chars=\(transcript.count)", since: "mic.stop")
@@ -1710,6 +1718,7 @@ struct ContentView: View {
                     .padding(.horizontal, 16)
                     .animation(.easeOut(duration: 0.12), value: liveTranscript.text)
                     .accessibilityLabel(liveTranscript.text.isEmpty ? "Listening" : "Heard: \(liveTranscript.text)")
+                    .accessibilityIdentifier("stella.liveTranscript")
             }
             if hasTranscriptForReview && !isTapRecording {
                 HStack(alignment: .top, spacing: 10) {
@@ -1718,6 +1727,7 @@ struct ContentView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(5)
                         .textSelection(.enabled)
+                        .accessibilityIdentifier("stella.reviewDraft")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { setReviewDraft("", for: engine.sessionStore.currentSessionID) } label: {
                         Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
@@ -1731,7 +1741,7 @@ struct ContentView: View {
                         Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.bg).frame(width: 32, height: 32)
                             .background(Theme.textPrimary, in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel("Send")
+                    }.buttonStyle(.plain).accessibilityLabel("Send").accessibilityIdentifier("stella.send")
                 }
                 .padding(12)
                 .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 14))
@@ -1741,6 +1751,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Button {
                     if canCancelGeneration {
+                        replySpeaker.interrupt()
                         engine.cancelActiveGeneration()
                     } else {
                         toggleTapToTalk()
@@ -1760,6 +1771,7 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .disabled(asrIsWarming && !isTapRecording && !canCancelGeneration)
                 .accessibilityValue(stellaActivity.title)
+                .accessibilityIdentifier("stella.mic")
 
                 if !canCancelGeneration, !isTapRecording, !asrIsWarming,
                    let ticket = try? StellaAppLock.sessionTicket() {
@@ -1791,8 +1803,9 @@ struct ContentView: View {
     private var micTitle: String {
         if canCancelGeneration { return "Stop Stella" }
         if isTapRecording { return "Stop and transcribe" }
+        if replySpeaker.speaking { return "Interrupt and speak" }
         if asrIsWarming { return "Transcribing…" }
-        if !liveVoiceModelsReady { return "Set up offline speech" }
+        if !liveVoiceModelsReady && !liveTranscript.appleReady { return "Set up offline speech" }
         if hasTranscriptForReview { return "Speak again" }
         return "Speak to Stella"
     }
@@ -1845,14 +1858,6 @@ struct ContentView: View {
                 bgColor: Theme.accentSubtle,
                 fgColor: Theme.accentMuted,
                 action: { replySpeaker.interrupt(); engine.cancelActiveGeneration() }
-            )
-        }
-        if replySpeaker.speaking {
-            return .init(
-                icon: "speaker.slash.fill",
-                bgColor: Theme.accentSubtle,
-                fgColor: Theme.accentMuted,
-                action: { replySpeaker.interrupt() }
             )
         }
         if hasComposedInput {
@@ -2249,7 +2254,7 @@ struct ContentView: View {
     }
 
     private var canCancelGeneration: Bool {
-        engine.isProcessing || engine.isModelGenerating
+        engine.isProcessing || (engine.isModelGenerating && !engine.stopRequested)
     }
 
     /// `includeAudio = false`: hold-to-talk 这种"用语音口述文字"的入口用,
@@ -2260,6 +2265,12 @@ struct ContentView: View {
         guard reviewDraftSessionID == sessionID else {
             restoreReviewDraft(for: sessionID)
             return
+        }
+        // After Stop the model may still be finishing a prefill; wait for it instead of
+        // refusing the message.
+        var waited = 0
+        while engine.stopRequested, waited < 300 {
+            try? await Task.sleep(nanoseconds: 100_000_000); waited += 1
         }
         guard readyToSendToSelectedModel else {
             showTransientTopNotice(

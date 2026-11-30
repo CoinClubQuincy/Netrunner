@@ -508,6 +508,8 @@ extension AgentEngine {
 
         activeTurnTask?.cancel()
         activeTurnTask = nil
+        stopRequested = true
+        NRPerf.mark("turn.stop")
 
         // 1. Mark transaction as cancelling BEFORE inference.cancel(),
         //    so onComplete → finishTurn() sees .cancelling (not .streaming).
@@ -533,6 +535,8 @@ extension AgentEngine {
         Task { [weak self] in
             await self?.coordinator.cancelCurrentGeneration()
             await MainActor.run {
+                self?.stopRequested = false
+                NRPerf.mark("turn.stopped", since: "turn.stop")
                 self?.activeTurnContext = nil
             }
         }

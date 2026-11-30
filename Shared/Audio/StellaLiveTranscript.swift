@@ -20,6 +20,7 @@ final class StellaLiveTranscript: ObservableObject {
 
     private var engine: AVAudioEngine?
     private var running = false
+    private var fixtureTask: Task<Void, Never>?
 
     // Apple path (iOS 26+), held type-erased so the app still runs on iOS 17.
     private var apple: AnyObject?
@@ -64,26 +65,36 @@ final class StellaLiveTranscript: ObservableObject {
             try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
         }
         try? session.setActive(true)
+        let fixture = StellaMicFixture.file()
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
-        let hw = inputNode.outputFormat(forBus: 0)
+        let hw = fixture?.processingFormat ?? inputNode.outputFormat(forBus: 0)
         guard hw.sampleRate > 0, hw.channelCount > 0 else { return }
 
+        let handler: (AVAudioPCMBuffer) -> Void
         if #available(iOS 26.0, *), let a = apple as? AppleSpeechEngine, a.ready,
            let session = a.begin(hardware: hw, onText: { [weak self] piece, final in self?.apply(piece, final: final) }) {
             engineName = "apple"
             appleSession = session
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: hw) { buffer, _ in session.feed(buffer) }
+            handler = { buffer in session.feed(buffer) }
         } else {
             engineName = "sherpa"
             guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
                   let converter = AVAudioConverter(from: hw, to: target) else { return }
             let box = ConverterBox(converter: converter, target: target)
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: hw) { [weak self] buffer, _ in
+            handler = { [weak self] buffer in
                 guard let samples = box.convertFloats(buffer), !samples.isEmpty else { return }
                 Task { @MainActor [weak self] in self?.feed(samples) }
             }
         }
+        if let fixture {
+            // Simulator test only: the recorded file stands in for the microphone, at real-time pace.
+            running = true
+            fixtureTask = Task.detached { await StellaMicFixture.play(fixture, into: handler) }
+            NRPerf.mark("live.tap.started", "engine=\(engineName) fixture", since: "mic.tap")
+            return
+        }
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: hw) { buffer, _ in handler(buffer) }
         do {
             engine.prepare()
             try engine.start()
@@ -156,6 +167,7 @@ final class StellaLiveTranscript: ObservableObject {
     }
 
     private func stopTap() {
+        fixtureTask?.cancel(); fixtureTask = nil
         guard running || engine != nil else { return }
         running = false
         engine?.inputNode.removeTap(onBus: 0)
@@ -304,5 +316,31 @@ private final class ConverterBox: @unchecked Sendable {
     func convertFloats(_ buffer: AVAudioPCMBuffer) -> [Float]? {
         guard let out = convertBuffer(buffer), let data = out.floatChannelData else { return nil }
         return Array(UnsafeBufferPointer(start: data[0], count: Int(out.frameLength)))
+    }
+}
+
+/// Controlled audio for simulator UI tests (`-NRMicFixture <file in Documents>`). Compiled
+/// only into Debug simulator builds; the device app always uses the real microphone.
+enum StellaMicFixture {
+    static var active: Bool { file() != nil }
+
+    static func file() -> AVAudioFile? {
+        #if DEBUG && targetEnvironment(simulator)
+        guard let name = UserDefaults.standard.string(forKey: "NRMicFixture"), !name.isEmpty, !name.contains("/"),
+              let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        return try? AVAudioFile(forReading: dir.appendingPathComponent(name))
+        #else
+        return nil
+        #endif
+    }
+
+    static func play(_ file: AVAudioFile, into handler: (AVAudioPCMBuffer) -> Void) async {
+        let chunk = AVAudioFrameCount(file.processingFormat.sampleRate / 10)   // 100 ms
+        while !Task.isCancelled {
+            guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk),
+                  (try? file.read(into: buf, frameCount: chunk)) != nil, buf.frameLength > 0 else { break }
+            handler(buf)
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 }

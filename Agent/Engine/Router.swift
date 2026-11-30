@@ -805,7 +805,8 @@ extension AgentEngine {
         let summary = artifact.promptSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         return tr(
             "我没有重新读取数据。基于\(artifact.kind.displayLabel)：\(summary)",
-            "I did not run anything again. Based on the \(artifact.kind.displayLabel): \(summary)",
+            summary.isEmpty ? "I couldn't work that out from my last answer. Could you ask it another way?"
+                : "I couldn't build on that properly just now. What I had: \(summary)",
             "データを取得し直していません。\(artifact.kind.displayLabel)に基づくと：\(summary)"
         )
     }

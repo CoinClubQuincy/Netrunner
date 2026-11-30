@@ -26,7 +26,9 @@ enum MemoryStats {
     /// 当前可用内存 headroom (MB), 用于所有 budget 计算 (history 深度 / output token / 多模态 tier).
     static var headroomMB: Int {
         let (footprint, limit) = footprintMB()
-        #if os(macOS)
+        // The iOS simulator also reports no jetsam limit (headroom read as 0, which dropped all
+        // history from rebuilt prompts in simulator journeys); use the same simulated ceiling.
+        #if os(macOS) || targetEnvironment(simulator)
         // macOS 没 jetsam, task_vm_info.limit_bytes_remaining 永远 0. 直接用 Mac
         // 物理内存 (60+ GB) 跟 iOS 真机不可比, RuntimeBudgets 看到天文数字会全走
         // 最高档. 模拟 iPhone jetsam 上限 (~6144 MB iPhone 15/16), 让 Mac 上

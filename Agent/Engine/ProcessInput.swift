@@ -273,7 +273,12 @@ extension AgentEngine {
         }
         let policy = catalog.runtimePolicy(for: catalog.selectedModel.id)
         let headroomMB = Double(MemoryStats.headroomMB)
-        let historyDepth = requiresMultimodal ? 0 : policy.safeHistoryDepth(headroomMB: headroomMB)
+        // 11-30 simulator journey: after a relaunch the KV cache is empty and the prompt is
+        // rebuilt from saved messages; a fixed 6-message cap dropped a fact said 8 messages
+        // earlier ("My project is called Eden"). With normal headroom, offer more history and
+        // let the preflight token budget trim the oldest messages by actual size.
+        let tierDepth = requiresMultimodal ? 0 : policy.safeHistoryDepth(headroomMB: headroomMB)
+        let historyDepth = tierDepth >= 4 ? max(tierDepth, 20) : tierDepth
         let promptImages = promptImages(historyDepth: historyDepth, currentImages: promptAttachments)
 
         // Tag 这条 assistant placeholder 的 skillName, 让 sticky routing 在
@@ -629,6 +634,12 @@ extension AgentEngine {
 
         markStreamingStarted(context: turnContext)
         NRPerf.mark("llm.pass", "label=main prompt_chars=\(streamingPrompt.count)", since: "turn.send")
+        #if DEBUG && targetEnvironment(simulator)
+        // Simulator test diagnostics only (synthetic conversations): the exact prompt sent.
+        if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? streamingPrompt.write(to: dir.appendingPathComponent("last-prompt.txt"), atomically: true, encoding: .utf8)
+        }
+        #endif
         inference.generate(
             prompt: streamingPrompt,
             runtimeToolScope: runtimeToolScope,

@@ -90,6 +90,9 @@ class AgentEngine {
     }
     var messagesRevision = 0
     var isProcessing = false
+    /// The owner pressed Stop; the model may still be finishing its current prefill (which
+    /// cannot be interrupted). The UI treats the turn as stopped at once.
+    var stopRequested = false
     var didSetup = false
     var config = ModelConfig()
 
