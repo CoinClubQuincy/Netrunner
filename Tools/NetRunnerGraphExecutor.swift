@@ -2,10 +2,16 @@ import Foundation
 
 // Bounded executable traversal of a NetRunnerGoalGraph (roadmap M5.06–M5.08, M6.05).
 // - The approved end condition is frozen at start; a run refuses to continue if it changes.
-// - Every attempt and edge is an append-only durable event (JSON lines).
+//   Middle plans may be revised between steps; the run follows the current links.
+// - Every attempt, outcome and edge is an append-only durable event (JSON lines), written
+//   to disk before it counts. A failed write stops the run (fail closed).
 // - Resume rebuilds position from events. An attempt with no recorded outcome is
-//   `unknown`; the node is not re-run unless the caller declares it idempotent.
-// - Finite: visit and loop budgets stop the run; agents cannot extend them.
+//   `unknown`; the node is not re-run unless the caller declares it idempotent. A recorded
+//   outcome whose edge was not yet taken is advanced on resume, never re-run.
+// - Only an explicit NetRunnerKnownFailure counts as failure; any other error leaves the
+//   outcome unknown for reconciliation.
+// - One runner per log at a time (advisory file lock).
+// - Finite: visit budget and feedback-loop budget stop the run; agents cannot extend them.
 
 enum NetRunnerNodeOutcome: String, Codable, Sendable { case success, failure }
 
@@ -14,8 +20,13 @@ struct NetRunnerNodeResult: Codable, Equatable, Sendable {
     var evidence: String
 }
 
+/// Thrown by a node runner only when it knows the work did not take effect.
+struct NetRunnerKnownFailure: Error, Sendable {
+    var evidence: String
+}
+
 enum NetRunnerRunStatus: String, Codable, Sendable {
-    case running, accepted, blocked, budgetExhausted, reconcileRequired, endConditionChanged
+    case running, accepted, blocked, budgetExhausted, reconcileRequired, endConditionChanged, journalFailed
 }
 
 struct NetRunnerRunEvent: Codable, Equatable, Sendable {
@@ -32,6 +43,7 @@ struct NetRunnerRunEvent: Codable, Equatable, Sendable {
 
 struct NetRunnerRunBudget: Codable, Equatable, Sendable {
     var maxVisits: Int = 24
+    /// Failure and reassess traversals (feedback loops), wherever they occur in the graph.
     var maxLoops: Int = 4
 }
 
@@ -42,9 +54,12 @@ struct NetRunnerRunState: Equatable, Sendable {
     var totalVisits = 0
     var loops = 0
     var route: [UUID] = []
+    var traversed: [UUID] = []
     var status: NetRunnerRunStatus = .running
     var pendingAttempt: UUID?
     var lastResult: NetRunnerNodeResult?
+    /// Outcome recorded but its edge not yet taken (crash between the two writes).
+    var unadvanced: UUID?
     var endHash: String?
 }
 
@@ -57,13 +72,15 @@ struct NetRunnerCardState: Equatable, Sendable {
 }
 
 final class NetRunnerGraphRun: @unchecked Sendable {
-    let graph: NetRunnerGoalGraph
+    private(set) var graph: NetRunnerGoalGraph
     let budget: NetRunnerRunBudget
     let logURL: URL
     private(set) var events: [NetRunnerRunEvent] = []
+    private(set) var journalFailed = false
     private let clock: () -> Date
+    private var lockFD: Int32 = -1
 
-    enum RunError: Error, Equatable { case invalidGraph, logCorrupt, graphMismatch }
+    enum RunError: Error, Equatable { case invalidGraph, logCorrupt, graphMismatch, journalWrite, busy }
 
     static func endHash(_ graph: NetRunnerGoalGraph) -> String {
         let end = graph.nodes.first { $0.kind == .end }
@@ -88,32 +105,89 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             }
             if let first = events.first, first.kind == .started, first.note != Self.endHash(graph) + "|" + graph.id.uuidString {
                 // Same log, different graph or changed end condition: never silently continue.
-                if first.note?.hasSuffix(graph.id.uuidString) == true {
-                    if events.last?.status != .endConditionChanged {
-                        append(.init(seq: 0, at: clock(), kind: .finished, status: .endConditionChanged, note: "approved end condition changed"))
-                    }
-                } else { throw RunError.graphMismatch }
+                guard first.note?.hasSuffix(graph.id.uuidString) == true else { throw RunError.graphMismatch }
+                if events.last?.status != .endConditionChanged {
+                    try append(.init(seq: 0, at: clock(), kind: .finished, status: .endConditionChanged, note: "approved end condition changed"))
+                }
             }
         }
         if events.isEmpty {
             let start = graph.nodes.first { $0.kind == .start }!.id
-            append(.init(seq: 0, at: clock(), kind: .started, node: start, note: Self.endHash(graph) + "|" + graph.id.uuidString))
+            try append(.init(seq: 0, at: clock(), kind: .started, node: start, note: Self.endHash(graph) + "|" + graph.id.uuidString))
         }
     }
 
-    private func append(_ event: NetRunnerRunEvent) {
+    deinit { releaseLock() }
+
+    // MARK: Durable log
+
+    /// Writes the event to disk first; only a durable event changes state.
+    private func append(_ event: NetRunnerRunEvent) throws {
         var e = event
         e.seq = events.count + 1
         e.at = Date(timeIntervalSince1970: (e.at.timeIntervalSince1970 * 1000).rounded() / 1000)
-        events.append(e)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .millisecondsSince1970; enc.outputFormatting = .sortedKeys
-        guard var line = try? enc.encode(e) else { return }
-        line.append(0x0A)
-        if let h = try? FileHandle(forWritingTo: logURL) {
-            h.seekToEndOfFile(); h.write(line); try? h.synchronize(); try? h.close()
-        } else {
-            try? line.write(to: logURL, options: .atomic)
+        do {
+            var line = try enc.encode(e)
+            line.append(0x0A)
+            if FileManager.default.fileExists(atPath: logURL.path) {
+                let h = try FileHandle(forWritingTo: logURL)
+                defer { try? h.close() }
+                try h.seekToEnd()
+                try h.write(contentsOf: line)
+                try h.synchronize()
+            } else {
+                try line.write(to: logURL, options: .atomic)
+            }
+        } catch {
+            journalFailed = true
+            throw RunError.journalWrite
         }
+        events.append(e)
+    }
+
+    // MARK: Exclusive runner
+
+    private func acquireLock() throws {
+        guard lockFD < 0 else { return }
+        let fd = open(logURL.path + ".lock", O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { throw RunError.journalWrite }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); throw RunError.busy }
+        lockFD = fd
+    }
+
+    private func releaseLock() {
+        guard lockFD >= 0 else { return }
+        flock(lockFD, LOCK_UN)
+        close(lockFD)
+        lockFD = -1
+    }
+
+    private func exclusively<T>(_ body: () throws -> T) throws -> T {
+        if lockFD >= 0 { return try body() }
+        try acquireLock()
+        defer { releaseLock() }
+        return try body()
+    }
+
+    /// Follow plan edits between steps. The end condition must not change.
+    func update(graph newGraph: NetRunnerGoalGraph) throws {
+        guard newGraph.id == graph.id else { throw RunError.graphMismatch }
+        do { try newGraph.validate() } catch { throw RunError.invalidGraph }
+        let changedEnd = Self.endHash(newGraph) != Self.endHash(graph)
+        graph = newGraph
+        if changedEnd, state.status == .running || state.status == .reconcileRequired {
+            try exclusively {
+                try append(.init(seq: 0, at: clock(), kind: .finished, status: .endConditionChanged, note: "approved end condition changed"))
+            }
+        }
+    }
+
+    // MARK: State
+
+    private func isFeedback(_ edgeID: UUID?) -> Bool {
+        guard let c = graph.edges.first(where: { $0.id == edgeID })?.condition else { return false }
+        return c == .failure || c == .reassess
     }
 
     var state: NetRunnerRunState {
@@ -124,75 +198,28 @@ final class NetRunnerGraphRun: @unchecked Sendable {
                 s.current = e.node; s.endHash = e.note
             case .attemptStarted, .endCheck:
                 s.pendingAttempt = e.node
+                s.unadvanced = nil
                 if let n = e.node {
                     s.visits[n, default: 0] += 1
                     s.totalVisits += 1
-                    if s.visits[n]! > 1 && graph.nodes.first(where: { $0.id == n })?.kind == .start { s.loops += 1 }
                     s.route.append(n)
                 }
             case .attemptFinished:
-                s.pendingAttempt = nil; s.lastResult = e.result
+                s.pendingAttempt = nil; s.lastResult = e.result; s.unadvanced = e.node
             case .edge:
-                if let to = graph.edges.first(where: { $0.id == e.edge })?.to { s.current = to }
+                s.unadvanced = nil
+                if let id = e.edge {
+                    s.traversed.append(id)
+                    if isFeedback(id) { s.loops += 1 }
+                    if let to = graph.edges.first(where: { $0.id == id })?.to { s.current = to }
+                }
             case .finished:
-                s.status = e.status ?? .blocked; s.pendingAttempt = nil
+                s.status = e.status ?? .blocked; s.pendingAttempt = nil; s.unadvanced = nil
             }
         }
         if s.pendingAttempt != nil && s.status == .running { s.status = .reconcileRequired }
+        if journalFailed { s.status = .journalFailed }
         return s
-    }
-
-    private func nextEdge(from node: UUID, outcome: NetRunnerNodeOutcome, kind: NetRunnerGraphKind) -> NetRunnerGraphEdge? {
-        let out = graph.edges.filter { $0.from == node }
-        let order: [NetRunnerGraphCondition]
-        switch (kind, outcome) {
-        case (.end, .failure): order = [.reassess, .failure]
-        case (_, .success): order = [.success, .advance, .dependency]
-        case (_, .failure): order = [.failure, .reassess]
-        }
-        for c in order { if let e = out.first(where: { $0.condition == c }) { return e } }
-        return nil
-    }
-
-    /// Record the real outcome of an attempt whose result was lost (crash/disconnect).
-    func reconcile(_ result: NetRunnerNodeResult) {
-        guard let pending = state.pendingAttempt else { return }
-        append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: pending, result: result, note: "reconciled"))
-        advance(from: pending, result: result)
-    }
-
-    private func advance(from node: UUID, result: NetRunnerNodeResult) {
-        let kind = graph.nodes.first { $0.id == node }!.kind
-        if kind == .end && result.outcome == .success {
-            append(.init(seq: 0, at: clock(), kind: .finished, node: node, status: .accepted, note: "end condition met"))
-            return
-        }
-        guard let edge = nextEdge(from: node, outcome: result.outcome, kind: kind) else {
-            append(.init(seq: 0, at: clock(), kind: .finished, node: node, status: .blocked, note: "no \(result.outcome.rawValue) route from \(node)"))
-            return
-        }
-        append(.init(seq: 0, at: clock(), kind: .edge, node: node, edge: edge.id))
-    }
-
-    /// Step mode (Board): durably starts the attempt at the current node and returns it.
-    /// Its result is then recorded with `reconcile(_:)`, so a result lost to a crash and an
-    /// owner verdict take the same path. Nil when the run is not running or a budget stops it.
-    @discardableResult
-    func beginNextAttempt() -> NetRunnerGraphNode? {
-        let s = state
-        guard s.status == .running, s.pendingAttempt == nil else { return nil }
-        guard let current = s.current, let node = graph.nodes.first(where: { $0.id == current }) else {
-            append(.init(seq: 0, at: clock(), kind: .finished, status: .blocked, note: "lost position"))
-            return nil
-        }
-        let wouldLoop = node.kind == .start && (s.visits[current] ?? 0) >= 1
-        if s.totalVisits >= budget.maxVisits || (wouldLoop && s.loops >= budget.maxLoops) {
-            append(.init(seq: 0, at: clock(), kind: .finished, node: current, status: .budgetExhausted,
-                         note: "visits \(s.totalVisits)/\(budget.maxVisits), loops \(s.loops)/\(budget.maxLoops)"))
-            return nil
-        }
-        append(.init(seq: 0, at: clock(), kind: node.kind == .end ? .endCheck : .attemptStarted, node: current))
-        return node
     }
 
     /// Per-card status for the Board and Map, derived only from the event log.
@@ -217,35 +244,116 @@ final class NetRunnerGraphRun: @unchecked Sendable {
         return out
     }
 
+    // MARK: Traversal
+
+    private func nextEdge(from node: UUID, outcome: NetRunnerNodeOutcome, kind: NetRunnerGraphKind) -> NetRunnerGraphEdge? {
+        let out = graph.edges.filter { $0.from == node }
+        let order: [NetRunnerGraphCondition]
+        switch (kind, outcome) {
+        case (.end, .failure): order = [.reassess, .failure]
+        case (_, .success): order = [.success, .advance, .dependency]
+        case (_, .failure): order = [.failure, .reassess]
+        }
+        for c in order { if let e = out.first(where: { $0.condition == c }) { return e } }
+        return nil
+    }
+
+    private func advance(from node: UUID, result: NetRunnerNodeResult) throws {
+        guard let kind = graph.nodes.first(where: { $0.id == node })?.kind else {
+            try append(.init(seq: 0, at: clock(), kind: .finished, node: node, status: .blocked, note: "card removed from the plan"))
+            return
+        }
+        if kind == .end && result.outcome == .success {
+            try append(.init(seq: 0, at: clock(), kind: .finished, node: node, status: .accepted, note: "end condition met"))
+            return
+        }
+        guard let edge = nextEdge(from: node, outcome: result.outcome, kind: kind) else {
+            try append(.init(seq: 0, at: clock(), kind: .finished, node: node, status: .blocked, note: "no \(result.outcome.rawValue) route from \(node)"))
+            return
+        }
+        if isFeedback(edge.id), state.loops >= budget.maxLoops {
+            try append(.init(seq: 0, at: clock(), kind: .finished, node: node, status: .budgetExhausted,
+                             note: "loops \(state.loops)/\(budget.maxLoops)"))
+            return
+        }
+        try append(.init(seq: 0, at: clock(), kind: .edge, node: node, edge: edge.id))
+    }
+
+    /// A crash after an outcome was saved but before its edge: take the edge now, never re-run.
+    private func settleUnadvanced() throws {
+        let s = state
+        guard s.status == .running, let node = s.unadvanced, let result = s.lastResult else { return }
+        try advance(from: node, result: result)
+    }
+
+    /// Record the real outcome of the attempt awaiting a result (owner verdict, or a result
+    /// lost to a crash or disconnect), then follow the matching link.
+    func reconcile(_ result: NetRunnerNodeResult) throws {
+        try exclusively {
+            guard let pending = state.pendingAttempt else { return }
+            try append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: pending, result: result, note: "reconciled"))
+            try advance(from: pending, result: result)
+        }
+    }
+
+    /// Step mode (Board): durably starts the attempt at the current node and returns it.
+    /// Nil when the run is not running, an attempt already awaits a result, or a budget stops it.
+    @discardableResult
+    func beginNextAttempt() throws -> NetRunnerGraphNode? {
+        try exclusively { try startNext() }
+    }
+
+    private func startNext() throws -> NetRunnerGraphNode? {
+        try settleUnadvanced()
+        let s = state
+        guard s.status == .running, s.pendingAttempt == nil else { return nil }
+        guard let current = s.current, let node = graph.nodes.first(where: { $0.id == current }) else {
+            try append(.init(seq: 0, at: clock(), kind: .finished, status: .blocked, note: "lost position"))
+            return nil
+        }
+        if s.totalVisits >= budget.maxVisits {
+            try append(.init(seq: 0, at: clock(), kind: .finished, node: current, status: .budgetExhausted,
+                             note: "visits \(s.totalVisits)/\(budget.maxVisits)"))
+            return nil
+        }
+        try append(.init(seq: 0, at: clock(), kind: node.kind == .end ? .endCheck : .attemptStarted, node: current))
+        return node
+    }
+
     /// Runs until accepted, blocked, out of budget, or an attempt needs reconciliation.
-    /// `run` performs a middle/start node; `check` evaluates the frozen end condition.
+    /// `run` performs a start/middle node; `check` evaluates the frozen end condition.
+    /// Throw NetRunnerKnownFailure for a known failure; any other error leaves the outcome unknown.
     @discardableResult
     func execute(idempotent: Set<UUID> = [],
                  run: (NetRunnerGraphNode) async throws -> NetRunnerNodeResult,
                  check: (NetRunnerGraphNode) async throws -> NetRunnerNodeResult) async -> NetRunnerRunStatus {
-        if let pending = state.pendingAttempt, state.status == .reconcileRequired {
-            guard idempotent.contains(pending) else { return .reconcileRequired }
-            append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: pending,
-                         result: .init(outcome: .failure, evidence: "interrupted; idempotent re-entry"), note: "abandoned"))
-            if let edge = graph.edges.first(where: { $0.to == pending }) {
-                append(.init(seq: 0, at: clock(), kind: .edge, node: edge.from, edge: edge.id, note: "re-enter after interruption"))
+        do { try acquireLock() } catch { return .blocked }
+        defer { releaseLock() }
+        do {
+            if let pending = state.pendingAttempt, state.status == .reconcileRequired {
+                guard idempotent.contains(pending) else { return .reconcileRequired }
+                try append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: pending,
+                                 result: .init(outcome: .failure, evidence: "interrupted; idempotent re-entry"), note: "abandoned"))
+                if let edge = graph.edges.first(where: { $0.to == pending }) {
+                    try append(.init(seq: 0, at: clock(), kind: .edge, node: edge.from, edge: edge.id, note: "re-enter after interruption"))
+                }
             }
-        }
-        while state.status == .running {
-            guard let node = beginNextAttempt() else { break }
-            let current = node.id
-            if node.kind == .end {
-                // endCheck counts as a visit for budget purposes
+            while state.status == .running {
+                guard let node = try startNext() else { break }
                 let result: NetRunnerNodeResult
-                do { result = try await check(node) } catch { result = .init(outcome: .failure, evidence: String(describing: error)) }
-                append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: current, result: result))
-                advance(from: current, result: result)
-                continue
+                do {
+                    result = node.kind == .end ? try await check(node) : try await run(node)
+                } catch let known as NetRunnerKnownFailure {
+                    result = .init(outcome: .failure, evidence: known.evidence)
+                } catch {
+                    // Outcome unknown: leave the attempt open for reconciliation.
+                    return state.status
+                }
+                try append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: node.id, result: result))
+                try advance(from: node.id, result: result)
             }
-            let result: NetRunnerNodeResult
-            do { result = try await run(node) } catch { result = .init(outcome: .failure, evidence: String(describing: error)) }
-            append(.init(seq: 0, at: clock(), kind: .attemptFinished, node: current, result: result))
-            advance(from: current, result: result)
+        } catch {
+            return state.status
         }
         return state.status
     }

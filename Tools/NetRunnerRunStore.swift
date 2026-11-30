@@ -26,31 +26,47 @@ final class NetRunnerRunStore: ObservableObject {
     /// If the saved plan was edited so the log no longer fits it, the run is shown as blocked
     /// (changed end condition) or not at all (different plan), never silently continued.
     func run(for graph: NetRunnerGoalGraph) -> NetRunnerGraphRun? {
-        if let r = runs[graph.id], r.graph == graph { return r }
+        if let r = runs[graph.id] {
+            if r.graph != graph { try? r.update(graph: graph) }
+            return r
+        }
         guard let url = try? Self.logURL(graph.id), FileManager.default.fileExists(atPath: url.path),
               let r = try? NetRunnerGraphRun(graph: graph, logURL: url) else { return nil }
         runs[graph.id] = r
         return r
     }
 
+    /// Last refusal (Local Authority or storage), shown on the Board.
+    @Published private(set) var notice: [UUID: String] = [:]
+
     func start(_ graph: NetRunnerGoalGraph) {
+        // Local Authority decides and audits every run start; unavailable store fails closed.
+        guard let authority = AuthorityRuntime.shared() else {
+            notice[graph.id] = "Local Authority unavailable; runs are blocked."; return
+        }
+        do {
+            if let block = try authority.gateway.checkLocal(capability: "plan.run", scope: graph.title, actor: "owner") {
+                notice[graph.id] = "Blocked: " + block; return
+            }
+        } catch { notice[graph.id] = "Local Authority check failed; run not started."; return }
+        notice[graph.id] = nil
         archive(graph.id)
         guard let url = try? Self.logURL(graph.id), let r = try? NetRunnerGraphRun(graph: graph, logURL: url) else { return }
         runs[graph.id] = r
-        r.beginNextAttempt()
+        _ = try? r.beginNextAttempt()
         revision += 1
     }
 
     func next(_ graph: NetRunnerGoalGraph) {
-        run(for: graph)?.beginNextAttempt()
+        _ = try? run(for: graph)?.beginNextAttempt()
         revision += 1
     }
 
     /// Owner verdict for the card awaiting a result; the run advances along the plan's links.
     func verdict(_ graph: NetRunnerGoalGraph, passed: Bool) {
         guard let r = run(for: graph), r.state.pendingAttempt != nil else { return }
-        r.reconcile(.init(outcome: passed ? .success : .failure, evidence: passed ? "owner: passed" : "owner: failed"))
-        if r.state.status == .running { r.beginNextAttempt() }
+        try? r.reconcile(.init(outcome: passed ? .success : .failure, evidence: passed ? "owner: passed" : "owner: failed"))
+        if r.state.status == .running { _ = try? r.beginNextAttempt() }
         revision += 1
     }
 
@@ -73,6 +89,7 @@ extension NetRunnerRunStatus {
         case .budgetExhausted: return "Out of budget"
         case .reconcileRequired: return "Awaiting result"
         case .endConditionChanged: return "End condition changed"
+        case .journalFailed: return "Stopped: run log could not be saved"
         }
     }
 }

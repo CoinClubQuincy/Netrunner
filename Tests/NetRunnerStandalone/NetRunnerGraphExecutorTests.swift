@@ -58,7 +58,7 @@ enum NetRunnerGraphExecutorTests {
         let blocked = await run4b.execute(run: { _ in sideEffects += 1; return .init(outcome: .success, evidence: "") },
                                           check: { _ in .init(outcome: .success, evidence: "") })
         require(blocked == .reconcileRequired && sideEffects == 1, "non-idempotent node is not re-run blindly")
-        run4b.reconcile(.init(outcome: .success, evidence: "checked: effect present"))
+        try run4b.reconcile(.init(outcome: .success, evidence: "checked: effect present"))
         let after = await run4b.execute(run: { _ in .init(outcome: .success, evidence: "") }, check: { _ in .init(outcome: .success, evidence: "") })
         require(after == .accepted && sideEffects == 1, "reconciled run continues without duplicate side effect")
 
@@ -88,23 +88,103 @@ enum NetRunnerGraphExecutorTests {
         let stepURL = dir.appendingPathComponent("step.jsonl")
         let step = try NetRunnerGraphRun(graph: graph, logURL: stepURL)
         require(step.cards.isEmpty, "fresh run: every card waiting")
-        require(step.beginNextAttempt()?.id == start && step.cards[start]?.status == .running, "step starts current card as running")
-        require(step.beginNextAttempt() == nil, "no second attempt while one awaits a result")
-        step.reconcile(.init(outcome: .success, evidence: "owner: passed"))
+        require(try step.beginNextAttempt()?.id == start && step.cards[start]?.status == .running, "step starts current card as running")
+        require(try step.beginNextAttempt() == nil, "no second attempt while one awaits a result")
+        try step.reconcile(.init(outcome: .success, evidence: "owner: passed"))
         require(step.cards[start]?.status == .passed && step.state.current == exec, "passed verdict advances to next card")
-        _ = step.beginNextAttempt(); step.reconcile(.init(outcome: .success, evidence: "built"))
-        _ = step.beginNextAttempt(); step.reconcile(.init(outcome: .failure, evidence: "owner: tests red"))
+        _ = try step.beginNextAttempt(); try step.reconcile(.init(outcome: .success, evidence: "built"))
+        _ = try step.beginNextAttempt(); try step.reconcile(.init(outcome: .failure, evidence: "owner: tests red"))
         require(step.cards[eval]?.status == .failed && step.cards[eval]?.evidence == "owner: tests red" && step.state.current == exec,
                 "failed verdict shows on card and loops back")
-        _ = step.beginNextAttempt()
+        _ = try step.beginNextAttempt()
         let resumed = try NetRunnerGraphRun(graph: graph, logURL: stepURL)
         require(resumed.cards[exec]?.status == .running && resumed.cards[exec]?.visits == 2 && resumed.state.status == .reconcileRequired,
                 "awaiting card survives relaunch with visit count")
-        resumed.reconcile(.init(outcome: .success, evidence: "rebuilt"))
-        _ = resumed.beginNextAttempt(); resumed.reconcile(.init(outcome: .success, evidence: "green"))
-        _ = resumed.beginNextAttempt(); resumed.reconcile(.init(outcome: .success, evidence: "end met"))
-        require(resumed.state.status == .accepted && resumed.cards[end]?.status == .accepted && resumed.beginNextAttempt() == nil,
+        try resumed.reconcile(.init(outcome: .success, evidence: "rebuilt"))
+        _ = try resumed.beginNextAttempt(); try resumed.reconcile(.init(outcome: .success, evidence: "green"))
+        _ = try resumed.beginNextAttempt(); try resumed.reconcile(.init(outcome: .success, evidence: "end met"))
+        let resumedNext = try resumed.beginNextAttempt()
+        require(resumed.state.status == .accepted && resumed.cards[end]?.status == .accepted && resumedNext == nil,
                 "accepted end card; finished run takes no more steps")
+
+        // Hardening (11-29 review).
+        // a. Crash after an outcome is saved but before its edge: advance on resume, never re-run.
+        let urlA = dir.appendingPathComponent("a.jsonl")
+        let ra = try NetRunnerGraphRun(graph: graph, logURL: urlA)
+        _ = try ra.beginNextAttempt(); try ra.reconcile(.init(outcome: .success, evidence: "baseline ok"))
+        let la = try String(contentsOf: urlA, encoding: .utf8).split(separator: "\n")
+        try (la.dropLast().joined(separator: "\n") + "\n").write(to: urlA, atomically: true, encoding: .utf8)
+        let rb = try NetRunnerGraphRun(graph: graph, logURL: urlA)
+        require(rb.state.unadvanced == start && rb.state.current == start, "lost edge detected after restart")
+        require(try rb.beginNextAttempt()?.id == exec && rb.state.visits[start] == 1, "recorded outcome advanced, completed card not re-run")
+
+        // b. Only a known failure is a failure; any other error is an unknown outcome.
+        struct Disconnect: Error {}
+        let rc = try NetRunnerGraphRun(graph: graph, logURL: dir.appendingPathComponent("c.jsonl"))
+        let sc = await rc.execute(run: { n in if n.id == exec { throw Disconnect() }; return .init(outcome: .success, evidence: "") },
+                                  check: { _ in .init(outcome: .success, evidence: "") })
+        require(sc == .reconcileRequired && rc.state.pendingAttempt == exec && rc.cards[exec]?.status == .running,
+                "unexpected error leaves the outcome unknown, not failed")
+        var knownCalls = 0
+        let rk = try NetRunnerGraphRun(graph: graph, logURL: dir.appendingPathComponent("k.jsonl"))
+        let sk = await rk.execute(run: { n in
+            if n.id == eval { knownCalls += 1; if knownCalls == 1 { throw NetRunnerKnownFailure(evidence: "3 tests red") } }
+            return .init(outcome: .success, evidence: "ok")
+        }, check: { _ in .init(outcome: .success, evidence: "met") })
+        require(sk == .accepted && rk.state.loops == 1, "known failure follows the failure link")
+
+        // c. One runner per log.
+        let urlC = dir.appendingPathComponent("lock.jsonl")
+        let owner = try NetRunnerGraphRun(graph: graph, logURL: urlC)
+        let other = try NetRunnerGraphRun(graph: graph, logURL: urlC)
+        var refused = false
+        _ = await owner.execute(run: { _ in
+            do { _ = try other.beginNextAttempt() } catch let e as NetRunnerGraphRun.RunError { refused = e == .busy }
+            return .init(outcome: .success, evidence: "")
+        }, check: { _ in .init(outcome: .success, evidence: "") })
+        require(refused, "second runner on the same run is refused while one is active")
+
+        // d. Feedback loops anywhere count, not just returns to the start card.
+        let rd = try NetRunnerGraphRun(graph: graph, budget: .init(maxVisits: 40, maxLoops: 1), logURL: dir.appendingPathComponent("d.jsonl"))
+        let sd = await rd.execute(run: { n in .init(outcome: n.id == eval ? .failure : .success, evidence: "") },
+                                  check: { _ in .init(outcome: .success, evidence: "") })
+        require(sd == .budgetExhausted && rd.state.loops == 1 && rd.state.visits[start] == 1, "evaluation-to-execution loops hit the loop budget")
+
+        // e. A failed journal write stops the run.
+        let urlE = dir.appendingPathComponent("e.jsonl")
+        let re = try NetRunnerGraphRun(graph: graph, logURL: urlE)
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: urlE.path)
+        var threw = false
+        do { _ = try re.beginNextAttempt() } catch { threw = (error as? NetRunnerGraphRun.RunError) == .journalWrite }
+        require(threw && re.state.status == .journalFailed && re.cards.isEmpty, "unwritable journal fails closed, nothing recorded")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: urlE.path)
+
+        // f. Full workflow: start, fail evaluation, revise the middle plan, go round again,
+        //    verify the end condition, relaunch and recover the exact state without repeating work.
+        let urlF = dir.appendingPathComponent("f.jsonl")
+        let rf = try NetRunnerGraphRun(graph: graph, logURL: urlF)
+        _ = try rf.beginNextAttempt(); try rf.reconcile(.init(outcome: .success, evidence: "baseline recorded"))
+        _ = try rf.beginNextAttempt(); try rf.reconcile(.init(outcome: .success, evidence: "v1 built"))
+        _ = try rf.beginNextAttempt(); try rf.reconcile(.init(outcome: .failure, evidence: "eval: login broken"))
+        var revised = graph
+        revised.nodes[1].plan = "Fix login, then rebuild"
+        try rf.update(graph: revised)
+        require(rf.state.status == .running && rf.state.current == exec, "middle plan revised mid-run; run continues at execution")
+        _ = try rf.beginNextAttempt(); try rf.reconcile(.init(outcome: .success, evidence: "v2 built"))
+        _ = try rf.beginNextAttempt(); try rf.reconcile(.init(outcome: .success, evidence: "eval: all green"))
+        _ = try rf.beginNextAttempt(); try rf.reconcile(.init(outcome: .success, evidence: "tests pass"))
+        require(rf.state.status == .accepted && rf.state.route == [start, exec, eval, exec, eval, end] && rf.state.loops == 1,
+                "revised plan reaches the verified end condition")
+        let relaunched = try NetRunnerGraphRun(graph: revised, logURL: urlF)
+        let relaunchedNext = try relaunched.beginNextAttempt()
+        require(relaunched.state == rf.state && relaunched.cards == rf.cards && relaunchedNext == nil,
+                "relaunch recovers the exact state and starts no further work")
+        var weakenedEnd = revised
+        weakenedEnd.nodes[3].acceptance = "close enough"
+        let rg = try NetRunnerGraphRun(graph: revised, logURL: dir.appendingPathComponent("g.jsonl"))
+        _ = try rg.beginNextAttempt()
+        try rg.update(graph: weakenedEnd)
+        require(rg.state.status == .endConditionChanged, "weakening the end condition mid-run stops it")
 
         print("Graph executor: \(passed) checks passed")
     }
