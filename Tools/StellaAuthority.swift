@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import SwiftUI
 
@@ -36,23 +37,56 @@ enum AuthorityRuntime {
     }
     static func reset() { lock.lock(); cached = nil; lock.unlock() }
 
-    // Device-only Keychain; credential references only ever leave this enum.
+    // Device-only Keychain behind Face ID; credential references only ever leave this enum.
+    // The account key is readable only after a fresh biometric match on this phone, and
+    // re-enrolling Face ID invalidates it (.biometryCurrentSet).
     private static let service = "NetRunner.Authority.Credential"
     static func storeCredential(_ secret: String, ref: String) throws {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                    kSecAttrAccount as String: ref]
         SecItemDelete(base as CFDictionary)
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                                                           .biometryCurrentSet, nil) else {
+            throw AuthorityError.storage("keychain access control")
+        }
         var add = base
         add[kSecValueData as String] = Data(secret.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw AuthorityError.storage("keychain write") }
+        add[kSecAttrAccessControl as String] = access
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw AuthorityError.storage(status == errSecNotAvailable || status == errSecAuthFailed
+                ? "Face ID and a passcode must be set up on this iPhone to store an account key"
+                : "keychain write (\(status))")
+        }
     }
-    static func credential(_ ref: String) -> String? {
+
+    /// Reads the account key. Shows Face ID with `reason`; nil if declined or missing.
+    static func credential(_ ref: String, reason: String) async -> String? {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let context = LAContext()
+                context.localizedReason = reason
+                let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                        kSecAttrAccount as String: ref, kSecReturnData as String: true,
+                                        kSecMatchLimit as String: kSecMatchLimitOne,
+                                        kSecUseAuthenticationContext as String: context]
+                var value: CFTypeRef?
+                let ok = SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess
+                cont.resume(returning: ok ? (value as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil)
+            }
+        }
+    }
+
+    /// Whether a key is stored, without prompting Face ID.
+    static func hasCredential(_ ref: String) -> Bool {
+        let context = LAContext()
+        context.interactionNotAllowed = true
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: ref, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+                                kSecAttrAccount as String: ref, kSecReturnAttributes as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne, kSecUseAuthenticationContext as String: context]
         var value: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(q as CFDictionary, &value)
+        return status == errSecSuccess || status == errSecInteractionNotAllowed
     }
 
     /// Native Mail cannot enforce the sender, so governed projects and declined
@@ -157,8 +191,8 @@ enum StellaAuthorityTools {
         let verdict = try gateway.propose(action, actor: "stella")
         guard verdict.allowed else { return failurePayload(error: "Blocked: " + verdict.blocks.joined(separator: "; ")) }
         guard let identity = try store.all(AuthorityIdentity.self).first(where: { $0.principal.lowercased() == principal }),
-              let ref = identity.credentialRef, let token = AuthorityRuntime.credential(ref) else {
-            return failurePayload(error: "No Gmail credential imported for \(principal). Paste it in Settings > Local Authority.")
+              let ref = identity.credentialRef, AuthorityRuntime.hasCredential(ref) else {
+            return failurePayload(error: "No account key stored for \(principal). Add it in Settings > Local Authority.")
         }
         try await StellaAppLock.requireUnlocked()
         let warn = verdict.warnings.isEmpty ? "" : "\n\nNote: " + verdict.warnings.joined(separator: "; ")
@@ -166,10 +200,14 @@ enum StellaAuthorityTools {
                                             detail: "From: \(principal)\nTo: \(message.to)\nSubject: \(subject)\n\n\(body.prefix(600))\(warn)"),
               !Task.isCancelled else { return failurePayload(error: "Not approved. Nothing was sent.") }
         try await StellaAppLock.requireUnlocked()
+        guard let key = await AuthorityRuntime.credential(ref, reason: "Send as \(principal)") else {
+            return failurePayload(error: "Face ID was not confirmed. Nothing was sent.")
+        }
+        try await StellaAppLock.requireUnlocked()
         try gateway.approve(action, approver: "owner")
-        let adapter = GmailAdapter(transport: AuthorityURLSessionTransport())
+        let adapter = SMTPAdapter(makeTransport: { SMTPNetworkTransport() })
         do {
-            let receipt = try await gateway.dispatch(action, actor: "stella") { try await adapter.send($0, token: token) }
+            let receipt = try await gateway.dispatch(action, actor: "stella") { try await adapter.send($0, password: key) }
             for var r in try store.all(AuthorityRelationship.self) where r.matches(message.to) && r.projectID == project.id {
                 r.lastContact = Date(); r.checkedAt = Date(); r.source = "governed send " + receipt
                 try store.put(r, actor: "authority")
@@ -177,7 +215,7 @@ enum StellaAuthorityTools {
             return successPayload(result: "Sent from \(principal) to \(message.to). Provider receipt \(receipt).")
         } catch {
             let state = (try? store.journal(action.id)?.state).flatMap { $0?.rawValue } ?? "unknown"
-            return failurePayload(error: "Send \(state): \(error). " + (state == "unknown" ? "Check Sent mail before retrying; Stella will not resend automatically." : "Nothing was sent."))
+            return failurePayload(error: "Send \(state): \(error). " + (state == "unknown" ? "The connection dropped after the message was handed over. Check the Sent folder before retrying; Stella will not resend automatically." : ""))
         }
     }
 }
@@ -206,7 +244,7 @@ struct StellaAuthoritySettings: View {
                     VStack(alignment: .leading) {
                         Text(p.name).font(.subheadline.monospaced())
                         ForEach(identities.filter { p.identityIDs.contains($0.id) }, id: \.id) { i in
-                            Text("  \(i.principal) · \(i.kindOfAccount.rawValue) · \(i.verifiedAt == nil ? "UNVERIFIED" : "verified") · \(i.credentialRef.flatMap(AuthorityRuntime.credential) == nil ? "no credential" : "credential stored")")
+                            Text("  \(i.principal) · \(i.kindOfAccount.rawValue) · \(i.verifiedAt == nil ? "UNVERIFIED" : "verified") · \(i.credentialRef.map(AuthorityRuntime.hasCredential) == true ? "key locked by Face ID" : "no key")")
                                 .font(.caption.monospaced())
                         }
                     }
@@ -245,8 +283,10 @@ struct StellaAuthoritySettings: View {
                     ForEach(projects, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 NRSpokenField("Company sending address", text: $principal, exact: true)
-                NetRunnerCredentialInput(title: "Gmail access token for that address", value: $token)
-                Button("Verify with Gmail and register as the project's required sender") {
+                NetRunnerCredentialInput(title: "Account key (Google app password) for that address", value: $token)
+                Text("Google Account > Security > App passwords (needs 2-Step Verification). Paste the 16 characters once; NetRunner stores the key on this iPhone behind Face ID and asks for Face ID on every send. No Google sign-in.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Button("Verify key and register as the project's required sender") {
                     Task { await registerCorporateSender(pair: pair) }
                 }.disabled(selectedProject.isEmpty || principal.isEmpty || token.isEmpty)
                 if !status.isEmpty { Text(status).font(.caption) }
@@ -267,13 +307,15 @@ struct StellaAuthoritySettings: View {
     private func registerCorporateSender(pair: (store: AuthorityStore, gateway: AuthorityGateway)) async {
         let address = principal.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         do {
-            let actual = try await GmailAdapter(transport: AuthorityURLSessionTransport()).verifiedPrincipal(token: token)
-            guard actual.lowercased() == address else { status = "Token belongs to \(actual), not \(address). Not registered."; return }
+            guard !NetRunnerNetworkPolicy.isolated else { status = "Network isolation is on; turn it off to verify the key."; return }
+            let key = token.filter { !$0.isWhitespace }
+            // Logging in as `address` with this key proves the key belongs to that account. Nothing is sent.
+            try await SMTPAdapter(makeTransport: { SMTPNetworkTransport() }).verify(principal: address, password: key)
             guard var project = try pair.store.get(AuthorityProject.self, selectedProject) else { return }
-            let ref = "gmail:" + address
-            try AuthorityRuntime.storeCredential(token, ref: ref)
+            let ref = "smtp:" + address
+            try AuthorityRuntime.storeCredential(key, ref: ref)
             let id = "id-" + address.filter { $0.isLetter || $0.isNumber }
-            try pair.store.put(AuthorityIdentity(id: id, provider: "gmail", principal: address, kindOfAccount: .corporate,
+            try pair.store.put(AuthorityIdentity(id: id, provider: "gmail-smtp", principal: address, kindOfAccount: .corporate,
                                                  projectIDs: [project.id], allowedCapabilities: ["email.send", "email.draft"],
                                                  credentialRef: ref, verifiedAt: Date()), actor: "owner")
             if !project.identityIDs.contains(id) { project.identityIDs.append(id) }
@@ -282,7 +324,7 @@ struct StellaAuthoritySettings: View {
                                              ruleKind: .requireIdentity, value: address, mandatory: true, provenance: "owner registration",
                                              approvedBy: "owner", activatedAt: Date(), revokedAt: nil), actor: "owner")
             token = ""
-            status = "Verified \(address) with Gmail and made it the required sender for \(project.name)."
+            status = "Key verified for \(address), locked behind Face ID, and made the required sender for \(project.name)."
             refresh += 1
         } catch { status = "Verification failed: \(error)" }
     }

@@ -195,6 +195,7 @@ enum AuthorityTests {
         require(try gw.checkLocal(capability: "quickhack.ble", scope: "nearby", actor: "owner")?.contains("no-radio") == true, "wildcard forbid rule blocks local scan")
         require(try store.auditEvents().contains { $0.subject == "local:quickhack.ble" && $0.decision == "blocked" }, "local scan decisions audited")
         try await gmailTests(dir: dir, now: now)
+        try await smtpTests(dir: dir, now: now)
         print("Authority: \(passed) checks passed")
     }
 
@@ -259,5 +260,98 @@ enum AuthorityTests {
         catch { require(true, "multiple recipients rejected") }
         do { try GmailAdapter.validate(GmailGovernedMessage(to: "a@x.example", subject: "s\r\nBcc: z@z.example", body: "b")); require(false, "inject") }
         catch { require(true, "subject header injection rejected") }
+    }
+
+    /// Scripted fake SMTP server. `failAfterData` drops the connection after the final ".".
+    final class FakeSMTP: SMTPLineTransport, @unchecked Sendable {
+        var account = "founder@corp.example"
+        var password = "abcd efgh ijkl mnop"
+        var rcptCode = 250
+        var finalCode = 250
+        var failAfterData = false
+        var written: [String] = []
+        var accepted: [String] = []
+        private var replies: [(Int, String)] = []
+        private var inData = false
+        func open() async throws { replies = [(220, "smtp.fake ready")] }
+        func write(_ text: String) async throws {
+            written.append(text)
+            if inData {
+                inData = false
+                if failAfterData { accepted.append(text); throw SMTPAdapterError.connection("reset") }
+                if finalCode == 250 { accepted.append(text) }
+                replies.append((finalCode, finalCode == 250 ? "2.0.0 OK id\(accepted.count)" : "4.3.0 try later"))
+                return
+            }
+            if text.hasPrefix("EHLO") { replies.append((250, "smtp.fake AUTH PLAIN")) }
+            else if text.hasPrefix("AUTH PLAIN ") {
+                let ok = text.dropFirst(11).trimmingCharacters(in: .whitespacesAndNewlines) == SMTPAdapter.authPlain(user: account, password: password)
+                replies.append(ok ? (235, "accepted") : (535, "5.7.8 bad credentials"))
+            }
+            else if text.hasPrefix("MAIL FROM") { replies.append((250, "ok")) }
+            else if text.hasPrefix("RCPT TO") { replies.append((rcptCode, rcptCode == 250 ? "ok" : "5.1.1 no such user")) }
+            else if text == "DATA\r\n" { inData = true; replies.append((354, "go ahead")) }
+            else if text.hasPrefix("QUIT") { replies.append((221, "bye")) }
+        }
+        func readReply() async throws -> (code: Int, text: String) {
+            guard !replies.isEmpty else { throw SMTPAdapterError.connection("no reply") }
+            let r = replies.removeFirst(); return (r.0, r.1)
+        }
+        func close() {}
+    }
+
+    static func smtpTests(dir: URL, now: Date) async throws {
+        let store = try AuthorityStore(url: dir.appendingPathComponent("s.sqlite"))
+        try seed(store, now: now)
+        let gw = AuthorityGateway(store: store)
+        let fake = FakeSMTP()
+        let smtp = SMTPAdapter(makeTransport: { fake })
+        func act(_ id: String, body: String = "Hello there\n.hidden line") -> AuthorityProposedAction {
+            let m = GmailGovernedMessage(to: "hello@new.example", subject: "A founder's note", body: body)
+            return AuthorityProposedAction(id: id, projectID: "biz", principal: "founder@corp.example", capability: "email.send",
+                                           target: m.to, payload: m.payload, disclosure: .connected, policyRevision: store.policyRevision)
+        }
+
+        try await smtp.verify(principal: "founder@corp.example", password: "abcd efgh ijkl mnop")
+        require(fake.accepted.isEmpty, "account key verification sends no mail")
+        do { try await smtp.verify(principal: "founder@corp.example", password: "wrong"); require(false, "bad key") }
+        catch { require((error as? SMTPAdapterError) == .unauthorized, "wrong account key refused at registration") }
+
+        let a = act("s-1")
+        try gw.approve(a, approver: "owner")
+        let receipt = try await gw.dispatch(a, actor: "stella") { try await smtp.send($0, password: fake.password) }
+        require(receipt.hasPrefix("smtp:2.0.0 OK") && fake.accepted.count == 1, "SMTP send returns server receipt")
+        require(fake.written.contains("MAIL FROM:<founder@corp.example>\r\n") && fake.written.contains("RCPT TO:<hello@new.example>\r\n"),
+                "envelope sender is the approved principal, one recipient")
+        require(fake.accepted[0].contains("From: founder@corp.example\r\n") && fake.accepted[0].contains("\r\n..hidden line\r\n.\r\n"),
+                "From header is the principal and body is dot-stuffed")
+
+        fake.password = "rotated"
+        let b = act("s-2", body: "second")
+        try gw.approve(b, approver: "owner")
+        do { _ = try await gw.dispatch(b, actor: "stella") { try await smtp.send($0, password: "abcd efgh ijkl mnop") }; require(false, "auth") }
+        catch { require(try store.journal("s-2")?.state == .failed && fake.accepted.count == 1, "revoked key: nothing sent, known failure") }
+
+        fake.password = "abcd efgh ijkl mnop"
+        fake.rcptCode = 550
+        let c = act("s-3", body: "third")
+        try gw.approve(c, approver: "owner")
+        do { _ = try await gw.dispatch(c, actor: "stella") { try await smtp.send($0, password: fake.password) }; require(false, "rcpt") }
+        catch { require(try store.journal("s-3")?.state == .failed, "recipient refused: known failure") }
+
+        fake.rcptCode = 250
+        fake.finalCode = 451
+        let d = act("s-4", body: "fourth")
+        try gw.approve(d, approver: "owner")
+        do { _ = try await gw.dispatch(d, actor: "stella") { try await smtp.send($0, password: fake.password) }; require(false, "451") }
+        catch { require(try store.journal("s-4")?.state == .failed && fake.accepted.count == 1, "explicit refusal of message: known failure") }
+
+        fake.finalCode = 250
+        fake.failAfterData = true
+        let e = act("s-5", body: "fifth")
+        try gw.approve(e, approver: "owner")
+        do { _ = try await gw.dispatch(e, actor: "stella") { try await smtp.send($0, password: fake.password) }; require(false, "drop") }
+        catch { require(try store.journal("s-5")?.state == .unknown, "connection lost after message: unknown outcome, never auto-resent") }
+        require(blocked(try gw.evaluate(e), containing: "unknown outcome"), "unknown SMTP send blocks retry until reconciled")
     }
 }
