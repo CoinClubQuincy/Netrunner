@@ -1829,9 +1829,16 @@ enum NRSnapshotTour {
     ) async {
         guard UserDefaults.standard.bool(forKey: "nrSnapshotTour") else { return }
         func shot(_ name: String) async throws {
-            try await Task.sleep(for: .milliseconds(1500))
-            guard StellaAppLock.shared.unlocked, capture(name) else { throw CancellationError() }
+            // Retry briefly: right after unlock the window may not be key/foreground yet.
+            for attempt in 1...6 {
+                try await Task.sleep(for: .milliseconds(1500))
+                let ok = StellaAppLock.shared.unlocked && capture(name)
+                note("\(name) attempt \(attempt): \(ok ? "ok" : "failed") unlocked=\(StellaAppLock.shared.unlocked) state=\(UIApplication.shared.applicationState.rawValue)")
+                if ok { return }
+            }
+            throw CancellationError()
         }
+        note("tour task started unlocked=\(StellaAppLock.shared.unlocked)")
         do {
             // The root view now loads behind the lock terminal; wait for the owner's Face ID
             // unlock (up to 10 minutes) instead of giving up while still locked.
@@ -1841,6 +1848,7 @@ enum NRSnapshotTour {
                 try await Task.sleep(for: .seconds(1))
                 waited += 1
             }
+            note("unlocked after \(waited)s")
             try await shot("1-stella")
             setMode(.multi)
             setPage(1)
@@ -1856,8 +1864,21 @@ enum NRSnapshotTour {
             guard StellaAppLock.shared.unlocked, UIApplication.shared.applicationState == .active else { return }
             openSettings()
         } catch {
+            note("tour stopped: \(error)")
             return
         }
+        note("tour finished")
+    }
+
+    /// Appends a line to Documents/nr-snapshots/tour.log so a failed tour can be diagnosed over USB.
+    @MainActor
+    static func note(_ line: String) {
+        let dir = URL.documentsDirectory.appendingPathComponent("nr-snapshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("tour.log")
+        let text = ISO8601DateFormatter().string(from: Date()) + " " + line + "\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(text.utf8)); try? h.close() }
+        else { try? Data(text.utf8).write(to: url) }
     }
 
     @MainActor
@@ -1877,7 +1898,10 @@ enum NRSnapshotTour {
         guard UIApplication.shared.applicationState == .active,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
-              let window = scene.windows.first(where: \.isKeyWindow) else { return false }
+              let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first else {
+            note("capture: no active scene/window (state=\(UIApplication.shared.applicationState.rawValue))")
+            return false
+        }
         let directory = URL.documentsDirectory.appendingPathComponent("nr-snapshots", isDirectory: true)
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
