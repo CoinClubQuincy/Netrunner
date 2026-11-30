@@ -18,7 +18,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M1.03 | Gemma answer, airplane-mode voice/chat, native tools, reboot without Mac | OPEN | — | — | **Owner: hands-on steps on the phone** |
 | M1.04 | Lock lifecycle (simulator) | SIMULATOR | 3d7bc5d | `evidence/20261129-1555-sim/*.png`: unenrolled → explicit FAIL; enrolled → Authenticate | device run |
 | M2.01 | Typed transactional store + migrations | UNIT | 31ce3b6 | `Authority/AuthorityStore.swift`; AuthorityTests (restart, corrupt store refuses) | SQLCipher-level encryption not added; relies on iOS file protection |
-| M2.02 | Identity registry, project boundaries, wrong-sender prevention | UNIT + FIXTURE | 31ce3b6 | personal sender rejected for business project; missing identity fails closed; Gmail token principal mismatch sends nothing | live Gmail token registration (**owner credential**) |
+| M2.02 | Identity registry, project boundaries, wrong-sender prevention | UNIT + FIXTURE | 31ce3b6, 46b342f | personal sender rejected for business project; missing identity fails closed; wrong account key refused at registration (SMTP login as the principal) | **owner: paste the company app password once on the phone** |
 | M2.03 | Knowledge migration into Authority | OPEN | — | — | StellaKnowledge not yet migrated |
 | M2.04 | Relationships, declines, opt-outs, dedup | UNIT | 31ce3b6 | decline blocks re-pitch; 14-day gap blocks duplicate outreach | import of real sent-mail/CRM history (owner data, local only) |
 | M2.05 | Correction → approval → rule | UNIT | 31ce3b6 | proposed rule not enforced until approved; Settings approve/reject | — |
@@ -26,7 +26,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M2.07 | Journal, idempotency, reconciliation | UNIT + FIXTURE | 31ce3b6 | duplicate refused; 5xx → unknown → Sent-mail Message-ID reconcile; crash → unknown after restart | — |
 | M2.08 | Backup / restore | UNIT | 31ce3b6 | digest check, rollback refusal, restored store enforces same rules | Drive/iCloud target and backup encryption (**owner storage auth**) |
 | M2.09 | Cross-chat/provider continuity | UNIT | 31ce3b6, 2989a89 | envelope auto-injected into project turns after routing (delta-cache safe); unrelated turns unchanged; 50 Authority checks | multimodal (image/audio-clip) path not augmented; on-device run with a registered project pending |
-| M3.03 | Account-bound Gmail send | FIXTURE | 31ce3b6 | `Authority/GmailAdapter.swift`; header-injection bug found and fixed by tests | LIVE send never exercised (no unsolicited sends; needs owner token) |
+| M3.03 | Account-bound mail send (local key + Face ID, no OAuth) | FIXTURE | 46b342f | `Authority/SMTPAdapter.swift`: receipt, principal as From/envelope, dot-stuffing, revoked key / refused recipient / refused message = known failure, drop after DATA = unknown and blocks retry; Keychain .biometryCurrentSet, Face ID per send | LIVE: owner pastes app password, then one owner-approved send to the owner's own address; Sent-folder reconcile for unknown is manual (no IMAP) |
 | M5.01 | Context envelope + routing | UNIT | 31ce3b6, 9b3f4f0 | envelope tests; explanatory questions answer directly (regression for 11-29 misroute), live-state questions still route; 115 core tests | on-device confirmation pending |
 | M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
 | M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7 | 12 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect | not yet bound to Board/Map UI or real job dispatch |
@@ -38,7 +38,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
 ## Verification commands (all green at 3d7bc5d)
-- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 50 checks, graph executor 12 checks
+- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 60 checks, graph executor 12 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
 - Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
