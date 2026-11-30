@@ -149,6 +149,7 @@ class SkillRegistry {
         registerBuiltIn(id: "stella-home")
         registerBuiltIn(id: "stella-nfc")
         registerBuiltIn(id: "stella-mcp")
+        registerBuiltIn(id: "netrunner-cyberdeck")
 
         validateRegisteredSkills()
     }
