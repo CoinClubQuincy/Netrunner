@@ -12,6 +12,14 @@ enum AuthorityRuntime {
     nonisolated(unsafe) static var openError: String?
 
     /// nil when the store cannot be opened or is corrupt. Callers fail closed.
+    /// Text sent to the model for this turn: the owner's words, prefixed with Local Authority
+    /// facts only when a registered project is named. Never alters what is saved or routed.
+    static func turnPrompt(_ text: String) -> String {
+        guard let runtime = shared(),
+              let envelope = try? AuthorityContext.envelope(for: text, store: runtime.store) else { return text }
+        return AuthorityContext.augment(text, with: envelope)
+    }
+
     static func shared() -> (store: AuthorityStore, gateway: AuthorityGateway)? {
         lock.lock(); defer { lock.unlock() }
         if let cached { return cached }

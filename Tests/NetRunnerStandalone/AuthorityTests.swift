@@ -155,6 +155,13 @@ enum AuthorityTests {
         require(env.promptBlock.contains("founder@corp.example") && !env.promptBlock.contains("kc:corp"), "prompt block has identity but no credential reference")
         require(try AuthorityContext.envelope(for: "email the company", store: store).project?.id == "biz", "alias resolution")
         require(try AuthorityContext.envelope(for: "what's the weather", store: store).project == nil, "no project for unrelated text")
+        let weather = "what's the weather"
+        require(AuthorityContext.augment(weather, with: try AuthorityContext.envelope(for: weather, store: store)) == weather,
+                "unrelated turn reaches the model unchanged")
+        let ask = "Email the Bureauify contact at APEX about workshops"
+        let augmented = AuthorityContext.augment(ask, with: env)
+        require(augmented.hasSuffix("Owner: " + ask) && augmented.contains("founder@corp.example") && !augmented.contains("kc:corp"),
+                "project turn carries identity facts, no credential refs, owner words last")
 
         // Audit chain integrity + tamper detection
         try store.verifyAuditChain()

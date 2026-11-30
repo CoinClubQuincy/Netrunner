@@ -89,4 +89,11 @@ enum AuthorityContext {
         return AuthorityContextEnvelope(project: project, identities: identities, rules: rules, decisions: Array(decisions.prefix(12)),
                                         relationships: relationships, missing: missing, policyRevision: store.policyRevision)
     }
+
+    /// Per-turn prompt text (M2.09). Only a matched project adds context, so ordinary
+    /// conversation reaches the model unchanged. The owner's words stay last.
+    static func augment(_ text: String, with envelope: AuthorityContextEnvelope?) -> String {
+        guard let envelope, envelope.project != nil else { return text }
+        return envelope.promptBlock + "\nFollow these facts; never act for another account.\n\nOwner: " + text
+    }
 }
