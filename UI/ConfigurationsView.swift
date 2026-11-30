@@ -338,6 +338,7 @@ struct ConfigurationsView: View {
                 Text("Stella — local intelligence harness").font(.headline)
                 systemPromptSection
                 navRow(tr("技能", "Skills", "スキル"), icon: "puzzlepiece.extension") { showSkillsManager = true }
+                GoldenHarnessRow(engine: engine)
             }
             .padding(.horizontal, 22)
             .padding(.top, 18)

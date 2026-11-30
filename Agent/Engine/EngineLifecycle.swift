@@ -83,6 +83,10 @@ extension AgentEngine {
     }
 
     func handleToolExecution(toolName: String, args: [String: Any]) async throws -> String {
+        if GoldenProbe.active {
+            return GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
+                                      valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false)
+        }
         let registry = toolRegistry
         let box = ToolArgsBox(args)
         NRPerf.mark("tool.start", "name=\(toolName)")
@@ -97,6 +101,11 @@ extension AgentEngine {
         toolName: String,
         args: [String: Any]
     ) async throws -> CanonicalToolResult {
+        if GoldenProbe.active {
+            let payload = GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
+                                             valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false)
+            return canonicalToolResult(toolName: toolName, toolResult: payload)
+        }
         let registry = toolRegistry
         let box = ToolArgsBox(args)
         NRPerf.mark("tool.start", "name=\(toolName)")

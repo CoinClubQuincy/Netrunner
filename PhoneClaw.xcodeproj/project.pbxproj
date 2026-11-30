@@ -77,6 +77,7 @@
 		916086085ECE53782F3654D2 /* (null) in Sources */ = {isa = PBXBuildFile; };
 		93BD549B99F4F88D0BEB9B2A /* (null) in Sources */ = {isa = PBXBuildFile; };
 		9412304167DACB86E5D60D49 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ED928BF14864713A9A9D16 /* ContentView.swift */; };
+		B126C8EDC99145F1B08A8293 /* GoldenHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16F2603FA57C43AE815333D1 /* GoldenHarness.swift */; };
 		D3A1B2C3D4E5F607182900D2 /* NetRunnerGraphStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901D2 /* NetRunnerGraphStudio.swift */; };
 		D3A1B2C3D4E5F607182900D3 /* NetRunnerCredentialInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901D3 /* NetRunnerCredentialInput.swift */; };
 		95444CF962023FF31BA49D06 /* (null) in Sources */ = {isa = PBXBuildFile; };
@@ -89,6 +90,8 @@
 		A31476EB2F856FD700318978 /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31476E92F856FD700318978 /* ChatMessage.swift */; };
 		A31476F62F85741500318978 /* Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31476F02F85741500318978 /* Planner.swift */; };
 		A31476F82F85741500318978 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31476F12F85741500318978 /* Router.swift */; };
+		75B6A38E38D7429795584C55 /* GoldenProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */; };
+		DA02C30636094F8BB32A3223 /* GoldenRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDDAD9810A34C8590ABAD31 /* GoldenRequests.swift */; };
 		8D2952EACBB344AC97D1435D /* QuickDialogueAct.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */; };
 		A27C0DEF0000000000000001 /* GuardedSkillRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27C0DEF0000000000000002 /* GuardedSkillRouter.swift */; };
 		A27C0DEF0000000000000003 /* IOS27FoundationSkillRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27C0DEF0000000000000004 /* IOS27FoundationSkillRouter.swift */; };
@@ -357,6 +360,8 @@
 		A31476EF2F85741500318978 /* OutputCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputCleaner.swift; sourceTree = "<group>"; };
 		A31476F02F85741500318978 /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planner.swift; sourceTree = "<group>"; };
 		A31476F12F85741500318978 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
+		5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenProbe.swift; sourceTree = "<group>"; };
+		DFDDAD9810A34C8590ABAD31 /* GoldenRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenRequests.swift; sourceTree = "<group>"; };
 		98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDialogueAct.swift; sourceTree = "<group>"; };
 		A27C0DEF0000000000000002 /* GuardedSkillRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardedSkillRouter.swift; sourceTree = "<group>"; };
 		A27C0DEF0000000000000004 /* IOS27FoundationSkillRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOS27FoundationSkillRouter.swift; sourceTree = "<group>"; };
@@ -511,6 +516,7 @@
 		F18C7A5D1474A06400BE423D /* VADService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VADService.swift; path = Live/VAD/VADService.swift; sourceTree = SOURCE_ROOT; };
 		F3E547AAB840AEB6F57C71A4 /* PromptBuilder+LiveVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PromptBuilder+LiveVoice.swift"; path = "LLM/LiveVoice/PromptBuilder+LiveVoice.swift"; sourceTree = SOURCE_ROOT; };
 		F5ED928BF14864713A9A9D16 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		16F2603FA57C43AE815333D1 /* GoldenHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenHarness.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901D2 /* NetRunnerGraphStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerGraphStudio.swift; sourceTree = "<group>"; };
 		D3A1B2C3D4E5F607182901D3 /* NetRunnerCredentialInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerCredentialInput.swift; sourceTree = "<group>"; };
 		F73C9FFB0EEDE520F2885102 /* OrbSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OrbSceneView.swift; path = Live/UI/LiveOrb/OrbSceneView.swift; sourceTree = SOURCE_ROOT; };
@@ -628,6 +634,8 @@
 				A31476EF2F85741500318978 /* OutputCleaner.swift */,
 				A31476F02F85741500318978 /* Planner.swift */,
 				A31476F12F85741500318978 /* Router.swift */,
+				5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */,
+				DFDDAD9810A34C8590ABAD31 /* GoldenRequests.swift */,
 				98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */,
 				A27C0DEF0000000000000002 /* GuardedSkillRouter.swift */,
 				A27C0DEF0000000000000004 /* IOS27FoundationSkillRouter.swift */,
@@ -950,6 +958,7 @@
 				C3C4D5E6F7081A2B3C52D3E5 /* ChatModels.swift */,
 				E62C3CEFC7AE63873D751E75 /* ConfigurationsView.swift */,
 				F5ED928BF14864713A9A9D16 /* ContentView.swift */,
+				16F2603FA57C43AE815333D1 /* GoldenHarness.swift */,
 				D3A1B2C3D4E5F607182901D2 /* NetRunnerGraphStudio.swift */,
 				D3A1B2C3D4E5F607182901D3 /* NetRunnerCredentialInput.swift */,
 				D269F8BFCAB68D82440F704B /* SkillsManagerView.swift */,
@@ -1208,6 +1217,7 @@
 				C3C4D5E6F7081A2B3C52D3E4 /* ChatModels.swift in Sources */,
 				97E96A2FBFFAF609F276A896 /* ConfigurationsView.swift in Sources */,
 				9412304167DACB86E5D60D49 /* ContentView.swift in Sources */,
+				B126C8EDC99145F1B08A8293 /* GoldenHarness.swift in Sources */,
 				D3A1B2C3D4E5F607182900D2 /* NetRunnerGraphStudio.swift in Sources */,
 				D3A1B2C3D4E5F607182900D3 /* NetRunnerCredentialInput.swift in Sources */,
 				21A376D4F0444A74A8F6D2EE /* IOS27FoundationModelsInferenceService.swift in Sources */,
@@ -1218,6 +1228,8 @@
 				AA1000000000000000000021 /* Gemma4AudioModel.swift in Sources */,
 				A31476F62F85741500318978 /* Planner.swift in Sources */,
 				A31476F82F85741500318978 /* Router.swift in Sources */,
+				75B6A38E38D7429795584C55 /* GoldenProbe.swift in Sources */,
+				DA02C30636094F8BB32A3223 /* GoldenRequests.swift in Sources */,
 				8D2952EACBB344AC97D1435D /* QuickDialogueAct.swift in Sources */,
 				A27C0DEF0000000000000001 /* GuardedSkillRouter.swift in Sources */,
 				A27C0DEF0000000000000003 /* IOS27FoundationSkillRouter.swift in Sources */,

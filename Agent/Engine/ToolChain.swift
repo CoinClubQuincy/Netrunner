@@ -2752,6 +2752,7 @@ extension AgentEngine {
                              ?? ""
                 let skillName = skillRegistry.canonicalSkillId(for: requestedSkillName)
                 log("[Agent] load_skill: \(requestedSkillName)")
+                GoldenProbe.loaded(skillName)
 
                 let displayName = findDisplayName(for: skillName)
                 loadedDisplayNames.append(displayName)

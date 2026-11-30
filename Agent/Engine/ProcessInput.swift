@@ -146,6 +146,7 @@ extension AgentEngine {
             matchedSkillIdsForTurn = await modelIntentRoutedSkillIds(for: normalizedText)
             NRPerf.mark("route.intent_model", "matched=\(matchedSkillIdsForTurn.joined(separator: ","))", since: "turn.send")
         }
+        GoldenProbe.routed(matchedSkillIdsForTurn)
         var allowPreloadedSkillFallbackForTurn = !matchedSkillIdsForTurn.isEmpty
         var forcedToolNameForTurn: String?
         let routeRequiresDirectAnswer = guardedRouteBlocksModelIntent || ios27RouteBlocksModelIntent

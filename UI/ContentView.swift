@@ -127,6 +127,7 @@ struct ContentView: View {
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
+    @State private var goldenLaunchRan = false
     /// 语音模型未就绪时弹的应用内提示, 引导用户去配置页下载 LIVE 语音模型。
     @State private var showVoiceModelPrompt = false
     @State private var transientTopNotice: TopStatusHint?
@@ -1239,6 +1240,11 @@ struct ContentView: View {
         }
 
         if case .ready = state {
+            // `devicectl … process launch … -NRGolden YES` runs the golden requests once.
+            if UserDefaults.standard.bool(forKey: "NRGolden"), !GoldenHarness.shared.running, !goldenLaunchRan {
+                goldenLaunchRan = true
+                Task { await GoldenHarness.shared.run(engine: engine) }
+            }
             if pendingLiveLandEntryAfterModelLoad {
                 pendingLiveLandEntryAfterModelLoad = false
                 dismissTransientTopNotice()
