@@ -20,6 +20,7 @@ extension AgentEngine {
         replyWithoutTools: Bool = false
     ) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        NRPerf.mark("turn.send", "chars=\(trimmed.count)")
         let displayText = trimmed
         let inputAttachments = images.compactMap(ChatImageAttachment.init(image:))
         let displayAttachments = replayImageAttachments != nil && !attachReplayImagesToMessage
@@ -130,7 +131,8 @@ extension AgentEngine {
         }
         let guardedRouteBlocksModelIntent = guardedRouteDecision?.action == .answerDirectly
         var ios27RouteDecision: GuardedSkillRouteDecision?
-        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent {
+        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent,
+           !HotfixFeatureFlags.singlePassTurns {
             ios27RouteDecision = await ios27FoundationSkillRouteDecision(for: normalizedText)
             if ios27RouteDecision?.action == .useSkill,
                let skillID = ios27RouteDecision?.skillID {
@@ -138,8 +140,11 @@ extension AgentEngine {
             }
         }
         let ios27RouteBlocksModelIntent = ios27RouteDecision?.action == .answerDirectly
-        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent, !ios27RouteBlocksModelIntent {
+        NRPerf.mark("route.keyword", "matched=\(matchedSkillIdsForTurn.joined(separator: ","))", since: "turn.send")
+        if canRouteTextToSkills, matchedSkillIdsForTurn.isEmpty, !guardedRouteBlocksModelIntent, !ios27RouteBlocksModelIntent,
+           !HotfixFeatureFlags.singlePassTurns {
             matchedSkillIdsForTurn = await modelIntentRoutedSkillIds(for: normalizedText)
+            NRPerf.mark("route.intent_model", "matched=\(matchedSkillIdsForTurn.joined(separator: ","))", since: "turn.send")
         }
         var allowPreloadedSkillFallbackForTurn = !matchedSkillIdsForTurn.isEmpty
         var forcedToolNameForTurn: String?
@@ -165,6 +170,10 @@ extension AgentEngine {
                     forcedAct: forcedContextAct
                 )
                 if let decision {
+                    // Rules-based follow-ups: only a message that refers back keeps the previous skill.
+                    if HotfixFeatureFlags.singlePassTurns, !decision.targetPreviousResult {
+                        suppressStickySkillRoutingForTurn = true
+                    }
                     if decision.blocksToolExecution {
                         switch decision.act {
                         case .verifyLastResult, .explainLastResult, .clarifyLastResult, .elaborateLastResult, .transformLastResult:
@@ -438,7 +447,12 @@ extension AgentEngine {
         let basePriorHistory = Array(messages.dropLast().suffix(historyDepth))
         // M2.09: Local Authority facts for this turn only (after routing; history and
         // the saved message keep the owner's exact words, so the delta cache is intact).
-        let authorityPromptText = AuthorityRuntime.turnPrompt(normalizedText)
+        // Plus Stella's own situation (capabilities, Mac, plans, runs) so she can answer
+        // "what can you do / what's happening" from facts. Owner's words stay last.
+        let authorityOnly = AuthorityRuntime.turnPrompt(normalizedText)
+        let authorityPromptText = authorityOnly == normalizedText
+            ? StellaSituation.turnPrompt(normalizedText, engine: self)
+            : "[" + StellaSituation.block(engine: self) + "]\n" + authorityOnly
         var promptBundle: (
             lightPrompt: String,
             agentPrompt: String?,
@@ -613,6 +627,7 @@ extension AgentEngine {
         var bufferFlushed = false
 
         markStreamingStarted(context: turnContext)
+        NRPerf.mark("llm.pass", "label=main prompt_chars=\(streamingPrompt.count)", since: "turn.send")
         inference.generate(
             prompt: streamingPrompt,
             runtimeToolScope: runtimeToolScope,

@@ -612,6 +612,19 @@ extension AgentEngine {
             )
         }
 
+        if HotfixFeatureFlags.singlePassTurns {
+            let quick = QuickDialogueAct.classify(userQuestion)
+            guard let act = DialogueAct(rawValue: quick.act) else { return nil }
+            let decision = DialogueActDecision(
+                act: act,
+                shouldExecuteTool: quick.executeTool && (!quick.targetsPrevious || artifact.supportsRefresh),
+                targetPreviousResult: quick.targetsPrevious,
+                confidence: nil
+            )
+            NRPerf.mark("route.dialogue_act", "act=\(act.rawValue) rules", since: "turn.send")
+            return decision
+        }
+
         let prompt = PromptBuilder.buildDialogueActPrompt(
             userQuestion: userQuestion,
             previousContextKind: artifact.kind.rawValue,

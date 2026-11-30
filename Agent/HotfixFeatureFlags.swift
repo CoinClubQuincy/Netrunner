@@ -18,6 +18,7 @@ private enum HotfixFlagKey: String {
     case enableFoundationModelsInferenceService = "ENABLE_FOUNDATION_MODELS_INFERENCE_SERVICE"
     case enableFoundationModelsNativeTools = "ENABLE_FOUNDATION_MODELS_NATIVE_TOOLS"
     case enableLiveFoundationTokenSource = "ENABLE_LIVE_FOUNDATION_TOKEN_SOURCE"
+    case singlePassTurns = "NETRUNNER_SINGLE_PASS_TURNS"
 }
 
 enum HotfixFeatureFlags {
@@ -43,6 +44,13 @@ enum HotfixFeatureFlags {
 
     static var enableImageFollowUpRegrounding: Bool {
         value(for: .enableImageFollowUpRegrounding, defaultValue: true)
+    }
+
+    /// One model pass per ordinary turn (11-30 device: the IntentRouter and DialogueAct
+    /// probes each cost a full extra prefill, 1.5-12 s). Keyword routing stays; the main
+    /// reply loads skills itself; follow-ups are classified by QuickDialogueAct rules.
+    static var singlePassTurns: Bool {
+        value(for: .singlePassTurns, defaultValue: true)
     }
 
     static var enableGuardedSkillRouter: Bool {
