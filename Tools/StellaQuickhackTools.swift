@@ -31,7 +31,8 @@ enum StellaQuickhackTools {
         else { throw StellaPlanError.invalidQuickhack }
         let ops = try parts.map { raw -> StellaPlanOperation in
             let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard let op = StellaPlanOperation(rawValue: key), StellaQuickhack.supportsOperation(op) else {
+            guard let op = StellaPlanOperation(rawValue: key) ?? plainWordOperation(key),
+                  StellaQuickhack.supportsOperation(op) else {
                 throw StellaPlanError.invalidQuickhack
             }
             return op
@@ -40,10 +41,25 @@ enum StellaQuickhackTools {
         return ops
     }
 
+    /// "free storage", "network", "the clock" → the check ID. Only the five local checks.
+    static func plainWordOperation(_ key: String) -> StellaPlanOperation? {
+        if key.contains("storage") || key.contains("space") || key.contains("disk") { return .phoneStorage }
+        if key.contains("network") || key.contains("wifi") || key.contains("wi-fi") || key.contains("connect") { return .phoneNetwork }
+        if key.contains("clock") || key.contains("time") { return .phoneClock }
+        if key.contains("notification") { return .phoneNotifications }
+        if key.contains("status") || key.contains("battery") || key.contains("device") { return .phoneStatus }
+        return nil
+    }
+
+    /// The checks, under whichever name the model used for them.
+    static func checksValue(_ args: [String: Any]) -> Any? {
+        args["operations"] ?? args["checks"] ?? args["steps"] ?? args["operation"]
+    }
+
     private static func execute(_ args: [String: Any]) async throws -> String {
         let session = try await MainActor.run { try StellaAppLock.sessionTicket() }
         let store = StellaPlanStore.shared
-        let action = normalizedAction(args["action"] as? String, hasOperations: args["operations"] != nil)
+        let action = normalizedAction(args["action"] as? String, hasOperations: checksValue(args) != nil)
         NRPerf.mark("quickhack.tool", "action=\(action) raw=\((args["action"] as? String ?? "-").prefix(24)) keys=\(args.keys.sorted().joined(separator: ","))")
         let name = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -54,7 +70,7 @@ enum StellaQuickhackTools {
             return successPayload(result: all.map(describe).joined(separator: "\n"))
 
         case "create":
-            guard !name.isEmpty, let ops = try operations(from: args["operations"]) else {
+            guard !name.isEmpty, let ops = try operations(from: checksValue(args)) else {
                 return failurePayload(error: "Say the Quickhack's name and which checks it runs.")
             }
             let q = try await store.createQuickhack(name: name, operations: ops, session: session)
@@ -66,7 +82,7 @@ enum StellaQuickhackTools {
                 return failurePayload(error: "No saved Quickhack named '\(name)'.")
             }
             let newName = (args["new_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let ops = try operations(from: args["operations"])
+            let ops = try operations(from: checksValue(args))
             let q = try await store.reviseQuickhack(current, name: (newName?.isEmpty == false ? newName! : current.name),
                                                      operations: ops, session: session)
             NotificationCenter.default.post(name: .nrQuickhacksChanged, object: nil)
@@ -86,6 +102,7 @@ enum StellaQuickhackTools {
     /// the four actions; with no action, listed checks mean create. Never infer activate.
     static func normalizedAction(_ raw: String?, hasOperations: Bool) -> String {
         let a = (raw ?? "").lowercased()
+        // No action: listed checks mean create; otherwise list (read-only). Never activate.
         if a.isEmpty { return hasOperations ? "create" : "list" }
         if a.contains("list") || a.contains("show") { return "list" }
         if a.contains("creat") || a.contains("save") || a.contains("new") || a.contains("add_quickhack") { return "create" }

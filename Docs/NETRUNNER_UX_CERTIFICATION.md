@@ -90,3 +90,8 @@ How to run
   List row (borderless buttons); activation sent with tools off and the model claimed
   "Activated" without running anything — the Activate tap now runs the Quickhack directly and
   records the real results; raw JSON results (plain-language formatter).
+- Regression 20261130-1643: J1 PASS (stop 1.28 s after tap), J3 PASS, J4 FAIL — model sent
+  name + "checks" with no action and the tool listed instead of creating. Fix: check aliases
+  (checks/steps), plain-word checks, create inferred only from a name plus checks. J4 rerun
+  PASS (20261130-1652; that run used the standard parameters, so the alias path is untested
+  in-app).
