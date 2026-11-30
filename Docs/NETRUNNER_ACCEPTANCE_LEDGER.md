@@ -29,8 +29,8 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M3.03 | Account-bound mail send (local key + Face ID, no OAuth) | FIXTURE | 46b342f | `Authority/SMTPAdapter.swift`: receipt, principal as From/envelope, dot-stuffing, revoked key / refused recipient / refused message = known failure, drop after DATA = unknown and blocks retry; Keychain .biometryCurrentSet, Face ID per send | LIVE: owner pastes app password, then one owner-approved send to the owner's own address; Sent-folder reconcile for unknown is manual (no IMAP) |
 | M5.01 | Context envelope + routing | UNIT | 31ce3b6, 9b3f4f0 | envelope tests; explanatory questions answer directly (regression for 11-29 misroute), live-state questions still route; 115 core tests | on-device confirmation pending |
 | M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
-| M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7 | 12 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect | not yet bound to Board/Map UI or real job dispatch |
-| M6.03–M6.05 | Board/Map bound to run events | OPEN | — | executor exposes `NetRunnerRunState` for rendering | UI binding |
+| M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7, 0c6ced3 | 19 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect, step mode | real job dispatch per card (Stella / Mac agent session) |
+| M6.03–M6.05 | Board/Map bound to run events | UNIT + SOURCE (device build installed) | 0c6ced3 | step mode + per-card projection (7 new checks, 19 total); Board run columns, verdict controls, budget readout; Map node state from the same log | on-device screenshot with a saved plan pending; steps are owner verdicts, automatic dispatch of cards to Stella/agents not yet wired |
 | M6 Multi-Terminal | Real sessions in columns | SOURCE | 3d7bc5d | `.agent` panes render streamed Claude Code transcript | device/simulator run with paired Mac |
 | M8.07 | Quickhack scans gated + audited | UNIT | ef99ede | checkLocal: wildcard forbid blocks, decisions in audit chain (48 Authority checks) | voice authoring/versioning (M8.04–M8.06) open |
 | M4, A07/A09 live, ARC adapter | ARC | BLOCKED | — | — | **Owner: ARC authorization hold** |
@@ -38,7 +38,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
 ## Verification commands (all green at 3d7bc5d)
-- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 60 checks, graph executor 12 checks
+- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 60 checks, graph executor 19 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
 - Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
