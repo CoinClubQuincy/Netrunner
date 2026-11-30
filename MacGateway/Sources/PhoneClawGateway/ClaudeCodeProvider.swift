@@ -146,6 +146,16 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         }
     }
 
+    /// Login-item launches inherit the system default toolchain (Command Line Tools), which has
+    /// no XCTest, so `swift test` fails. Prefer a full Xcode when one is installed and the
+    /// caller did not choose a toolchain.
+    static func childEnvironment(_ base: [String: String], xcode: String = "/Applications/Xcode.app/Contents/Developer",
+                                 exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [String: String] {
+        var env = base
+        if env["DEVELOPER_DIR"] == nil, exists(xcode) { env["DEVELOPER_DIR"] = xcode }
+        return env
+    }
+
     func arguments(for request: Request, resume: Bool, operations: [String] = []) -> [String] {
         var args = ["-p", "--output-format", "stream-json", "--verbose"]
         let readOnly = ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"]
@@ -200,6 +210,7 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         process.arguments = arguments(for: request, resume: resume, operations: grant.operations)
         let cwd = grant.cwd ?? NSTemporaryDirectory()
         process.currentDirectoryURL = URL(fileURLWithPath: cwd)
+        process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment)
         process.standardInput = FileHandle(forReadingAtPath: "/dev/null")
         let out = Pipe()
         process.standardOutput = out

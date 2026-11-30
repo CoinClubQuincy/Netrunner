@@ -155,7 +155,8 @@ final class NetRunnerRunStore: ObservableObject {
 
         // Mode: Build for execution cards, Evaluate for evaluation/end cards, when an active
         // grant covers it; otherwise read-only Plan with a full-text consent for this send.
-        let wantedMode = evaluator ? "evaluate" : "build"
+        // Build only for execution cards; starting conditions, evaluation and end checks are read-only.
+        let wantedMode = node.role == .executor && node.kind == .middle ? "build" : "evaluate"
         let payloadHash = AuthorityHash.hex(Data(prompt.utf8))
         var mode = "plan", workdir: String? = nil, operations: [String] = []
         if let grant = activeGrant(for: graph),

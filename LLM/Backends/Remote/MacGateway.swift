@@ -211,10 +211,10 @@ final class MacGateway {
         listener.stateUpdateHandler = { state in
             switch state {
             case .ready:
-                runtimeEvent?("运行中 · 端口 \(port)")
+                runtimeEvent?("Running · port \(port)")
             case .failed(let e):
                 print("[gateway] listener failed: \(e)")
-                runtimeEvent?("启动失败: \(e.localizedDescription)")
+                runtimeEvent?("Failed to start: \(e.localizedDescription)")
             case .cancelled:
                 break
             default:
@@ -223,7 +223,7 @@ final class MacGateway {
         }
         listener.start(queue: .global())
         self.listener = listener
-        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · 广播 \(LANService.type) id=\(macID)")
+        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type) id=\(macID)")
     }
 
     func stop() {
@@ -259,7 +259,7 @@ final class MacGateway {
                 sendStatus(conn, 403, "Pairing origin denied")
                 return
             }
-            let deviceName = GatewayBody.deviceName(req.body) ?? "未知设备"
+            let deviceName = GatewayBody.deviceName(req.body) ?? "Unknown device"
             let approved = await (onPairRequest?(deviceName) ?? true)
             guard approved else { sendStatus(conn, 403, "Pairing denied"); return }
             let token = GatewayCredentialStore.randomToken()

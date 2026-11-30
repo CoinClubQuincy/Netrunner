@@ -153,8 +153,8 @@ enum ProviderCategory: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .cli: return "本机或自托管推理服务"
-        case .byok: return "使用自己的 API Key 接入云端模型"
+        case .cli: return "Local or self-hosted inference"
+        case .byok: return "Use your own API key for cloud models"
         }
     }
 
@@ -210,8 +210,8 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
         case .lmStudio: return "LM Studio"
         case .liteLLM: return "LiteLLM"
         case .vLLM: return "vLLM"
-        case .openAICompatible: return "OpenAI 兼容"
-        case .echo: return "诊断 Echo"
+        case .openAICompatible: return "OpenAI-compatible"
+        case .echo: return "Diagnostic echo"
         }
     }
 
@@ -247,22 +247,22 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
 
     var shortDescription: String {
         switch self {
-        case .codexCLI: return "本机 Codex 命令"
+        case .codexCLI: return "Codex command on this Mac"
         case .claudeCodeCLI: return "Claude Code sessions on this Mac: plan (read-only), evaluate, and build only in workspaces listed as build:/path"
-        case .antigravityCLI: return "本机 Antigravity 命令"
-        case .ollama: return "本机 Ollama 服务"
-        case .openai: return "OpenAI 官方 API"
-        case .openRouter: return "多模型聚合路由"
+        case .antigravityCLI: return "Antigravity command on this Mac"
+        case .ollama: return "Ollama on this Mac"
+        case .openai: return "OpenAI API"
+        case .openRouter: return "Multi-model routing"
         case .deepSeek: return "DeepSeek API"
         case .miniMax: return "MiniMax API"
-        case .miMo: return "小米 MiMo API"
-        case .aiHubMix: return "AIHubMix 聚合"
+        case .miMo: return "Xiaomi MiMo API"
+        case .aiHubMix: return "AIHubMix aggregator"
         case .senseAudio: return "SenseAudio API"
-        case .lmStudio: return "本机 LM Studio"
-        case .liteLLM: return "自托管 LiteLLM"
-        case .vLLM: return "自托管 vLLM"
-        case .openAICompatible: return "兼容接口"
-        case .echo: return "本地诊断"
+        case .lmStudio: return "LM Studio on this Mac"
+        case .liteLLM: return "Self-hosted LiteLLM"
+        case .vLLM: return "Self-hosted vLLM"
+        case .openAICompatible: return "Compatible API"
+        case .echo: return "Local diagnostics"
         }
     }
 
@@ -506,7 +506,7 @@ final class GatewayModel {
     }()
 
     private(set) var running = false
-    private(set) var gatewayStatus = "正在启动..."
+    private(set) var gatewayStatus = "Starting..."
     private(set) var providerConfigError: String?
     private(set) var providers: [ProviderStatus] = []
     private(set) var pairedDevices: [PairedDevice] = []
@@ -572,7 +572,7 @@ final class GatewayModel {
     func start() {
         guard !running else { return }
         guard let normalized = validateAndNormalizeConfigs(providerConfigs) else {
-            gatewayStatus = providerConfigError ?? "Provider 配置错误"
+            gatewayStatus = providerConfigError ?? "Provider configuration error"
             providers = []
             recordEvent(gatewayStatus)
             return
@@ -580,7 +580,7 @@ final class GatewayModel {
         providerConfigs = normalized
         GatewayModel.saveConfigs(normalized)
         let enabledConfigs = normalized.filter(\.enabled)
-        gatewayStatus = "正在启动..."
+        gatewayStatus = "Starting..."
         recordEvent(gatewayStatus)
         let gw = MacGateway(
             port: port, macID: macID, name: displayName,
@@ -598,7 +598,7 @@ final class GatewayModel {
             running = true
         } catch {
             running = false
-            gatewayStatus = "启动失败: \(error.localizedDescription)"
+            gatewayStatus = "Failed to start: \(error.localizedDescription)"
             recordEvent(gatewayStatus)
             NSLog("[PhoneClawGateway] start failed: \(error.localizedDescription)")
         }
@@ -615,7 +615,7 @@ final class GatewayModel {
     }
 
     private func handleRuntimeEvent(_ message: String) {
-        if message.hasPrefix("启动失败") {
+        if message.hasPrefix("Failed to start") {
             gatewayStatus = message
             recordEvent(message)
             running = false
@@ -623,7 +623,7 @@ final class GatewayModel {
             gateway = nil
             return
         }
-        if message == "已停止" {
+        if message == "Stopped" {
             return
         }
         gatewayStatus = message
@@ -740,31 +740,31 @@ final class GatewayModel {
     func testProvider(_ config: ProviderConfig) async {
         let cleanName = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
-            providerTestResults[config.uuid] = "Provider id 不能为空"
+            providerTestResults[config.uuid] = "Provider id cannot be empty"
             return
         }
         if config.kind.needsAPIKey, config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            providerTestResults[config.uuid] = "需要 API Key"
+            providerTestResults[config.uuid] = "Needs an API key"
             return
         }
         if config.kind.usesCommand, config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            providerTestResults[config.uuid] = "需要 CLI 命令"
+            providerTestResults[config.uuid] = "Needs a CLI command"
             return
         }
-        providerTestResults[config.uuid] = "测试中..."
+        providerTestResults[config.uuid] = "Testing..."
         let provider = makeProvider(from: config)
         let health = await provider.health()
         if health.reachable {
-            let modelInfo = health.models.isEmpty ? "未返回模型" : "\(health.models.count) 个模型"
-            providerTestResults[config.uuid] = "可用 · \(modelInfo)"
+            let modelInfo = health.models.isEmpty ? "No models returned" : "\(health.models.count) models"
+            providerTestResults[config.uuid] = "Available · \(modelInfo)"
         } else {
-            let detail = health.detail ?? "未知错误"
-            if detail.contains("桥接待接入") {
-                providerTestResults[config.uuid] = "待接入"
-            } else if detail.contains("not found") || detail.contains("未找到") {
-                providerTestResults[config.uuid] = "不可用 · 未找到命令"
+            let detail = health.detail ?? "Unknown error"
+            if detail.contains("Bridge not connected yet") {
+                providerTestResults[config.uuid] = "Not connected yet"
+            } else if detail.contains("not found") || detail.contains("Not found") {
+                providerTestResults[config.uuid] = "Unavailable · command not found"
             } else {
-                providerTestResults[config.uuid] = "不可用"
+                providerTestResults[config.uuid] = "Unavailable"
             }
         }
     }
@@ -787,7 +787,7 @@ final class GatewayModel {
     /// 应用 provider 配置:持久化 + (运行中则) 重启网关。
     func applyConfigs() {
         guard let normalized = validateAndNormalizeConfigs(providerConfigs) else {
-            gatewayStatus = providerConfigError ?? "Provider 配置错误"
+            gatewayStatus = providerConfigError ?? "Provider configuration error"
             providers = []
             recordEvent(gatewayStatus)
             return
@@ -812,21 +812,21 @@ final class GatewayModel {
             cfg.modelsText = cfg.modelsText.trimmingCharacters(in: .whitespacesAndNewlines)
 
             guard !cfg.name.isEmpty else {
-                providerConfigError = "Provider id 不能为空"
+                providerConfigError = "Provider id cannot be empty"
                 return nil
             }
             guard cfg.name.rangeOfCharacter(from: allowedID.inverted) == nil else {
-                providerConfigError = "Provider id 只能包含字母、数字、点、下划线和短横线"
+                providerConfigError = "Provider id may contain only letters, digits, dots, underscores and hyphens"
                 return nil
             }
             let foldedName = cfg.name.lowercased()
             guard seen.insert(foldedName).inserted else {
-                providerConfigError = "Provider id 不能重复: \(cfg.name)"
+                providerConfigError = "Duplicate provider id: \(cfg.name)"
                 return nil
             }
             if cfg.kind.usesCommand {
                 guard !cfg.baseURL.isEmpty else {
-                    providerConfigError = "\(cfg.name) 需要 CLI 命令"
+                    providerConfigError = "\(cfg.name) needs a CLI command"
                     return nil
                 }
             } else if cfg.kind != .echo {
@@ -834,11 +834,11 @@ final class GatewayModel {
                       let scheme = url.scheme?.lowercased(),
                       ["http", "https"].contains(scheme),
                       url.host?.isEmpty == false else {
-                    providerConfigError = "\(cfg.name) 的 baseURL 必须是有效的 http/https 地址"
+                    providerConfigError = "\(cfg.name): baseURL must be a valid http/https address"
                     return nil
                 }
                 if cfg.kind.needsAPIKey, cfg.apiKey.isEmpty {
-                    providerConfigError = "\(cfg.name) 需要 API Key"
+                    providerConfigError = "\(cfg.name) needs an API key"
                     return nil
                 }
             }
@@ -846,7 +846,7 @@ final class GatewayModel {
         }
 
         guard normalized.contains(where: \.enabled) else {
-            providerConfigError = "请选择一个运行源"
+            providerConfigError = "Choose a runtime"
             return nil
         }
         providerConfigError = nil
@@ -1055,9 +1055,9 @@ enum GatewaySection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .providers: return "运行源"
-        case .devices: return "设备"
-        case .logs: return "日志"
+        case .providers: return "Runtimes"
+        case .devices: return "Devices"
+        case .logs: return "Logs"
         }
     }
 
@@ -1174,25 +1174,25 @@ struct GatewayDashboardView: View {
         case .providers:
             RuntimeSourceWorkspaceView(model: model)
         case .devices:
-            LegacyWorkspacePanel(title: "设备", subtitle: "Paired iPhone clients") {
+            LegacyWorkspacePanel(title: "Devices", subtitle: "Paired iPhone clients") {
                 pairedDevicesPanel
             }
         case .logs:
-            LegacyWorkspacePanel(title: "日志", subtitle: "Recent events") {
+            LegacyWorkspacePanel(title: "Logs", subtitle: "Recent events") {
                 runtimePanel
             }
         }
     }
 
     private var statusColor: Color {
-        if model.gatewayStatus.hasPrefix("启动失败") || model.providerConfigError != nil {
+        if model.gatewayStatus.hasPrefix("Failed to start") || model.providerConfigError != nil {
             return GatewayTheme.danger
         }
         return model.running ? GatewayTheme.accentGreen : GatewayTheme.textTertiary
     }
 
     private var approvalPanel: some View {
-        GatewaySurface(title: "配对请求", systemImage: "iphone.badge.play") {
+        GatewaySurface(title: "Pairing requests", systemImage: "iphone.badge.play") {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(model.pendingApprovals) { req in
                     HStack(spacing: 10) {
@@ -1200,9 +1200,9 @@ struct GatewayDashboardView: View {
                             .font(.callout.weight(.medium))
                             .lineLimit(1)
                         Spacer()
-                        Button("拒绝") { model.deny(req) }
+                        Button("Deny") { model.deny(req) }
                             .buttonStyle(GatewaySecondaryButtonStyle())
-                        Button("允许") { model.approve(req) }
+                        Button("Allow") { model.approve(req) }
                             .buttonStyle(GatewayPrimaryButtonStyle())
                     }
                 }
@@ -1211,10 +1211,10 @@ struct GatewayDashboardView: View {
     }
 
     private var providersPanel: some View {
-        GatewaySurface(title: "运行状态", systemImage: "server.rack") {
+        GatewaySurface(title: "Status", systemImage: "server.rack") {
             VStack(alignment: .leading, spacing: 0) {
                 if model.providers.isEmpty {
-                    EmptyStateLine(text: "暂无 provider 状态")
+                    EmptyStateLine(text: "No provider status yet")
                 } else {
                     ForEach(Array(model.providers.enumerated()), id: \.element.id) { index, provider in
                         ProviderStatusRow(provider: provider)
@@ -1226,10 +1226,10 @@ struct GatewayDashboardView: View {
     }
 
     private var pairedDevicesPanel: some View {
-        GatewaySurface(title: "已配对设备", systemImage: "iphone") {
+        GatewaySurface(title: "Paired devices", systemImage: "iphone") {
             VStack(alignment: .leading, spacing: 0) {
                 if model.pairedDevices.isEmpty {
-                    EmptyStateLine(text: "暂无设备")
+                    EmptyStateLine(text: "No devices yet")
                 } else {
                     ForEach(Array(model.pairedDevices.enumerated()), id: \.element.id) { index, device in
                         HStack(spacing: 10) {
@@ -1252,7 +1252,7 @@ struct GatewayDashboardView: View {
                             }
                             .buttonStyle(.borderless)
                             .foregroundStyle(GatewayTheme.textSecondary)
-                            .help("撤销")
+                            .help("Revoke")
                         }
                         .padding(.vertical, 12)
                         if index < model.pairedDevices.count - 1 { Hairline() }
@@ -1263,10 +1263,10 @@ struct GatewayDashboardView: View {
     }
 
     private var runtimePanel: some View {
-        GatewaySurface(title: "运行事件", systemImage: "list.bullet.rectangle") {
+        GatewaySurface(title: "Runtime events", systemImage: "list.bullet.rectangle") {
             VStack(alignment: .leading, spacing: 0) {
                 if model.runtimeEvents.isEmpty {
-                    EmptyStateLine(text: "暂无事件")
+                    EmptyStateLine(text: "No events yet")
                 } else {
                     ForEach(Array(model.runtimeEvents.prefix(16).enumerated()), id: \.element.id) { index, event in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1290,9 +1290,9 @@ struct GatewayDashboardView: View {
 
     private func deviceSubtitle(_ device: PairedDevice) -> String {
         if let lastSeenAt = device.lastSeenAt {
-            return "最近使用 \(relativeTime(lastSeenAt))"
+            return "Last used \(relativeTime(lastSeenAt))"
         }
-        return "配对于 \(relativeTime(device.pairedAt))"
+        return "Paired \(relativeTime(device.pairedAt))"
     }
 }
 
@@ -1319,7 +1319,7 @@ struct RuntimeSourceWorkspaceView: View {
                         onApply: { model.selectRuntimeSource(binding.wrappedValue.kind) }
                     )
                 } else {
-                    EmptyStateLine(text: "请选择一个运行源")
+                    EmptyStateLine(text: "Choose a runtime")
                         .frame(maxWidth: .infinity, minHeight: 420)
                 }
             }
@@ -1375,10 +1375,10 @@ struct WorkspaceSourceListPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("选择运行源")
+                Text("Choose runtime")
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(GatewayTheme.textPrimary)
-                Text("选择要使用的运行时环境")
+                Text("Choose the runtime to use")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
             }
@@ -1437,14 +1437,14 @@ struct WorkspaceSourceRow: View {
                 }
                 Spacer(minLength: 0)
                 if isCurrent {
-                    Text("当前使用")
+                    Text("In use")
                         .font(.system(size: 10, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.accent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(GatewayTheme.accentSubtle, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 } else if isFocused {
-                    Text("查看中")
+                    Text("Viewing")
                         .font(.system(size: 10, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textSecondary)
                 } else {
@@ -1495,12 +1495,12 @@ struct WorkspaceSourceRow: View {
     }
 
     private var subtitle: String {
-        if let testResult, testResult.hasPrefix("不可用") { return testResult }
+        if let testResult, testResult.hasPrefix("Unavailable") { return testResult }
         if let providerStatus {
             if providerStatus.reachable {
-                return providerStatus.modelCount > 0 ? "可用 · \(providerStatus.modelCount) 个模型" : "可用 · 等待模型"
+                return providerStatus.modelCount > 0 ? "Available · \(providerStatus.modelCount) models" : "Available · waiting for models"
             }
-            return "需要安装或启动"
+            return "Needs install or start"
         }
         return config.kind.shortDescription
     }
@@ -1520,7 +1520,7 @@ struct WorkspaceProviderConfigPanel: View {
                 Text(config.kind.title)
                     .font(.system(size: 16, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textPrimary)
-                Text("自动扫描本机安装和模型")
+                Text("Scans this Mac for installs and models")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
             }
@@ -1540,10 +1540,10 @@ struct WorkspaceProviderConfigPanel: View {
 
             if shouldShowModelSelector {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("可用模型")
+                    Text("Available models")
                         .font(.system(size: 13, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textPrimary)
-                    Text("勾选后会同步到 iPhone")
+                    Text("Checked models sync to the iPhone")
                         .font(.system(size: 12, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textTertiary)
                 }
@@ -1555,7 +1555,7 @@ struct WorkspaceProviderConfigPanel: View {
             if let testResult {
                 Text(testResult)
                     .font(.system(size: 11, weight: .regular, design: .rounded))
-                    .foregroundStyle(testResult.hasPrefix("可用") ? GatewayTheme.accentGreen : GatewayTheme.danger)
+                    .foregroundStyle(testResult.hasPrefix("Available") ? GatewayTheme.accentGreen : GatewayTheme.danger)
                     .padding(.top, 10)
             }
 
@@ -1564,11 +1564,11 @@ struct WorkspaceProviderConfigPanel: View {
             HStack {
                 Spacer(minLength: 0)
                 Button(action: onApply) {
-                    Text("应用配置")
+                    Text("Apply settings")
                         .frame(width: 88)
                 }
                 .buttonStyle(WorkspacePrimaryButtonStyle())
-                .help("设为当前运行源并应用")
+                .help("Make current runtime and apply")
             }
         }
         .padding(.horizontal, 28)
@@ -1601,7 +1601,7 @@ struct WorkspaceProviderConfigPanel: View {
                 localScan = LocalRuntimeScanner.scan(kind: config.kind)
                 onScan()
             } label: {
-                Label("扫描本机", systemImage: "arrow.triangle.2.circlepath")
+                Label("Scan this Mac", systemImage: "arrow.triangle.2.circlepath")
             }
             .buttonStyle(WorkspaceSecondaryButtonStyle())
         }
@@ -1621,37 +1621,37 @@ struct WorkspaceProviderConfigPanel: View {
     }
 
     private var readinessTitle: String {
-        if isScanning { return "正在扫描本机" }
+        if isScanning { return "Scanning this Mac" }
         if providerStatus?.reachable == true {
-            return visibleModelCount > 0 ? "已准备好" : "已安装，等待模型"
+            return visibleModelCount > 0 ? "Ready" : "Installed, waiting for models"
         }
         if localScan?.isInstalled == true {
-            return config.kind == .ollama ? "已安装，等待启动" : "已安装，等待登录"
+            return config.kind == .ollama ? "Installed, waiting to start" : "Installed, waiting for sign-in"
         }
-        return "需要安装 \(config.kind.title)"
+        return "Install \(config.kind.title)"
     }
 
     private var readinessDetail: String {
-        if isScanning { return "正在检查本机命令和模型列表" }
+        if isScanning { return "Checking commands and models on this Mac" }
         if providerStatus?.reachable == true {
             if config.kind == .antigravityCLI {
-                return visibleModelCount > 0 ? "已读取 AGY 可选模型，可以直接在 iPhone 上选择。" : "已找到 agy 命令，完成登录后再扫描模型。"
+                return visibleModelCount > 0 ? "Read the AGY models; choose them on the iPhone." : "Found the agy command. Sign in, then scan for models."
             }
-            return visibleModelCount > 0 ? "已找到 \(visibleModelCount) 个模型，可以直接在 iPhone 上选择。" : "没有读取到模型，按下面命令先添加一个模型。"
+            return visibleModelCount > 0 ? "Found \(visibleModelCount) models; choose them on the iPhone." : "No models found. Add one with the command below."
         }
         if localScan?.isInstalled == true {
             switch config.kind {
             case .ollama:
-                return "打开 Ollama 后点扫描，本机模型会自动出现。"
+                return "Open Ollama, then click Scan and local models appear."
             case .codexCLI:
-                return "完成 Codex 登录后点扫描，模型会自动出现。"
+                return "Finish Codex sign-in, then click Scan and models appear."
             case .antigravityCLI:
-                return "完成 Antigravity 登录后点扫描，模型会自动出现。"
+                return "Finish Antigravity sign-in, then click Scan and models appear."
             default:
-                return "点扫描后刷新当前状态。"
+                return "Click Scan to refresh the status."
             }
         }
-        return "安装后回到这里点扫描，不需要手动填写网络地址。"
+        return "After installing, come back and click Scan. No network address needed."
     }
 
     private var readinessColor: Color {
@@ -1661,7 +1661,7 @@ struct WorkspaceProviderConfigPanel: View {
     }
 
     private var isScanning: Bool {
-        testResult == "测试中..."
+        testResult == "Testing..."
     }
 
     private var visibleModelCount: Int {
@@ -1707,8 +1707,8 @@ private struct RuntimeSetupGuide: Equatable {
         case .codexCLI:
             if localScan?.isInstalled != true && !isReachable {
                 return RuntimeSetupGuide(
-                    title: "安装 Codex CLI",
-                    detail: "安装后打开终端运行 codex 完成登录，再回到这里点扫描。",
+                    title: "Install Codex CLI",
+                    detail: "After installing, run codex in Terminal to sign in, then come back and click Scan.",
                     primaryCommand: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
                     secondaryCommand: "codex",
                     officialURL: URL(string: "https://developers.openai.com/codex/cli")
@@ -1716,8 +1716,8 @@ private struct RuntimeSetupGuide: Equatable {
             }
             if modelCount == 0 {
                 return RuntimeSetupGuide(
-                    title: "完成 Codex 登录",
-                    detail: "已找到 Codex 命令，但还没有读取到模型。运行 Codex 完成登录后再扫描。",
+                    title: "Finish Codex sign-in",
+                    detail: "Found the codex command but no models yet. Run codex to sign in, then scan again.",
                     primaryCommand: "codex",
                     secondaryCommand: nil,
                     officialURL: URL(string: "https://developers.openai.com/codex/cli")
@@ -1727,8 +1727,8 @@ private struct RuntimeSetupGuide: Equatable {
         case .antigravityCLI:
             if localScan?.isInstalled != true && !isReachable {
                 return RuntimeSetupGuide(
-                    title: "安装 Antigravity CLI",
-                    detail: "安装后打开终端运行 agy 完成登录，再回到这里点扫描。",
+                    title: "Install Antigravity CLI",
+                    detail: "After installing, run agy in Terminal to sign in, then come back and click Scan.",
                     primaryCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
                     secondaryCommand: "agy",
                     officialURL: URL(string: "https://antigravity.google/docs/cli-install")
@@ -1736,8 +1736,8 @@ private struct RuntimeSetupGuide: Equatable {
             }
             if modelCount == 0 {
                 return RuntimeSetupGuide(
-                    title: "完成 Antigravity 登录",
-                    detail: "已找到 agy 命令，但还没有读取到模型。运行 agy 完成登录后再扫描。",
+                    title: "Finish Antigravity sign-in",
+                    detail: "Found the agy command but no models yet. Run agy to sign in, then scan again.",
                     primaryCommand: "agy",
                     secondaryCommand: nil,
                     officialURL: URL(string: "https://antigravity.google/docs/cli-install")
@@ -1748,8 +1748,8 @@ private struct RuntimeSetupGuide: Equatable {
             if isReachable {
                 guard modelCount == 0 else { return nil }
                 return RuntimeSetupGuide(
-                    title: "下载一个本地模型",
-                    detail: "Ollama 已经启动，但还没有可用模型。下载完成后点扫描。",
+                    title: "Download a local model",
+                    detail: "Ollama is running but has no models yet. Download one, then click Scan.",
                     primaryCommand: "ollama pull gemma3:4b",
                     secondaryCommand: nil,
                     officialURL: URL(string: "https://ollama.com/download")
@@ -1757,16 +1757,16 @@ private struct RuntimeSetupGuide: Equatable {
             }
             if localScan?.isInstalled == true {
                 return RuntimeSetupGuide(
-                    title: "启动 Ollama",
-                    detail: "Ollama 已安装但当前没有运行。启动后点扫描，模型会自动出现。",
+                    title: "Start Ollama",
+                    detail: "Ollama is installed but not running. Start it, then click Scan and its models appear.",
                     primaryCommand: "open -a Ollama",
                     secondaryCommand: nil,
                     officialURL: URL(string: "https://ollama.com/download")
                 )
             }
             return RuntimeSetupGuide(
-                title: "安装 Ollama",
-                detail: "安装并启动 Ollama 后，下载一个模型即可在 iPhone 上使用。",
+                title: "Install Ollama",
+                detail: "Install and start Ollama, then download a model to use it on the iPhone.",
                 primaryCommand: "curl -fsSL https://ollama.com/install.sh | sh",
                 secondaryCommand: "ollama pull gemma3:4b",
                 officialURL: URL(string: "https://ollama.com/download")
@@ -1806,7 +1806,7 @@ private struct RuntimeSetupGuideView: View {
                 Button {
                     NSWorkspace.shared.open(officialURL)
                 } label: {
-                    Label("打开官网", systemImage: "safari")
+                    Label("Open website", systemImage: "safari")
                 }
                 .buttonStyle(GatewayQuietButtonStyle())
             }
@@ -1839,7 +1839,7 @@ private struct RuntimeCommandRow: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(GatewayTheme.accent)
-            .help("复制命令")
+            .help("Copy command")
         }
         .padding(.horizontal, 11)
         .frame(height: 34)
@@ -1973,7 +1973,7 @@ struct WorkspaceModelSelector: View {
             if isLoading && options.isEmpty {
                 WorkspaceModelLoadingRow()
             } else if options.isEmpty {
-                Text(errorText ?? "未返回模型")
+                Text(errorText ?? "No models returned")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(errorText == nil ? GatewayTheme.textTertiary : GatewayTheme.danger)
                     .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
@@ -2048,7 +2048,7 @@ struct WorkspaceModelSelector: View {
                     RuntimeModelOption(id: $0.id, title: $0.title, subtitle: "Codex CLI", badge: nil, badgeColor: GatewayTheme.accentBlue, trailing: nil)
                 }
                 options = loaded
-                errorText = loaded.isEmpty ? "未找到 Codex 模型缓存" : nil
+                errorText = loaded.isEmpty ? "Codex model cache not found" : nil
                 normalizeSelection(to: loaded.map(\.id))
             case .antigravityCLI:
                 let loaded = AntigravityModelCatalog.models.map {
@@ -2067,11 +2067,11 @@ struct WorkspaceModelSelector: View {
             case .ollama:
                 let loaded = try await OllamaModelListLoader.fetchOptions(baseURL: config.baseURL)
                 options = loaded
-                errorText = loaded.isEmpty ? "未返回模型" : nil
+                errorText = loaded.isEmpty ? "No models returned" : nil
                 normalizeSelection(to: loaded.map(\.id))
             default:
                 options = []
-                errorText = "该运行源不支持模型列表"
+                errorText = "This runtime has no model list"
             }
         } catch {
             options = []
@@ -2172,7 +2172,7 @@ struct WorkspaceModelLoadingRow: View {
         HStack(spacing: 10) {
             ProgressView()
                 .controlSize(.small)
-            Text("读取模型")
+            Text("Read models")
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .foregroundStyle(GatewayTheme.textTertiary)
         }
@@ -2271,7 +2271,7 @@ struct ProviderConfigEditorView: View {
                     Button {
                         model.applyConfigs()
                     } label: {
-                        Label("应用", systemImage: "checkmark.circle.fill")
+                        Label("Apply", systemImage: "checkmark.circle.fill")
                     }
                     .buttonStyle(GatewayPrimaryButtonStyle())
                 }
@@ -2327,11 +2327,11 @@ struct RuntimeSourceCard: View {
                             .font(.system(size: 16, weight: .light))
                             .foregroundStyle(GatewayTheme.accent)
                     } else if !config.kind.canSelectAsRuntimeSource {
-                        Text("待接入")
+                        Text("Not connected yet")
                             .font(.system(size: 12, weight: .light, design: .rounded))
                             .foregroundStyle(GatewayTheme.textTertiary)
                     } else {
-                        Text("使用")
+                        Text("Use")
                             .font(.system(size: 12, weight: .light, design: .rounded))
                             .foregroundStyle(GatewayTheme.textTertiary)
                     }
@@ -2353,13 +2353,13 @@ struct RuntimeSourceCard: View {
                         Button {
                             onTest()
                         } label: {
-                            Label("测试", systemImage: "bolt.horizontal.circle")
+                            Label("Test", systemImage: "bolt.horizontal.circle")
                         }
                         .buttonStyle(GatewayQuietButtonStyle())
                         Button {
                             showingSettings = true
                         } label: {
-                            Label(config.kind.usesCommand ? "命令" : "地址", systemImage: "slider.horizontal.3")
+                            Label(config.kind.usesCommand ? "Command" : "Address", systemImage: "slider.horizontal.3")
                         }
                         .buttonStyle(GatewayQuietButtonStyle())
                         .popover(isPresented: $showingSettings, arrowEdge: .bottom) {
@@ -2389,8 +2389,8 @@ struct RuntimeSourceCard: View {
 
     private var statusText: String {
         if let testResult { return testResult }
-        if isSelected { return "当前运行源" }
-        if !config.kind.canSelectAsRuntimeSource { return "CLI 桥接待接入" }
+        if isSelected { return "Current runtime" }
+        if !config.kind.canSelectAsRuntimeSource { return "CLI bridge not connected yet" }
         return config.kind.shortDescription
     }
 
@@ -2398,30 +2398,30 @@ struct RuntimeSourceCard: View {
         guard let testResult else {
             return isSelected ? GatewayTheme.accent : GatewayTheme.textTertiary
         }
-        if testResult.hasPrefix("待接入") || testResult.contains("桥接待接入") {
+        if testResult.hasPrefix("Not connected yet") || testResult.contains("Bridge not connected yet") {
             return GatewayTheme.textTertiary
         }
-        return testResult.hasPrefix("可用") ? GatewayTheme.accentGreen : GatewayTheme.danger
+        return testResult.hasPrefix("Available") ? GatewayTheme.accentGreen : GatewayTheme.danger
     }
 
     private var summaryText: String {
         let models = configuredModelNames
         if let first = models.first {
             if config.kind == .ollama || config.kind == .codexCLI {
-                return models.count > 1 ? "已选 \(first) 等 \(models.count) 个模型" : "已选 \(first)"
+                return models.count > 1 ? "Selected \(first) and others (\(models.count) models)" : "Selected \(first)"
             }
-            return models.count > 1 ? "默认 \(first) 等 \(models.count) 个模型" : "默认 \(first)"
+            return models.count > 1 ? "Default \(first) and others (\(models.count) models)" : "Default \(first)"
         }
         if config.kind == .ollama {
-            return "自动读取 Ollama 模型"
+            return "Auto-detect Ollama models"
         }
         if config.kind == .codexCLI {
-            return "自动读取 Codex 模型"
+            return "Auto-detect Codex models"
         }
         if config.kind.usesCommand {
-            return "本机命令"
+            return "Command on this Mac"
         }
-        return "本机服务"
+        return "Service on this Mac"
     }
 
     private var configuredModelNames: [String] {
@@ -2451,7 +2451,7 @@ struct RuntimeSourceSettingsPopover: View {
             Text(config.kind.title)
                 .font(.system(size: 15, weight: .light, design: .rounded))
                 .foregroundStyle(GatewayTheme.textPrimary)
-            runtimeField(config.kind.usesCommand ? "命令" : "地址") {
+            runtimeField(config.kind.usesCommand ? "Command" : "Address") {
                 TextField(config.kind.usesCommand ? "codex" : "http://127.0.0.1:11434", text: $config.baseURL)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 13, weight: .regular, design: .rounded))
@@ -2478,7 +2478,7 @@ struct RuntimeInlineModelSelector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("模型")
+            Text("Models")
                 .font(.system(size: 11, weight: .regular, design: .rounded))
                 .foregroundStyle(GatewayTheme.textTertiary)
 
@@ -2515,7 +2515,7 @@ struct CodexCLIModelSelector: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(GatewayTheme.accentMuted)
-                .help("使用全部模型")
+                .help("Use all models")
                 .disabled(availableModels.isEmpty || isUsingAllModels)
                 Button {
                     reload()
@@ -2525,11 +2525,11 @@ struct CodexCLIModelSelector: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(GatewayTheme.accentMuted)
-                .help("刷新模型")
+                .help("Refresh models")
             }
 
             if availableModels.isEmpty {
-                Text(errorText ?? "未读取到 Codex 模型")
+                Text(errorText ?? "No Codex models read")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(errorText == nil ? GatewayTheme.textTertiary : GatewayTheme.danger)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -2599,9 +2599,9 @@ struct CodexCLIModelSelector: View {
 
     private var selectionSummary: String {
         if availableModels.isEmpty {
-            return selectedModels.isEmpty ? "自动读取" : "已选 \(selectedModels.count) 个模型"
+            return selectedModels.isEmpty ? "Auto-detect" : "Selected \(selectedModels.count) models"
         }
-        return isUsingAllModels ? "全部 \(availableModels.count) 个模型" : "已选 \(selectedModels.count) / \(availableModels.count)"
+        return isUsingAllModels ? "All \(availableModels.count) models" : "Selected \(selectedModels.count) / \(availableModels.count)"
     }
 
     private func isSelected(_ model: String) -> Bool {
@@ -2632,7 +2632,7 @@ struct CodexCLIModelSelector: View {
     private func reload() {
         let loaded = CodexCLIModelListLoader.load()
         availableModels = loaded
-        errorText = loaded.isEmpty ? "未找到 Codex 模型缓存" : nil
+        errorText = loaded.isEmpty ? "Codex model cache not found" : nil
         trimSelection(to: loaded.map(\.id))
     }
 
@@ -2757,7 +2757,7 @@ struct OllamaModelSelector: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(GatewayTheme.accentMuted)
-                .help("使用全部模型")
+                .help("Use all models")
                 .disabled(availableModels.isEmpty || isUsingAllModels)
                 Button {
                     Task { await reload() }
@@ -2767,7 +2767,7 @@ struct OllamaModelSelector: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(GatewayTheme.accentMuted)
-                .help("刷新模型")
+                .help("Refresh models")
                 .disabled(isLoading)
             }
 
@@ -2785,7 +2785,7 @@ struct OllamaModelSelector: View {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
-                Text("读取中")
+                Text("Reading")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
             }
@@ -2793,7 +2793,7 @@ struct OllamaModelSelector: View {
             .padding(.horizontal, 10)
             .background(GatewayTheme.bgHover.opacity(0.30), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         } else if availableModels.isEmpty {
-            Text(errorText ?? "未返回模型")
+            Text(errorText ?? "No models returned")
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .foregroundStyle(errorText == nil ? GatewayTheme.textTertiary : GatewayTheme.danger)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -2853,9 +2853,9 @@ struct OllamaModelSelector: View {
 
     private var selectionSummary: String {
         if availableModels.isEmpty {
-            return selectedModels.isEmpty ? "自动读取" : "已选 \(selectedModels.count) 个模型"
+            return selectedModels.isEmpty ? "Auto-detect" : "Selected \(selectedModels.count) models"
         }
-        return isUsingAllModels ? "全部 \(availableModels.count) 个模型" : "已选 \(selectedModels.count) / \(availableModels.count)"
+        return isUsingAllModels ? "All \(availableModels.count) models" : "Selected \(selectedModels.count) / \(availableModels.count)"
     }
 
     private func isSelected(_ model: String) -> Bool {
@@ -2887,7 +2887,7 @@ struct OllamaModelSelector: View {
     private func reload() async {
         guard !normalizedBaseURL.isEmpty else {
             availableModels = []
-            errorText = "地址为空"
+            errorText = "Address is empty"
             return
         }
         isLoading = true
@@ -2897,7 +2897,7 @@ struct OllamaModelSelector: View {
             let models = try await OllamaModelListLoader.fetch(baseURL: base)
             guard base == normalizedBaseURL else { return }
             availableModels = models
-            errorText = models.isEmpty ? "未返回模型" : nil
+            errorText = models.isEmpty ? "No models returned" : nil
             trimSelection(to: models)
         } catch {
             guard base == normalizedBaseURL else { return }
@@ -2943,7 +2943,7 @@ private enum OllamaModelListLoader {
                 RuntimeModelOption(
                     id: $0,
                     title: $0,
-                    subtitle: "Ollama 模型",
+                    subtitle: "Ollama models",
                     badge: nil,
                     badgeColor: GatewayTheme.accentGreen,
                     trailing: nil
@@ -2993,17 +2993,17 @@ private enum OllamaModelListLoader {
             let parameterSize = (details?["parameter_size"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let isCloud = item["remote_host"] != nil || item["remote_model"] != nil || id.lowercased().contains("-cloud")
             let subtitleParts = [
-                parameterSize?.isEmpty == false ? "\(parameterSize!) 参数" : nil,
-                isCloud ? "云端模型" : "本地模型",
+                parameterSize?.isEmpty == false ? "\(parameterSize!) parameters" : nil,
+                isCloud ? "Cloud models" : "Local models",
             ].compactMap { $0 }
             let capabilities = item["capabilities"] as? [String] ?? []
             let badge: String?
             let badgeColor: Color
             if !isCloud, capabilities.contains(where: { $0.lowercased() == "tools" }) {
-                badge = "推荐"
+                badge = "Recommended"
                 badgeColor = GatewayTheme.accentGreen
             } else if isCloud {
-                badge = "云端"
+                badge = "Cloud"
                 badgeColor = GatewayTheme.accentPurple
             } else {
                 badge = nil
@@ -3251,7 +3251,7 @@ struct ProviderKindPickerPopover: View {
                 Image(systemName: "square.grid.2x2")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(GatewayTheme.accentMuted)
-                Text("选择供应商")
+                Text("Choose provider")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(GatewayTheme.textPrimary)
                 Spacer(minLength: 0)
@@ -3292,7 +3292,7 @@ struct ProviderConfigCard: View {
                 Button {
                     onTest()
                 } label: {
-                    Label("测试", systemImage: "bolt.horizontal.circle")
+                    Label("Test", systemImage: "bolt.horizontal.circle")
                 }
                 .buttonStyle(GatewaySecondaryButtonStyle())
                 Button {
@@ -3301,14 +3301,14 @@ struct ProviderConfigCard: View {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.borderless)
-                .help("删除")
+                .help("Delete")
             }
 
             if config.kind != .echo {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 12) {
-                        providerField("API 地址") {
-                            TextField("https://api.example.com 或 http://127.0.0.1:11434", text: $config.baseURL)
+                        providerField("API address") {
+                            TextField("https://api.example.com or http://127.0.0.1:11434", text: $config.baseURL)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(size: 13, weight: .regular, design: .rounded))
                         }
@@ -3318,28 +3318,28 @@ struct ProviderConfigCard: View {
                                 .font(.system(size: 13, weight: .regular, design: .rounded))
                         }
                     }
-                    providerField("模型") {
+                    providerField("Models") {
                         if config.kind == .codexCLI {
                             CodexCLIModelSelector(modelsText: $config.modelsText)
                         } else if config.kind == .ollama {
                             OllamaModelSelector(baseURL: config.baseURL, modelsText: $config.modelsText)
                         } else {
-                            TextField("可选: gpt-5.1, qwen2.5:7b, mistral-small", text: $config.modelsText)
+                            TextField("Optional: gpt-5.1, qwen2.5:7b, mistral-small", text: $config.modelsText)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(size: 13, weight: .regular, design: .rounded))
                         }
                     }
                 }
             } else {
-                Text("本地诊断 provider，不调用外部模型。")
+                Text("Local diagnostic provider; calls no external model.")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
             }
 
             if let testResult {
-                Label(testResult, systemImage: testResult.hasPrefix("可用") ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                Label(testResult, systemImage: testResult.hasPrefix("Available") ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                     .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(testResult.hasPrefix("可用") ? GatewayTheme.accentGreen : GatewayTheme.accent)
+                    .foregroundStyle(testResult.hasPrefix("Available") ? GatewayTheme.accentGreen : GatewayTheme.accent)
             }
         }
         .padding(14)
@@ -3364,8 +3364,8 @@ struct ProviderConfigCard: View {
     }
 
     private var apiKeyPlaceholder: String {
-        if config.kind.needsAPIKey { return "必填" }
-        return config.kind.commonlyUsesAPIKey ? "按供应商要求填写" : "可选"
+        if config.kind.needsAPIKey { return "Required" }
+        return config.kind.commonlyUsesAPIKey ? "As required by the provider" : "Optional"
     }
 
     private func providerField<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -3387,10 +3387,10 @@ struct ProviderSettingsView: View {
             GatewayTheme.bg.ignoresSafeArea()
             VStack(spacing: 14) {
                 SoftIcon(systemName: "link", color: GatewayTheme.accent, size: 44)
-                Text("运行源设置")
+                Text("Runtime settings")
                     .font(.system(size: 18, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textPrimary)
-                Text("请在主窗口中扫描 Codex CLI 或 Ollama，并选择要同步到 iPhone 的模型。")
+                Text("In the main window, scan for Codex CLI or Ollama and choose models to sync to the iPhone.")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
                     .multilineTextAlignment(.center)
@@ -3630,7 +3630,7 @@ struct ProviderStatusRow: View {
                     .font(.system(size: 14, weight: .medium, design: .rounded))
                     .foregroundStyle(GatewayTheme.textPrimary)
                 Spacer()
-                Text(provider.reachable ? "\(provider.modelCount) 模型" : "不可用")
+                Text(provider.reachable ? "\(provider.modelCount) models" : "Unavailable")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
             }
@@ -3725,7 +3725,7 @@ struct GatewayPopover: View {
     private var runtimeSource: some View {
         popoverSurface {
             VStack(alignment: .leading, spacing: 12) {
-                Text("当前运行源")
+                Text("Current runtime")
                     .font(.system(size: 11, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
 
@@ -3754,7 +3754,7 @@ struct GatewayPopover: View {
     private var pairedDevices: some View {
         popoverSurface {
             VStack(alignment: .leading, spacing: 10) {
-                Text("已配对设备")
+                Text("Paired devices")
                     .font(.system(size: 11, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
 
@@ -3778,12 +3778,12 @@ struct GatewayPopover: View {
                             Image(systemName: "xmark.circle")
                         }
                         .buttonStyle(GatewayIconButtonStyle())
-                        .help("撤销配对")
+                        .help("Revoke pairing")
                     }
                 }
 
                 if model.pairedDevices.count > 2 {
-                    Text("+ \(model.pairedDevices.count - 2) 台设备")
+                    Text("+ \(model.pairedDevices.count - 2) more devices")
                         .font(.system(size: 11, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textTertiary)
                 }
@@ -3794,7 +3794,7 @@ struct GatewayPopover: View {
     private var approvals: some View {
         popoverSurface {
             VStack(alignment: .leading, spacing: 10) {
-                Text("配对请求")
+                Text("Pairing requests")
                     .font(.system(size: 11, weight: .regular, design: .rounded))
                     .foregroundStyle(GatewayTheme.textTertiary)
 
@@ -3806,9 +3806,9 @@ struct GatewayPopover: View {
                             .foregroundStyle(GatewayTheme.textPrimary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        Button("拒绝") { model.deny(req) }
+                        Button("Deny") { model.deny(req) }
                             .buttonStyle(GatewaySecondaryButtonStyle())
-                        Button("允许") { model.approve(req) }
+                        Button("Allow") { model.approve(req) }
                             .buttonStyle(GatewayPrimaryButtonStyle())
                     }
                 }
@@ -3822,10 +3822,10 @@ struct GatewayPopover: View {
                 openWindow(id: "main")
                 NSApp.activate(ignoringOtherApps: true)
             } label: {
-                Label("打开", systemImage: "macwindow")
+                Label("Open", systemImage: "macwindow")
             }
             .buttonStyle(GatewaySecondaryButtonStyle())
-            .help("打开主窗口")
+            .help("Open main window")
 
             Spacer(minLength: 0)
 
@@ -3835,7 +3835,7 @@ struct GatewayPopover: View {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(GatewayIconButtonStyle())
-            .help("刷新")
+            .help("Refresh")
 
             Button {
                 NSApplication.shared.terminate(nil)
@@ -3843,17 +3843,17 @@ struct GatewayPopover: View {
                 Image(systemName: "power")
             }
             .buttonStyle(GatewayIconButtonStyle())
-            .help("退出")
+            .help("Quit")
         }
         .padding(.top, 2)
     }
 
     private var failed: Bool {
-        model.gatewayStatus.hasPrefix("启动失败") || model.providerConfigError != nil
+        model.gatewayStatus.hasPrefix("Failed to start") || model.providerConfigError != nil
     }
 
     private var statusTitle: String {
-        failed ? "异常" : "运行中"
+        failed ? "Error" : "Running"
     }
 
     private var statusColor: Color {
@@ -3876,11 +3876,11 @@ struct GatewayPopover: View {
     }
 
     private var activeProviderTitle: String {
-        activeConfig?.kind.title ?? activeProvider?.id ?? "运行源"
+        activeConfig?.kind.title ?? activeProvider?.id ?? "Runtimes"
     }
 
     private var activeProviderSubtitle: String {
-        activeConfig?.kind.shortDescription ?? "本地运行环境"
+        activeConfig?.kind.shortDescription ?? "Local runtimes"
     }
 
     private var activeProviderIcon: String {
@@ -3896,10 +3896,10 @@ struct GatewayPopover: View {
 
     private var activeProviderSummary: String {
         if activeProvider?.reachable == false || failed {
-            return "不可用"
+            return "Unavailable"
         }
         let count = activeProvider?.modelCount ?? configuredModelCount
-        return count > 0 ? "\(count) 模型" : "读取中"
+        return count > 0 ? "\(count) models" : "Reading"
     }
 
     private var activeProviderSummaryColor: Color {
@@ -3920,9 +3920,9 @@ struct GatewayPopover: View {
 
     private func deviceSubtitle(_ device: PairedDevice) -> String {
         if let lastSeenAt = device.lastSeenAt {
-            return "最近使用 \(relativeTime(lastSeenAt))"
+            return "Last used \(relativeTime(lastSeenAt))"
         }
-        return "配对于 \(relativeTime(device.pairedAt))"
+        return "Paired \(relativeTime(device.pairedAt))"
     }
 
     private func relativeTime(_ date: Date) -> String {

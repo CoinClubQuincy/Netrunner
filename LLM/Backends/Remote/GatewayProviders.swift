@@ -426,7 +426,7 @@ struct LocalCLIProvider: GatewayProvider {
             return GatewayProviderHealth(
                 reachable: false,
                 models: [],
-                detail: "未找到 \(mode.displayName)"
+                detail: "\(mode.displayName) not found"
             )
         }
         return GatewayProviderHealth(reachable: true, models: modelsForHealth, detail: resolved)

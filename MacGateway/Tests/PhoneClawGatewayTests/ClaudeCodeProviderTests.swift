@@ -112,4 +112,11 @@ final class ClaudeCodeProviderTests: XCTestCase {
         XCTAssertTrue(first.text.contains("[DONE]"))
         XCTAssertTrue(second.text.uppercased().contains("NEONFOX"), "second turn resumed the same session: \(second.text)")
     }
+
+    func testChildEnvironmentPrefersInstalledXcode() {
+        let env = ClaudeCodeSessionProvider.childEnvironment(["PATH": "/usr/bin"], xcode: "/X", exists: { $0 == "/X" })
+        XCTAssertEqual(env["DEVELOPER_DIR"], "/X")
+        XCTAssertEqual(ClaudeCodeSessionProvider.childEnvironment(["DEVELOPER_DIR": "/mine"], xcode: "/X", exists: { _ in true })["DEVELOPER_DIR"], "/mine")
+        XCTAssertNil(ClaudeCodeSessionProvider.childEnvironment([:], xcode: "/X", exists: { _ in false })["DEVELOPER_DIR"])
+    }
 }
