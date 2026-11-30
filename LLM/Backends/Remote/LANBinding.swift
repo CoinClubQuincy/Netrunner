@@ -294,6 +294,53 @@ final class LANConnectionManager {
         }
     }
 
+    // MARK: Verified pairing
+
+    enum PairCheck: Equatable { case verified, rejected, unreachable }
+
+    /// Asks the gateway whether it still accepts this phone's token. A local binding alone
+    /// never counts as paired: a reinstalled or reset gateway keeps its identity but forgets
+    /// tokens, and the phone must not show a stale "Paired".
+    static func check(root: URL, token: String, session: URLSession = .shared) async -> PairCheck {
+        var req = URLRequest(url: root.appendingPathComponent("v1").appendingPathComponent("models"))
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 6
+        guard let (_, resp) = try? await session.data(for: req), let code = (resp as? HTTPURLResponse)?.statusCode else {
+            return .unreachable
+        }
+        return Self.pairCheck(statusCode: code)
+    }
+
+    static func pairCheck(statusCode code: Int) -> PairCheck {
+        switch code {
+        case 200: return .verified
+        case 401, 403: return .rejected
+        default: return .unreachable
+        }
+    }
+
+    /// Verifies a saved binding; a binding the gateway rejects is removed so the Mac shows
+    /// as unpaired and can be paired again in one tap.
+    func verify(_ binding: MacBinding) async -> PairCheck {
+        let token = binding.secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty, token != "(pending-handshake)" else { bindings.remove(macID: binding.macID); return .rejected }
+        var root: URL?
+        if let ep = binding.endpoint { root = URL(string: ep) }
+        if root == nil, let mac = discovery.discovered.first(where: { $0.macID == binding.macID || $0.id == binding.macID }) {
+            root = await resolveRoot(mac.endpoint)
+        }
+        guard let root else { return .unreachable }
+        var result = await Self.check(root: root, token: token)
+        // The Mac's address may have changed (DHCP); re-resolve once through discovery.
+        if result == .unreachable, let mac = discovery.discovered.first(where: { $0.macID == binding.macID || $0.id == binding.macID }),
+           let fresh = await resolveRoot(mac.endpoint), fresh != root {
+            result = await Self.check(root: fresh, token: token)
+            if result == .verified { var healed = binding; healed.endpoint = fresh.absoluteString; bindings.save(healed) }
+        }
+        if result == .rejected { bindings.remove(macID: binding.macID) }
+        return result
+    }
+
     /// 解析一台发现到的 Mac 的网关根地址 http://host:port (去掉 IPv4 的 %scope)。
     func resolveRoot(_ endpoint: NWEndpoint) async -> URL? {
         guard let hp = await discovery.resolve(endpoint) else { return nil }
@@ -320,6 +367,14 @@ final class LANConnectionManager {
         }
         guard let token = await requestPairToken(root, deviceName: deviceName) else {
             lastPairError = "握手失败:\(root.absoluteString)/pair 没返回 token(Mac 没弹窗/未允许/连不上)"
+            return nil
+        }
+        // Success only after an authenticated request with the new token works.
+        let confirmed = await Self.check(root: root, token: token)
+        guard confirmed == .verified else {
+            lastPairError = confirmed == .rejected
+                ? "the Mac issued a token but then refused it; pair again"
+                : "paired, but an authenticated request to \(root.absoluteString) failed"
             return nil
         }
         lastPairError = nil

@@ -126,6 +126,10 @@ final class NetRunnerAgentSessionStore: ObservableObject {
             let (bytes, response) = try await URLSession.shared.bytes(for: req)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else {
+                if code == 401 || code == 403 {
+                    extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                    throw StellaDeviceError.unavailable
+                }
                 extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
                 throw StellaDeviceError.unavailable
             }

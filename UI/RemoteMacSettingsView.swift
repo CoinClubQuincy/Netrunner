@@ -22,6 +22,7 @@ struct RemoteMacSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pairingKey: String?
     @State private var status: String?
+    @State private var checks: [String: LANConnectionManager.PairCheck] = [:]
     @State private var statusOK = false
 
     private var deviceName: String {
@@ -74,9 +75,11 @@ struct RemoteMacSettingsView: View {
             }
         }
         .onAppear {
-            guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { return }
+            // Discovery serves pairing for Claude Code sessions; it only needs isolation off.
+            guard !NetRunnerNetworkPolicy.isolated else { return }
             engine.lan.startDiscovery()
-            Task { await engine.refreshRemoteModels() }
+            Task { await verifyBindings() }
+            if NetRunnerNetworkPolicy.remoteInferenceAllowed { Task { await engine.refreshRemoteModels() } }
         }
         .onDisappear { engine.lan.stopDiscovery() }
     }
@@ -208,9 +211,9 @@ struct RemoteMacSettingsView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Text(tr("已配对", "Paired", "ペアリング済み"))
+            Text(pairLabel(mac))
                 .font(.system(size: 12))
-                .foregroundStyle(Theme.textTertiary)
+                .foregroundStyle(checks[key(mac)] == .verified ? Theme.cyan : Theme.textTertiary)
             Spacer(minLength: 12)
             Button { unpair(mac) } label: {
                 Text(tr("解除", "Unpair", "解除"))
@@ -299,6 +302,28 @@ struct RemoteMacSettingsView: View {
 
     // MARK: 逻辑(走 engine 现有路径,未改)
 
+    private func pairLabel(_ mac: DiscoveredMac) -> String {
+        switch checks[key(mac)] {
+        case .verified: return "Paired · verified"
+        case .unreachable: return "Paired · Mac not reachable"
+        case .rejected: return "Not paired"
+        case nil: return "Checking…"
+        }
+    }
+
+    /// Confirms every saved pairing with an authenticated request. A pairing the Mac no
+    /// longer accepts is removed, so the row turns back into a one-tap Pair.
+    private func verifyBindings() async {
+        for binding in engine.lan.bindings.all() {
+            let result = await engine.lan.verify(binding)
+            checks[binding.macID] = result
+            if result == .rejected {
+                status = "\(binding.name) no longer accepts this phone (its gateway was reinstalled or reset). Tap it to pair again."
+                statusOK = false
+            }
+        }
+    }
+
     private func isPaired(_ mac: DiscoveredMac) -> Bool {
         engine.lan.bindings.binding(macID: key(mac)) != nil
     }
@@ -317,6 +342,7 @@ struct RemoteMacSettingsView: View {
             let binding = await engine.lan.pair(mac, deviceName: deviceName)
             await engine.refreshRemoteModels()
             pairingKey = nil
+            if let binding { checks[binding.macID] = .verified }
             if binding != nil {
                 status = tr(
                     "已连接,选择下方模型即可",
