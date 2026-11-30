@@ -122,6 +122,11 @@ struct ContentView: View {
     @State private var importedAudioSnapshot: AudioCaptureSnapshot?
     @State private var importedAudioFilename: String?
     @State private var holdToTalkASR = ASRService()
+    /// Live words while speaking (preview only; the final transcript comes from the recording).
+    @StateObject private var liveTranscript = StellaLiveTranscript()
+    @StateObject private var replySpeaker = StellaReplySpeaker()
+    /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
+    @State private var voiceDraftText: String?
     /// 语音模型未就绪时弹的应用内提示, 引导用户去配置页下载 LIVE 语音模型。
     @State private var showVoiceModelPrompt = false
     @State private var transientTopNotice: TopStatusHint?
@@ -296,8 +301,10 @@ struct ContentView: View {
             if !consumePendingLiveLandLaunchIfNeeded(), !consumePendingLiveLaunchIfNeeded() {
                 prewarmLiveIfPossible()
             }
-            // 不在这里 initialize hold-to-talk ASR. 改为用户第一次按住说话时
-            // 通过 ASRService.ensureInitialized 懒加载, 避免 cold start 就占用 ASR 内存 (zh ~160MB / en ~180MB).
+            // The mic is Stella's only input: warm speech recognition now (~180 MB) so the first
+            // tap records at once and live words appear immediately (11-30 device: lazy load cost
+            // 2.6 s before recording started and no live preview).
+            liveTranscript.prewarm(asr: holdToTalkASR)
         }
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
@@ -360,9 +367,11 @@ struct ContentView: View {
         }
         .onChange(of: engine.messagesRevision) { _, _ in
             refreshDisplayItems()
+            feedReplySpeaker(final: false)
         }
-        .onChange(of: engine.isProcessing) { _, _ in
+        .onChange(of: engine.isProcessing) { _, processing in
             refreshDisplayItems()
+            if !processing { feedReplySpeaker(final: true) }
         }
         .onChange(of: isInputFocused) { _, focused in
             if focused {
@@ -1557,9 +1566,18 @@ struct ContentView: View {
         !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private func feedReplySpeaker(final: Bool) {
+        guard let last = engine.messages.last, last.role == .assistant else {
+            if final { replySpeaker.update("", final: true) }
+            return
+        }
+        replySpeaker.update(last.content, final: final)
+    }
+
     private func toggleTapToTalk() {
         if isTapRecording { finishTapToTalk(); return }
-        guard liveVoiceModelsReady else { showVoiceModelsRequiredPrompt(); return }
+        replySpeaker.interrupt()   // barge-in: the owner talking stops Stella at once
+        guard liveVoiceModelsReady || liveTranscript.appleReady else { showVoiceModelsRequiredPrompt(); return }
         if !holdToTalkASR.isAvailable {
             asrIsWarming = true
             let asr = holdToTalkASR
@@ -1574,7 +1592,12 @@ struct ContentView: View {
         #if canImport(UIKit)
         holdHaptic.impactOccurred()
         #endif
-        tapStartTask = Task { await audioCapture.startCapture() }
+        // Live tap first (instant, buffers from the first sample), then the recorder.
+        NRPerf.mark("mic.tap")
+        liveTranscript.start(asr: holdToTalkASR)
+        tapStartTask = Task {
+            if await audioCapture.startCapture() { NRPerf.mark("mic.recording", since: "mic.tap") }
+        }
     }
 
     private func finishTapToTalk() {
@@ -1584,17 +1607,27 @@ struct ContentView: View {
         Task {
             _ = await tapStartTask?.value
             tapStartTask = nil
-            guard let snapshot = audioCapture.stopCapture() else { return }
-            _ = audioCapture.consumeLatestSnapshot()
-            guard snapshot.duration >= 0.45 else { return }
-            _ = await holdASRWarmupTask?.value
-            holdASRWarmupTask = nil
+            NRPerf.mark("mic.stop")
             asrIsWarming = true
-            let transcript = await Task.detached {
-                await holdToTalkASR.transcribe(samples: snapshot.pcm, sampleRate: Int(snapshot.sampleRate))
-            }.value
+            // Apple SpeechTranscriber gives the final text directly; the fallback returns nil.
+            let liveFinal = await liveTranscript.finish()
+            guard let snapshot = audioCapture.stopCapture() else { asrIsWarming = false; liveTranscript.clear(); return }
+            _ = audioCapture.consumeLatestSnapshot()
+            guard snapshot.duration >= 0.45 else { asrIsWarming = false; liveTranscript.clear(); return }
+            let transcript: String
+            if let liveFinal, !liveFinal.isEmpty {
+                transcript = liveFinal
+            } else {
+                _ = await holdASRWarmupTask?.value
+                holdASRWarmupTask = nil
+                transcript = await Task.detached {
+                    await holdToTalkASR.transcribe(samples: snapshot.pcm, sampleRate: Int(snapshot.sampleRate))
+                }.value
+            }
             asrIsWarming = false
-            let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            NRPerf.mark("asr.final", "engine=\(liveFinal?.isEmpty == false ? "apple" : "sherpa") chars=\(transcript.count)", since: "mic.stop")
+            liveTranscript.clear()
+            let trimmed = StellaLiveTranscript.readable(transcript.trimmingCharacters(in: .whitespacesAndNewlines))
             guard let sessionID, sessionID == engine.sessionStore.currentSessionID,
                   StellaAppLock.shared.unlocked else { return }
             let blank: Set<String> = ["", "[BLANK_AUDIO]", "(silence)", "(no speech)", "[音乐]", "[Music]", "[ Music ]", "(Music)"]
@@ -1604,6 +1637,7 @@ struct ContentView: View {
             }
             // Review step: never auto-send. Speaking again replaces the transcript.
             setReviewDraft(trimmed, for: sessionID)
+            voiceDraftText = trimmed
         }
     }
 
@@ -1613,6 +1647,8 @@ struct ContentView: View {
             recordingSessionID = nil
             isTapRecording = false
             tapStartTask?.cancel()
+            liveTranscript.stop()
+            liveTranscript.clear()
             _ = audioCapture.stopCapture()
             _ = audioCapture.consumeLatestSnapshot()
         }
@@ -1656,6 +1692,19 @@ struct ContentView: View {
     // Speech and pasted text share the review draft for the current conversation.
     private var inputBar: some View {
         VStack(spacing: 10) {
+            if isTapRecording || (asrIsWarming && !liveTranscript.text.isEmpty) {
+                Text(liveTranscript.text.isEmpty ? "Listening…" : liveTranscript.text)
+                    .font(.system(size: 15))
+                    .foregroundStyle(liveTranscript.text.isEmpty ? Theme.textSecondary : Theme.textPrimary)
+                    .lineLimit(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.cyan.opacity(0.6), lineWidth: 1))
+                    .padding(.horizontal, 16)
+                    .animation(.easeOut(duration: 0.12), value: liveTranscript.text)
+                    .accessibilityLabel(liveTranscript.text.isEmpty ? "Listening" : "Heard: \(liveTranscript.text)")
+            }
             if hasTranscriptForReview && !isTapRecording {
                 HStack(alignment: .top, spacing: 10) {
                     Text(inputText)
@@ -1789,7 +1838,15 @@ struct ContentView: View {
                 icon: "stop.fill",
                 bgColor: Theme.accentSubtle,
                 fgColor: Theme.accentMuted,
-                action: { engine.cancelActiveGeneration() }
+                action: { replySpeaker.interrupt(); engine.cancelActiveGeneration() }
+            )
+        }
+        if replySpeaker.speaking {
+            return .init(
+                icon: "speaker.slash.fill",
+                bgColor: Theme.accentSubtle,
+                fgColor: Theme.accentMuted,
+                action: { replySpeaker.interrupt() }
             )
         }
         if hasComposedInput {
@@ -2209,6 +2266,8 @@ struct ContentView: View {
         }
 
         let text = inputText
+        if let spoken = voiceDraftText, spoken == text { replySpeaker.arm() } else { replySpeaker.interrupt() }
+        voiceDraftText = nil
         briefingDismissed = true
         let images = selectedImages
         let lastDisplayItemID = displayItems.last?.id

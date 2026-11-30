@@ -102,6 +102,8 @@
 	<string>NetRunner needs Reminders access to create reminders</string>
 	<key>NSRemindersUsageDescription</key>
 	<string>NetRunner needs access to Reminders</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Stella turns your speech into text on this iPhone. Audio stays on the device.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>
