@@ -14,7 +14,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M1.02 | Physical install + cold launch | DEVICE | ef99ede | signed build27.log; `logs/install-ef99ede.log`; launched PID 5255; `evidence/20261129-1621/0-lock.png` (real pre-auth status: Gemma on disk, 7.1 GB free, 70% charging) | — |
 | M1.02b | Gemma 4 E2B + offline ASR present on device | DEVICE (files) | ef99ede | app container: gemma-4-E2B-it.litertlm 2.41 GB, sherpa-asr-en, silero VAD | inference answer on device not yet observed (needs owner prompt) |
 | M1.04a | Face ID unlock on device, then every owned screen renders | DEVICE | ef99ede+tour fix | `evidence/20261129-1701-device/` 0-lock → 1-stella, 2/3-multi, 4-map, 4b-board, 5-settings; tour.log | lock/background relock/failure path on device not yet exercised |
-| M1.04b | Defects found on device | FIXED / OPEN | see commits | (1) briefing time shown in Japanese → fixed (en development region); (2) saved prompt "ARE YOU WORKING" has an empty reply, no crash/jetsam logged → **OPEN, needs live repro** | owner prompt on device |
+| M1.04b | Defects found on device | FIXED / OPEN | see commits | (1) briefing time shown in Japanese → fixed (en development region); (2) empty reply after lock mid-generation → fixed b6f623e (cancel on lock, interrupted note, repair on load; 2 core tests) | on-device confirmation that a fresh prompt gets a real Gemma answer |
 | M1.03 | Gemma answer, airplane-mode voice/chat, native tools, reboot without Mac | OPEN | — | — | **Owner: hands-on steps on the phone** |
 | M1.04 | Lock lifecycle (simulator) | SIMULATOR | 3d7bc5d | `evidence/20261129-1555-sim/*.png`: unenrolled → explicit FAIL; enrolled → Authenticate | device run |
 | M2.01 | Typed transactional store + migrations | UNIT | 31ce3b6 | `Authority/AuthorityStore.swift`; AuthorityTests (restart, corrupt store refuses) | SQLCipher-level encryption not added; relies on iOS file protection |
@@ -39,7 +39,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 
 ## Verification commands (all green at 3d7bc5d)
 - `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 45 checks, graph executor 12 checks
-- `cd Tests && swift test`: 113 core tests
+- `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
 - Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
 
