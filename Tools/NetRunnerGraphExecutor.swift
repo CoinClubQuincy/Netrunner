@@ -231,6 +231,7 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             case .attemptStarted, .endCheck:
                 out[n, default: .init()].visits += 1
                 out[n]!.status = .running
+                out[n]!.evidence = ""
             case .attemptFinished:
                 out[n, default: .init()].status = e.result?.outcome == .success ? .passed : .failed
                 out[n]!.evidence = e.result?.evidence ?? ""
@@ -356,5 +357,44 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             return state.status
         }
         return state.status
+    }
+}
+
+// MARK: - Card dispatch to an agent session (Claude Code)
+
+/// The task text sent to an agent for one card, and the strict reading of its reply.
+enum NetRunnerCardDispatch {
+    static func prompt(graph: NetRunnerGoalGraph, node: NetRunnerGraphNode, visit: Int, priorFailure: String?) -> String {
+        let end = graph.nodes.first { $0.kind == .end }
+        var lines = ["NetRunner plan: \(graph.title)",
+                     "Card: \(node.title) (\(node.kind == .end ? "end condition check" : node.role.rawValue))" + (visit > 1 ? ", attempt \(visit)" : "")]
+        if !node.plan.isEmpty { lines.append("Plan:\n" + node.plan) }
+        if !node.acceptance.isEmpty { lines.append("Done when:\n" + node.acceptance) }
+        if let end, end.id != node.id, !end.acceptance.isEmpty { lines.append("Overall end condition (do not weaken):\n" + end.acceptance) }
+        if let priorFailure, !priorFailure.isEmpty { lines.append("The previous attempt failed with:\n" + priorFailure) }
+        if node.role == .evaluator || node.kind == .end {
+            lines.append("You are the independent evaluator. Check the actual state with evidence; do not take earlier claims on trust.")
+        }
+        lines.append("End your reply with exactly one final line: RESULT: PASS, or RESULT: FAIL followed by the reason.")
+        return lines.joined(separator: "\n\n")
+    }
+
+    /// PASS/FAIL only from an explicit final RESULT line. Anything else returns nil, which
+    /// leaves the card awaiting the owner's verdict; the reply is never guessed at.
+    static func result(from reply: String) -> NetRunnerNodeResult? {
+        let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let last = lines.last else { return nil }
+        let marker = last.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
+        guard marker.uppercased().hasPrefix("RESULT:") else { return nil }
+        let verdict = marker.dropFirst(7).trimmingCharacters(in: .whitespaces)
+        let summary = lines.dropLast().suffix(3).joined(separator: " ").prefix(240)
+        if verdict.uppercased() == "PASS" || verdict.uppercased().hasPrefix("PASS ") || verdict.uppercased().hasPrefix("PASS.") {
+            return .init(outcome: .success, evidence: "claude: pass. " + summary)
+        }
+        if verdict.uppercased().hasPrefix("FAIL") {
+            let reason = verdict.dropFirst(4).trimmingCharacters(in: CharacterSet(charactersIn: " :-—–."))
+            return .init(outcome: .failure, evidence: "claude: fail. " + (reason.isEmpty ? String(summary) : reason))
+        }
+        return nil
     }
 }

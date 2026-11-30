@@ -186,6 +186,22 @@ enum NetRunnerGraphExecutorTests {
         try rg.update(graph: weakenedEnd)
         require(rg.state.status == .endConditionChanged, "weakening the end condition mid-run stops it")
 
+        // Card dispatch to Claude Code: prompt carries the frozen end condition; reply parsed strictly.
+        var dg = graph; dg.nodes[1].plan = "Add login"; dg.nodes[1].acceptance = "login test green"
+        let p1 = NetRunnerCardDispatch.prompt(graph: dg, node: dg.nodes[1], visit: 2, priorFailure: "eval: login broken")
+        require(p1.contains("Add login") && p1.contains("login test green") && p1.contains("tests pass") && p1.contains("attempt 2")
+                && p1.contains("eval: login broken") && p1.hasSuffix("RESULT: FAIL followed by the reason."),
+                "card prompt has plan, done-when, protected end condition, prior failure and result contract")
+        require(NetRunnerCardDispatch.prompt(graph: dg, node: dg.nodes[2], visit: 1, priorFailure: nil).contains("independent evaluator"),
+                "evaluator cards are told to verify independently")
+        require(NetRunnerCardDispatch.result(from: "Built it.\nTests green.\n**RESULT: PASS**")?.outcome == .success, "explicit PASS passes")
+        let failR = NetRunnerCardDispatch.result(from: "Ran suite.\nRESULT: FAIL - 2 tests red in LoginTests")
+        require(failR?.outcome == .failure && failR?.evidence.contains("2 tests red") == true, "explicit FAIL fails with its reason")
+        require(NetRunnerCardDispatch.result(from: "Looks good to me, I think it passes.") == nil
+                && NetRunnerCardDispatch.result(from: "RESULT: PASS\nActually wait, one more thing") == nil
+                && NetRunnerCardDispatch.result(from: "RESULT: maybe") == nil && NetRunnerCardDispatch.result(from: "") == nil,
+                "no explicit final RESULT line: no verdict, owner decides")
+
         print("Graph executor: \(passed) checks passed")
     }
 }

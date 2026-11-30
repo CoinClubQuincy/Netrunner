@@ -740,6 +740,18 @@ private struct NRPlanBoard: View {
                     .font(Theme.mono(11))
                     .foregroundStyle(st.status == .accepted ? Theme.accentGreen
                                      : (st.status == .running || st.status == .reconcileRequired) ? Theme.cyan : Theme.warning)
+                if let pending = st.pendingAttempt, runs.macAvailable,
+                   let node = run.graph.nodes.first(where: { $0.id == pending }), node.role != .owner {
+                    if runs.dispatching.contains(pending) {
+                        Label("Claude Code working…", systemImage: "terminal").font(.footnote).foregroundStyle(Theme.cyan)
+                    } else {
+                        Button { Task { await runs.dispatchToClaude(graph) } } label: {
+                            Label("Send to Claude Code", systemImage: "terminal")
+                        }
+                        .font(.footnote).tint(Theme.cyan)
+                        .accessibilityHint("Sends this card's plan to Claude Code on your Mac; its explicit PASS or FAIL records the result")
+                    }
+                }
                 HStack(spacing: 8) {
                     if st.pendingAttempt != nil {
                         Button("Failed") { runs.verdict(graph, passed: false) }
@@ -768,8 +780,15 @@ private struct NRPlanBoard: View {
         .frame(minHeight: 44, alignment: .leading)
     }
 
+    static func cardLabel(_ label: String, node: NetRunnerGraphNode, state: NetRunnerCardState?) -> String {
+        var text = label + " · " + node.role.rawValue.uppercased()
+        if let state, state.status != .waiting { text += " · " + state.status.title.uppercased() }
+        if let visits = state?.visits, visits > 1 { text += " ×\(visits)" }
+        return text
+    }
+
     private func card(_ node: NetRunnerGraphNode, depth: Int, state: NetRunnerCardState?, planID: UUID) -> some View {
-        let label = node.kind == .start ? "STARTING CONDITIONS" : node.kind == .end ? "END CONDITIONS · PROTECTED" : depth > 0 ? "SUBPLAN" : "PLAN"
+        let label = node.kind == .start ? "START" : node.kind == .end ? "END · PROTECTED" : depth > 0 ? "SUBPLAN" : "PLAN"
         let tint: Color = switch state?.status {
         case .running: Theme.cyan
         case .passed, .accepted: Theme.accentGreen
@@ -779,22 +798,20 @@ private struct NRPlanBoard: View {
         return Button { openNode(planID, node.id) } label: {
             HStack(alignment: .top, spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(label + (state.map { $0.status == .waiting ? "" : " · " + $0.status.title.uppercased() } ?? ""))
-                        .font(Theme.mono(10)).foregroundStyle(tint)
-                    Text(node.title).font(.body).foregroundStyle(Theme.textPrimary)
-                    Text(node.role.rawValue.capitalized + ((state?.visits ?? 0) > 1 ? " · visit \(state!.visits)" : ""))
-                        .font(.footnote).foregroundStyle(Theme.textSecondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.cardLabel(label, node: node, state: state))
+                        .font(Theme.mono(10)).foregroundStyle(tint).lineLimit(1)
+                    Text(node.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     if let evidence = state?.evidence, !evidence.isEmpty {
-                        Text(evidence).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary).lineLimit(2)
+                        Text(evidence).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                     } else if node.kind == .end, !node.acceptance.isEmpty {
-                        Text("Done when: " + node.acceptance).font(.footnote).foregroundStyle(Theme.textTertiary).lineLimit(2)
+                        Text("Done when: " + node.acceptance).font(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
                     }
                 }
             }
             .padding(.leading, CGFloat(depth) * 14)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.vertical, 8)
+            .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
