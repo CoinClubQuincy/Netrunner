@@ -25,7 +25,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M2.06 | Common gateway, exact approval binding | UNIT (mail paths) | 31ce3b6 | payload/recipient change invalidates approval; stale policy refused at dispatch; native Mail refused for governed projects | Quickhack, plan executor, ArcBridge not yet routed through gateway |
 | M2.07 | Journal, idempotency, reconciliation | UNIT + FIXTURE | 31ce3b6 | duplicate refused; 5xx → unknown → Sent-mail Message-ID reconcile; crash → unknown after restart | — |
 | M2.08 | Backup / restore | UNIT | 31ce3b6 | digest check, rollback refusal, restored store enforces same rules | Drive/iCloud target and backup encryption (**owner storage auth**) |
-| M2.09 | Cross-chat/provider continuity | PARTIAL | 31ce3b6 | `stella-authority-context` tool; envelope tests | automatic prompt injection not wired (delta-cached prompt pipeline) |
+| M2.09 | Cross-chat/provider continuity | UNIT | 31ce3b6, 2989a89 | envelope auto-injected into project turns after routing (delta-cache safe); unrelated turns unchanged; 50 Authority checks | multimodal (image/audio-clip) path not augmented; on-device run with a registered project pending |
 | M3.03 | Account-bound Gmail send | FIXTURE | 31ce3b6 | `Authority/GmailAdapter.swift`; header-injection bug found and fixed by tests | LIVE send never exercised (no unsolicited sends; needs owner token) |
 | M5.01 | Context envelope + routing | UNIT | 31ce3b6, 9b3f4f0 | envelope tests; explanatory questions answer directly (regression for 11-29 misroute), live-state questions still route; 115 core tests | on-device confirmation pending |
 | M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
@@ -38,7 +38,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
 ## Verification commands (all green at 3d7bc5d)
-- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 45 checks, graph executor 12 checks
+- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 50 checks, graph executor 12 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
 - Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
