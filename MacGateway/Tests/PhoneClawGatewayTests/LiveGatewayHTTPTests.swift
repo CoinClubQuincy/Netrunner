@@ -14,7 +14,7 @@ final class LiveGatewayHTTPTests: XCTestCase {
     let workspace = "/Users/quincyj/code/netrunner-sandbox/slug"
     let ops = ["swift test", "swift build"]
 
-    static let graphID = UUID(uuidString: "00000000-0000-4000-8000-0000000051A6")!
+    static let graphID = UUID(uuidString: "00000000-0000-4000-8000-0000000051A7")!
     static func plan() -> NetRunnerGoalGraph {
         var g = NetRunnerGoalGraph.initial(title: "Slug (sandbox)")
         g.id = graphID
@@ -23,7 +23,8 @@ final class LiveGatewayHTTPTests: XCTestCase {
         g.nodes[1].plan = "Implement slugify(_:) in Sources/Slug/Slug.swift so the tests in Tests/SlugTests pass. Run swift test to confirm."
         g.nodes[1].acceptance = "swift test passes."
         g.nodes[2].plan = "Independently verify Sources/Slug/Slug.swift. Run swift test and read the code."
-        g.nodes[2].acceptance = "swift test passes AND by reading the code, accented letters are folded to ASCII (slugify(\"Café Déjà\") would return \"cafe-deja\"). Fail if either is not true, and quote the swift test summary line as evidence."
+        // Requirement known only to the evaluator, so a correction loop is exercised.
+        g.nodes[2].acceptance = "swift test passes AND by reading the code: accented letters fold to ASCII (\"Café Déjà\" -> \"cafe-deja\") AND results are capped at 20 characters, cut at a hyphen boundary with no trailing hyphen (\"The quick brown fox jumps over\" -> \"the-quick-brown-fox\"). Fail if any is not true. Quote the swift test summary line as evidence."
         g.nodes[3].acceptance = "swift test passes in the workspace and slugify is implemented without hard-coding test strings. Quote the swift test summary line."
         return g
     }
@@ -70,8 +71,13 @@ final class LiveGatewayHTTPTests: XCTestCase {
         let (bad, _) = try await request("v1/chat/completions", token: "not-a-token", body: ["model": "claude/claude-code", "messages": []], timeout: 10)
         XCTAssertEqual(bad, 401, "gateway refuses an unpaired caller")
 
-        let execSession = UUID(uuidString: "00000000-0000-4000-8000-00000000E7EC")!.uuidString
-        let evalSession = UUID(uuidString: "00000000-0000-4000-8000-00000000E7A1")!.uuidString
+        // Fresh Claude Code sessions per run, kept across phases (the app keeps them per plan).
+        let sessionsFile = evidence.appendingPathComponent("sessions.txt")
+        if !FileManager.default.fileExists(atPath: sessionsFile.path) {
+            try (UUID().uuidString + "\n" + UUID().uuidString).write(to: sessionsFile, atomically: true, encoding: .utf8)
+        }
+        let ids = try String(contentsOf: sessionsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+        let execSession = ids[0], evalSession = ids[1]
         var sends = 0
         func send(_ node: NetRunnerGraphNode) async throws -> NetRunnerNodeResult {
             let evaluator = node.role == .evaluator || node.kind == .end

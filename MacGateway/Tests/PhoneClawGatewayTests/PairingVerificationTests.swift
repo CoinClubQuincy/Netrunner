@@ -34,6 +34,20 @@ final class PairingVerificationTests: XCTestCase {
         let token = try XCTUnwrap((try JSONSerialization.jsonObject(with: pairData) as? [String: Any])?["token"] as? String)
         let (ok, _) = try await request(port, "/v1/models", token: token)
         XCTAssertEqual(ok, 200, "fresh token verifies")
+        // Only a hash is persisted; the token itself is never stored on the Mac.
+        let stored = UserDefaults.standard.data(forKey: "PhoneClaw.gateway.pairedDevices.\(macID)") ?? Data()
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains(token), "token not persisted")
+        XCTAssertTrue(String(decoding: stored, as: UTF8.self).contains(PairedDevice.hash(token)), "hash persisted")
+        // Restart with the same store: pairing survives without any Keychain access.
+        first.stop()
+        let restarted = MacGateway(port: port, macID: macID, name: "Test Mac", providers: [], defaultProviderID: "none", onPairRequest: { _ in true })
+        try restarted.start()
+        await waitUntilListening(port)
+        let (afterRestart, _) = try await request(port, "/v1/models", token: token)
+        XCTAssertEqual(afterRestart, 200, "pairing survives a gateway restart")
+        restarted.stop()
+        try first.start()
+        await waitUntilListening(port)
         let (none, _) = try await request(port, "/v1/models")
         XCTAssertEqual(none, 401, "no token refused")
 

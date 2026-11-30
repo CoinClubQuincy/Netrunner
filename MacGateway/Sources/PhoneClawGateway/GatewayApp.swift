@@ -663,7 +663,7 @@ final class GatewayModel {
     // MARK: 设备 / provider
 
     func refreshPaired() { pairedDevices = gateway?.pairedDevicesSnapshot() ?? [] }
-    func revoke(_ device: PairedDevice) { gateway?.revoke(token: device.token); refreshPaired() }
+    func revoke(_ device: PairedDevice) { gateway?.revoke(deviceID: device.id); refreshPaired() }
 
     func refreshAll() {
         refreshPaired()

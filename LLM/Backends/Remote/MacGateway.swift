@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Security
+import CryptoKit
 
 // MARK: - Mac Gateway (② 连接链路服务端 · CLI 可跑版)
 //
@@ -59,22 +60,33 @@ struct GatewayHTTPRequest {
 
 /// 已配对的手机设备 (给 UI 列表)。
 struct PairedDevice: Identifiable, Sendable, Hashable, Codable {
-    let id: String        // stable device id; token lives in Keychain
+    let id: String        // stable device id
     let name: String
     let pairedAt: Date
     var lastSeenAt: Date? = nil
-    var token: String = ""
+    /// SHA-256 of the device's bearer token. The gateway stores only this, never the token,
+    /// so verifying a phone needs no Keychain read (no access prompt blocking a login item).
+    var tokenHash: String? = nil
 
-    init(id: String, name: String, pairedAt: Date, lastSeenAt: Date? = nil, token: String = "") {
+    init(id: String, name: String, pairedAt: Date, lastSeenAt: Date? = nil, tokenHash: String? = nil) {
         self.id = id
         self.name = name
         self.pairedAt = pairedAt
         self.lastSeenAt = lastSeenAt
-        self.token = token
+        self.tokenHash = tokenHash
     }
 
-    enum CodingKeys: String, CodingKey {
-        case id, name, pairedAt, lastSeenAt
+    static func hash(_ token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func accepts(_ token: String) -> Bool {
+        guard let stored = tokenHash, !token.isEmpty else { return false }
+        let a = Array(Self.hash(token).utf8), b = Array(stored.utf8)
+        guard a.count == b.count else { return false }
+        var diff: UInt8 = 0
+        for i in a.indices { diff |= a[i] ^ b[i] }
+        return diff == 0
     }
 }
 
@@ -195,11 +207,24 @@ final class MacGateway {
         self.paired = Self.loadPaired(macID: macID)
     }
 
+    private var stopped = false
+
+    /// Starts listening. Binding can fail transiently (the previous instance's socket still
+    /// closing after a restart, or the network not ready at login); the listener then retries
+    /// with backoff instead of staying down until someone relaunches the app.
     func start() throws {
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+        guard NWEndpoint.Port(rawValue: port) != nil else {
             throw NSError(domain: "MacGateway", code: 1, userInfo: [NSLocalizedDescriptionKey: "bad port"])
         }
-        let listener = try NWListener(using: .tcp, on: nwPort)
+        stopped = false
+        try listen(attempt: 0)
+        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type) id=\(macID)")
+    }
+
+    private func listen(attempt: Int) throws {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
         // 同一个 listener 既 serve HTTP 又广播 Bonjour —— 不能再开第二个 listener 抢同端口。
         listener.service = NWListener.Service(
             name: name, type: LANService.type, domain: nil,
@@ -208,25 +233,30 @@ final class MacGateway {
         listener.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
         let runtimeEvent = onRuntimeEvent
         let port = port
-        listener.stateUpdateHandler = { state in
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
             switch state {
             case .ready:
                 runtimeEvent?("Running · port \(port)")
             case .failed(let e):
-                print("[gateway] listener failed: \(e)")
-                runtimeEvent?("Failed to start: \(e.localizedDescription)")
-            case .cancelled:
-                break
+                print("[gateway] listener failed (attempt \(attempt + 1)): \(e)")
+                listener?.cancel()
+                guard let self, !self.stopped else { return }
+                let delay = min(30.0, 0.5 * pow(2.0, Double(min(attempt, 6))))
+                runtimeEvent?("Port \(port) busy; retrying in \(Int(delay.rounded(.up))) s")
+                DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, !self.stopped else { return }
+                    try? self.listen(attempt: attempt + 1)
+                }
             default:
                 break
             }
         }
         listener.start(queue: .global())
         self.listener = listener
-        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type) id=\(macID)")
     }
 
     func stop() {
+        stopped = true
         listener?.cancel(); listener = nil
     }
 
@@ -418,7 +448,7 @@ final class MacGateway {
         let now = Date()
         var changed = false
         lock.lock()
-        guard let idx = paired.firstIndex(where: { $0.token == token }) else {
+        guard let idx = paired.firstIndex(where: { $0.accepts(token) }) else {
             lock.unlock()
             return false
         }
@@ -441,11 +471,15 @@ final class MacGateway {
     /// 撤销一台设备的配对 (其 token 立即失效)。
     func revoke(token: String) {
         lock.lock()
-        let revoked = paired.filter { $0.token == token }
-        paired.removeAll { $0.token == token }
-        for device in revoked {
-            GatewayCredentialStore.deletePairedDeviceToken(macID: macID, deviceID: device.id)
-        }
+        paired.removeAll { $0.accepts(token) }
+        persistPairedLocked()
+        lock.unlock()
+        onPairedChanged?()
+    }
+
+    func revoke(deviceID: String) {
+        lock.lock()
+        paired.removeAll { $0.id == deviceID }
         persistPairedLocked()
         lock.unlock()
         onPairedChanged?()
@@ -455,16 +489,9 @@ final class MacGateway {
     private func recordPairedDevice(name: String, token: String) -> Bool {
         let now = Date()
         let deviceID = "device-\(UUID().uuidString)"
-        let device = PairedDevice(id: deviceID, name: name, pairedAt: now, lastSeenAt: now, token: token)
-        guard GatewayCredentialStore.savePairedDeviceToken(token, macID: macID, deviceID: deviceID) else {
-            return false
-        }
+        let device = PairedDevice(id: deviceID, name: name, pairedAt: now, lastSeenAt: now, tokenHash: PairedDevice.hash(token))
         lock.lock()
-        let replaced = paired.filter { $0.name == name }
         paired.removeAll { $0.name == name }
-        for oldDevice in replaced {
-            GatewayCredentialStore.deletePairedDeviceToken(macID: macID, deviceID: oldDevice.id)
-        }
         paired.append(device)
         persistPairedLocked()
         lock.unlock()
@@ -479,32 +506,17 @@ final class MacGateway {
         "PhoneClaw.gateway.pairedDevices.\(macID)"
     }
 
+    /// Loads pairings without touching the Keychain. Rows from before token hashing (token in
+    /// Keychain) are dropped: reading them could block launch on an access prompt, and the
+    /// phone detects the refusal and re-pairs in one tap.
     private static func loadPaired(macID: String) -> [PairedDevice] {
         guard let data = UserDefaults.standard.data(forKey: pairedDefaultsKey(macID: macID)),
               let list = try? JSONDecoder().decode([PairedDevice].self, from: data) else {
             return []
         }
-        var migrated = false
-        let hydrated: [PairedDevice] = list.compactMap { device in
-            if let token = GatewayCredentialStore.loadPairedDeviceToken(macID: macID, deviceID: device.id),
-               !token.isEmpty {
-                return PairedDevice(id: device.id, name: device.name, pairedAt: device.pairedAt, lastSeenAt: device.lastSeenAt, token: token)
-            }
-
-            // Legacy rows used `id == token` and wrote that token to UserDefaults.
-            // Move it to Keychain and replace the persisted id with a non-secret id.
-            guard !device.id.hasPrefix("device-") else { return nil }
-            let token = device.id.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !token.isEmpty else { return nil }
-            let migratedID = "device-\(UUID().uuidString)"
-            GatewayCredentialStore.savePairedDeviceToken(token, macID: macID, deviceID: migratedID)
-            migrated = true
-            return PairedDevice(id: migratedID, name: device.name, pairedAt: device.pairedAt, lastSeenAt: device.lastSeenAt, token: token)
-        }
-        if migrated || hydrated.count != list.count {
-            savePaired(hydrated, macID: macID)
-        }
-        return hydrated
+        let usable = list.filter { ($0.tokenHash?.count ?? 0) == 64 }
+        if usable.count != list.count { savePaired(usable, macID: macID) }
+        return usable
     }
 
     private static func savePaired(_ list: [PairedDevice], macID: String) {
