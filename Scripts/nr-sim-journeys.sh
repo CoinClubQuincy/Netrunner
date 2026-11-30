@@ -39,10 +39,12 @@ trap "kill $MATCHER 2>/dev/null" EXIT
 
 ONLY=()
 for t in "$@"; do ONLY+=(-only-testing:NetRunnerUITests/$t); done
+# No names: every journey (the whole UI test target).
+[ ${#ONLY[@]} -eq 0 ] && ONLY=(-only-testing:NetRunnerUITests)
 echo "running journeys…"
 xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
   -destination "id=$UDID" -derivedDataPath $DD -resultBundlePath $OUT/result.xcresult \
-  test-without-building -only-testing:NetRunnerUITests ${ONLY[@]} > $OUT/test.log 2>&1
+  test-without-building ${ONLY[@]} > $OUT/test.log 2>&1
 STATUS=$?
 xcrun xcresulttool export attachments --path $OUT/result.xcresult --output-path $OUT/attachments >/dev/null 2>&1
 xcrun simctl spawn $UDID cat "$DOCS/nr-perf.log" > $OUT/nr-perf.log 2>/dev/null || cp "$DOCS/nr-perf.log" $OUT/ 2>/dev/null
