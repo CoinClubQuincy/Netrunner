@@ -1,0 +1,56 @@
+#!/bin/zsh
+# NetRunner golden journeys on the iOS Simulator (XCUITest).
+# Usage: Scripts/nr-sim-journeys.sh [TestClass/testMethod ...]   (default: all journeys)
+# Evidence: ~/reports/netrunner-device/evidence/<ts>-sim-journeys/ (screenshots, logs, xcresult)
+set -u
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+ROOT=${0:A:h:h}
+SIM=${NR_SIM:-NR-ProMax}
+DD=${NR_DERIVED:-$HOME/code/netrunner-device-build}
+OUT=$HOME/reports/netrunner-device/evidence/$(date +%Y%m%d-%H%M)-sim-journeys
+BUNDLE=com.coinclubquincy.netrunner
+mkdir -p $OUT
+UDID=$(xcrun simctl list devices -j | python3 -c "import json,sys;print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name']=='$SIM'))")
+xcrun simctl boot $UDID 2>/dev/null; xcrun simctl bootstatus $UDID -b >/dev/null
+# Simulated Face ID: enrolled, and every prompt is matched (test device only).
+xcrun simctl spawn $UDID notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+xcrun simctl spawn $UDID notifyutil -p com.apple.BiometricKit.enrollmentChanged
+xcrun simctl privacy $UDID grant microphone $BUNDLE 2>/dev/null
+xcrun simctl privacy $UDID grant speech-recognition $BUNDLE 2>/dev/null
+
+echo "build-for-testing…"
+# (incremental; disk is tight, so module caches are not kept between runs)
+xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
+  -destination "id=$UDID" -derivedDataPath $DD COMPILER_INDEX_STORE_ENABLE=NO build-for-testing > $OUT/build.log 2>&1 \
+  || { echo "BUILD FAILED"; grep -E "error:" $OUT/build.log | head; exit 1; }
+APP=$DD/Build/Products/Debug-iphonesimulator/PhoneClaw.app
+# test-without-building installs the app; install here only if it has never been installed.
+xcrun simctl get_app_container $UDID $BUNDLE data >/dev/null 2>&1 || xcrun simctl install $UDID $APP
+
+# Audio fixtures: synthetic speech generated on this Mac, copied into the app's Documents.
+DOCS=$(xcrun simctl get_app_container $UDID $BUNDLE data)/Documents
+mkdir -p $DOCS
+fixture() { say -v Samantha -o $OUT/$1.aiff "$2" && afconvert -f WAVE -d LEI16@16000 -c 1 $OUT/$1.aiff $DOCS/$1.wav && rm $OUT/$1.aiff; }
+fixture j1-what-can-you-do "What can you do, and what is happening right now?"
+
+( while true; do xcrun simctl spawn $UDID notifyutil -p com.apple.BiometricKit_Sim.pearl.match >/dev/null 2>&1; sleep 2; done ) &
+MATCHER=$!
+trap "kill $MATCHER 2>/dev/null" EXIT
+
+ONLY=()
+for t in "$@"; do ONLY+=(-only-testing:NetRunnerUITests/$t); done
+echo "running journeys…"
+xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
+  -destination "id=$UDID" -derivedDataPath $DD -resultBundlePath $OUT/result.xcresult \
+  test-without-building -only-testing:NetRunnerUITests ${ONLY[@]} > $OUT/test.log 2>&1
+STATUS=$?
+xcrun xcresulttool export attachments --path $OUT/result.xcresult --output-path $OUT/attachments >/dev/null 2>&1
+xcrun simctl spawn $UDID cat "$DOCS/nr-perf.log" > $OUT/nr-perf.log 2>/dev/null || cp "$DOCS/nr-perf.log" $OUT/ 2>/dev/null
+grep -E "Test Case .*(passed|failed)|error:|XCTAssert" $OUT/test.log | tail -30 > $OUT/SUMMARY.txt
+cat $OUT/SUMMARY.txt
+# Disk is tight: the module cache is rebuildable and regrows to ~0.9 GB per build.
+rm -rf $DD/ModuleCache.noindex "$(getconf DARWIN_USER_CACHE_DIR)clang/ModuleCache"
+# Gemma in the simulator causes heavy swap (disk); shut it down to release memory.
+xcrun simctl shutdown $UDID 2>/dev/null
+echo "evidence: $OUT (exit $STATUS)"
+exit $STATUS

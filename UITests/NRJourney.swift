@@ -1,0 +1,122 @@
+import XCTest
+
+/// Shared helpers for the NetRunner golden journeys (simulator). Each step saves a
+/// screenshot attachment and appends a timed line to the journey log.
+class NRJourney: XCTestCase {
+    var app: XCUIApplication!
+    var log: [String] = []
+    var t0 = Date()
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        t0 = Date()
+    }
+
+    func launch(_ extra: [String] = []) {
+        app.launchArguments = extra
+        app.launch()
+        step("launched")
+    }
+
+    func step(_ name: String) {
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        log.append("\(ms)ms \(name)")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = String(format: "%03d-", log.count) + name.replacingOccurrences(of: " ", with: "-")
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    override func tearDown() {
+        let a = XCTAttachment(string: log.joined(separator: "\n"))
+        a.name = "journey-log"; a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Unlock: the runner script approves simulated Face ID while the test waits.
+    func unlock() {
+        let auth = app.buttons["Authenticate with Face ID"]
+        if auth.waitForExistence(timeout: 20) { auth.tap() }
+        XCTAssertTrue(app.buttons["stella.mic"].waitForExistence(timeout: 60), "Stella is reachable after Face ID")
+        step("unlocked")
+    }
+
+    var mic: XCUIElement { app.buttons["stella.mic"] }
+
+    /// Waits until Stella is idle again (not generating, not transcribing).
+    func waitIdle(_ timeout: TimeInterval = 180) {
+        let deadline = Date().addingTimeInterval(timeout)
+        let loading = app.staticTexts["Loading model"]
+        while Date() < deadline {
+            let label = mic.label
+            if mic.exists, mic.isEnabled, !loading.exists,
+               !label.contains("Stop"), !label.contains("Transcribing") { return }
+            usleep(250_000)
+        }
+        XCTFail("Stella did not become idle within \(Int(timeout)) s")
+    }
+
+    /// Reads the newest reply from one snapshot of the whole screen, so a bubble that changes
+    /// while streaming cannot fail the query mid-read. Uses the last "stella.response" node in
+    /// screen order and every text beneath it.
+    var lastResponseText: String {
+        guard let root = try? app.snapshot() else { return "" }
+        var last: XCUIElementSnapshot?
+        func find(_ s: XCUIElementSnapshot) {
+            if s.identifier == "stella.response" { last = s }
+            s.children.forEach(find)
+        }
+        find(root)
+        guard let node = last else { return "" }
+        var parts: [String] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            let v = (s.value as? String) ?? ""
+            if !s.label.isEmpty { parts.append(s.label) } else if !v.isEmpty { parts.append(v) }
+            s.children.forEach(walk)
+        }
+        walk(node)
+        return parts.joined(separator: " ")
+    }
+
+    var responseCount: Int { app.descendants(matching: .any).matching(identifier: "stella.response").count }
+
+    /// Types nothing: puts text on the simulator pasteboard and uses the in-app Paste button.
+    func pasteMessage(_ text: String) {
+        UIPasteboard.general.string = text
+        let paste = app.buttons["Paste message"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 10))
+        paste.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["stella.reviewDraft"].waitForExistence(timeout: 5), "pasted text in review")
+    }
+
+    func send() {
+        let s = app.buttons["stella.send"]
+        XCTAssertTrue(s.waitForExistence(timeout: 10))
+        s.tap()
+    }
+
+    /// Sends and returns (reply text, seconds to first reply text, seconds total).
+    @discardableResult
+    func ask(_ text: String, timeout: TimeInterval = 180) -> (String, Double, Double) {
+        let before = responseCount
+        pasteMessage(text)
+        let start = Date()
+        send()
+        var first: Double = -1
+        let deadline = start.addingTimeInterval(timeout)
+        while Date() < deadline {
+            if first < 0, responseCount > before, !lastResponseText.trimmingCharacters(in: .whitespaces).isEmpty {
+                first = Date().timeIntervalSince(start)
+            }
+            if first >= 0, mic.isEnabled, !mic.label.contains("Stop") { break }
+            usleep(200_000)
+        }
+        let total = Date().timeIntervalSince(start)
+        let reply = lastResponseText
+        log.append(String(format: "ask %.1fs first, %.1fs total: %@", first, total, String(text.prefix(50))))
+        log.append("  reply: " + String(reply.prefix(160)))
+        step("reply \(String(text.prefix(24)))")
+        return (reply, first, total)
+    }
+}
