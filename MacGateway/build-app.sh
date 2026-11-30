@@ -7,9 +7,16 @@ cd "$(dirname "$0")"
 echo "[1/4] swift build -c release …"
 swift build -c release
 
-if [ ! -f "Assets/AppIcon.icns" ] || [ "Assets/MacAppIcon-1024.png" -nt "Assets/AppIcon.icns" ]; then
-  echo "[icon] 生成 Mac AppIcon.icns …"
-  python3 "Assets/generate_mac_icon.py"
+# Regenerate the icon only when it is missing; a checked-in AppIcon.icns is used as is
+# (git checkout mtimes made the PNG look newer and forced a Pillow dependency).
+if [ ! -f "Assets/AppIcon.icns" ]; then
+  if [ -d "Assets/AppIcon.iconset" ]; then
+    echo "[icon] iconutil → AppIcon.icns"
+    iconutil -c icns "Assets/AppIcon.iconset" -o "Assets/AppIcon.icns"
+  else
+    echo "[icon] 生成 Mac AppIcon.icns …"
+    python3 "Assets/generate_mac_icon.py"
+  fi
 fi
 
 APP="PhoneClawGateway.app"
