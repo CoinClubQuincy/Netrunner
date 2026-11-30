@@ -60,8 +60,19 @@ How to run
 | 3.11 | Whole journey driven from the phone UI | — | NOT RUN | |
 
 ## Journey 04 — Quickhacks
-4.01–4.12 (library, activate into Stella, execute, create by voice, modify, version, scope,
-unsupported/denied/failed/interrupted): NOT RUN.
+
+| # | Checkpoint | Simulator | iPhone | Evidence |
+|---|---|---|---|---|
+| 4.01 | Hexagon library shows saved Quickhacks | PASS 11-30 | NOT RUN | sim 20261130-1637 |
+| 4.02 | Inspect: checks and revision before anything runs | PASS 11-30 | NOT RUN | sim 20261130-1637 |
+| 4.03 | Activate into the same Stella conversation | PASS 11-30 (owner tap runs it directly) | NOT RUN | sim 20261130-1637 |
+| 4.04 | Real results, plain words, receipt per check | PASS 11-30 (storage, network, clock) | NOT RUN | sim 20261130-1637 |
+| 4.05 | Create by voice (saves, runs nothing) | PASS 11-30 (pasted text) | NOT RUN | sim 20261130-1637 |
+| 4.06 | Modify by voice → new revision, old kept | PASS 11-30 (revision 2) | NOT RUN | sim 20261130-1637 |
+| 4.07 | Activate by voice (tool) | NOT RUN | NOT RUN | |
+| 4.08 | Restore an earlier revision | NOT RUN (library UI exists) | NOT RUN | |
+| 4.09 | Unsupported check refused (e.g. ARC) | UNIT PASS (rules) | NOT RUN | StellaPlanRulesTests |
+| 4.10–4.12 | Denied (locked), failed, interrupted activation | NOT RUN | NOT RUN | |
 
 ## Journey 05 — ARC
 5.01–5.08: BLOCKED — ARC authorization hold (founder). Fixture-only protocol tests do not count.
@@ -75,3 +86,7 @@ unsupported/denied/failed/interrupted): NOT RUN.
 - J3 run 2: "Steps:" in the plan matched the Health skill, the two-skill planner failed.
   Fix: plan-creation requests own the turn (QuickDialogueAct.planRequestOwnsTurn); golden T10.
 - J1 runs 3–6: context lost after relaunch (6-message cap; simulator headroom read as 0).
+- J4 runs 1–5: tool action phrasing mismatch (tolerant parsing); hexagon not tappable in a
+  List row (borderless buttons); activation sent with tools off and the model claimed
+  "Activated" without running anything — the Activate tap now runs the Quickhack directly and
+  records the real results; raw JSON results (plain-language formatter).

@@ -1324,7 +1324,8 @@ struct ContentView: View {
             openGraphStudio: { graphStudioRequest = GraphStudioRequest(planID: $0) },
             newSession: { engine.flushPendingSessionSave(); engine.startNewSession() },
             sendPrompt: { sendPromptFromShell($0) },
-            openSession: { engine.loadSession(id: $0) }
+            openSession: { engine.loadSession(id: $0) },
+            activateQuickhack: { name in Task { await engine.activateQuickhackFromLibrary(name: name) } }
         )
     }
 
@@ -3080,6 +3081,7 @@ struct NRShellHooks: ViewModifier {
     let newSession: () -> Void
     let sendPrompt: (String) -> Void
     let openSession: (UUID) -> Void
+    var activateQuickhack: (String) -> Void = { _ in }
 
     func body(content: Content) -> some View {
         content
@@ -3095,6 +3097,11 @@ struct NRShellHooks: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { note in
                 if let id = note.userInfo?["id"] as? UUID { openSession(id) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .nrActivateQuickhack)) { note in
+                if let name = note.userInfo?["name"] as? String, !name.isEmpty {
+                    activateQuickhack(name)
+                }
             }
     }
 }

@@ -359,6 +359,7 @@ class ToolRegistry {
         StellaDeviceActions.register(into: self)
         StellaSystemRouter.register(into: self)
         StellaPlanTools.register(into: self)
+        StellaQuickhackTools.register(into: self)
         StellaDiscoveryTools.register(into: self)
         StellaMediaMotion.register(into: self)
         StellaBLETools.register(into: self)

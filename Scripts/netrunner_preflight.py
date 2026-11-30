@@ -53,7 +53,7 @@ def main():
         failures.append("StellaPlanRules.swift")
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
-    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp", "netrunner-cyberdeck", "netrunner-claude-code"):
+    for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp", "netrunner-cyberdeck", "netrunner-claude-code", "netrunner-quickhack"):
         path = root / "Skills/Library" / name / "SKILL.md"
         if not path.is_file() or 'registerBuiltIn(id: "' + name + '")' not in skills:
             failures.append(name)

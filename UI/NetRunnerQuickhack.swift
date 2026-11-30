@@ -201,7 +201,19 @@ struct NRQuickhackView: View {
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink("Saved Quickhacks") { StellaQuickhackLibrary() }
+                Section {
+                    NRQuickhackHexLibrary { q in
+                        stopAll()
+                        dismiss()
+                        NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
+                                                            userInfo: ["name": q.name])
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    NavigationLink("Edit, history and export") { StellaQuickhackLibrary() }
+                } header: { Text("Your Quickhacks") }
                 Section {
                     NavigationLink { network } label: { toolRow("Network", "Find services on your network", bonjour.running ? "Running" : nil) }
                     NavigationLink { bluetooth } label: { toolRow("Bluetooth", "Nearby Bluetooth LE devices", ble.running ? "Running" : nil) }

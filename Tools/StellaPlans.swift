@@ -148,6 +148,43 @@ actor StellaPlanStore {
         return quickhack
     }
 
+    /// Latest revision whose name matches (case-insensitive), if any.
+    func quickhackNamed(_ name: String, session: UUID) async throws -> StellaQuickhack? {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return try await listQuickhacks(session: session).first { $0.name.lowercased() == key }
+    }
+
+    /// Saves a Quickhack defined in conversation. Names are unique; saving runs nothing.
+    func createQuickhack(name: String, operations: [StellaPlanOperation], session: UUID) async throws -> StellaQuickhack {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        let quickhack = try StellaQuickhack(definedName: name, operations: operations)
+        var state = try readQuickhackFile()
+        var latest: [UUID: StellaQuickhack] = [:]
+        for row in state.revisions { latest[row.id] = row }
+        guard !latest.values.contains(where: { $0.name.lowercased() == quickhack.name.lowercased() }) else {
+            throw StellaPlanError.quickhackChanged
+        }
+        guard latest.count < limit else { throw StellaPlanError.capacity }
+        state.revisions.append(quickhack)
+        try writeQuickhacks(state)
+        return quickhack
+    }
+
+    /// New revision from conversation (rename and/or replace observations).
+    func reviseQuickhack(_ expected: StellaQuickhack, name: String, operations: [StellaPlanOperation]?, session: UUID) async throws -> StellaQuickhack {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        guard active == nil else { throw StellaPlanError.busy }
+        var state = try readQuickhackFile()
+        guard state.revisions.last(where: { $0.id == expected.id }) == expected else { throw StellaPlanError.quickhackChanged }
+        let updated = try expected.revised(name: name, operations: operations)
+        guard updated.name != expected.name || updated.steps != expected.steps else { return expected }
+        state.revisions.append(updated)
+        try writeQuickhacks(state)
+        return updated
+    }
+
     func reviseQuickhack(_ expected: StellaQuickhack, name: String, sourceRunID: UUID?, session: UUID) async throws -> StellaQuickhack {
         try await StellaAppLock.validateTicket(session)
         try Task.checkCancellation()

@@ -118,6 +118,24 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
         try validate()
     }
 
+    /// A Quickhack defined in conversation: a named list of supported local read-only
+    /// observations. Saving runs nothing; activation runs the same bounded batch as the library.
+    init(definedName name: String, operations: [StellaPlanOperation]) throws {
+        try self.init(id: UUID(), name: name, steps: Self.steps(for: operations), revision: 1)
+    }
+
+    /// Steps for a conversational definition: s1…sN, independent, order kept.
+    static func steps(for operations: [StellaPlanOperation]) -> [StellaPlanStep] {
+        operations.enumerated().map { StellaPlanStep(id: "s\($0.offset + 1)", operation: $0.element, dependencies: []) }
+    }
+
+    /// Next revision with a new name and/or new observations (nil keeps the current steps).
+    func revised(name: String, operations: [StellaPlanOperation]?) throws -> Self {
+        try nextRevision(name: name, steps: operations.map(Self.steps(for:)) ?? steps)
+    }
+
+    static func supportsOperation(_ operation: StellaPlanOperation) -> Bool { supports(operation) }
+
     func revised(name: String, using plan: StellaPlan?) throws -> Self {
         let newSteps: [StellaPlanStep]
         if let plan {

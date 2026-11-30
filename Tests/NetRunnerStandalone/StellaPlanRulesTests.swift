@@ -158,6 +158,20 @@ enum StellaPlanRuleTests {
         require(!StellaPlanRules.shouldReassess([failedGoal, StellaPlanRecord(step: local, state: .failed)], attempts: 1), "multiple failures stop")
         let restoredMismatch = try JSONDecoder().decode(StellaPlanRecord.self, from: JSONEncoder().encode(failedGoal))
         require(restoredMismatch == failedGoal, "mismatch persisted")
+        // Quickhacks defined in conversation (create, revise, reject unsupported checks).
+        let defined = try StellaQuickhack(definedName: "Morning check", operations: [.phoneStorage, .phoneNetwork])
+        require(defined.revisionNumber == 1 && defined.steps.map(\.id) == ["s1", "s2"]
+                && defined.steps.map(\.operation) == [.phoneStorage, .phoneNetwork], "defined Quickhack keeps checks in order")
+        let renamedQH = try defined.revised(name: "Morning sweep", operations: nil)
+        require(renamedQH.id == defined.id && renamedQH.revisionNumber == 2 && renamedQH.steps == defined.steps, "rename keeps checks, new revision")
+        let extended = try renamedQH.revised(name: renamedQH.name, operations: [StellaPlanOperation.phoneStorage, .phoneNetwork, .phoneClock])
+        require(extended.revisionNumber == 3 && extended.steps.count == 3, "modify replaces checks, new revision")
+        do { _ = try StellaQuickhack(definedName: "Remote", operations: [.arcStatus]); require(false, "ARC check rejected in Quickhack") }
+        catch { print("PASS: ARC check rejected in Quickhack") }
+        do { _ = try StellaQuickhack(definedName: "", operations: [.phoneClock]); require(false, "empty Quickhack name rejected") }
+        catch { print("PASS: empty Quickhack name rejected") }
+        do { _ = try StellaQuickhack(definedName: "Nothing", operations: []); require(false, "Quickhack without checks rejected") }
+        catch { print("PASS: Quickhack without checks rejected") }
         print("PASS: Stella plan rule checks")
     }
 }
