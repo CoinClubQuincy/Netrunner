@@ -22,7 +22,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M2.03 | Knowledge migration into Authority | OPEN | — | — | StellaKnowledge not yet migrated |
 | M2.04 | Relationships, declines, opt-outs, dedup | UNIT | 31ce3b6 | decline blocks re-pitch; 14-day gap blocks duplicate outreach | import of real sent-mail/CRM history (owner data, local only) |
 | M2.05 | Correction → approval → rule | UNIT | 31ce3b6 | proposed rule not enforced until approved; Settings approve/reject | — |
-| M2.06 | Common gateway, exact approval binding | UNIT (mail paths) | 31ce3b6 | payload/recipient change invalidates approval; stale policy refused at dispatch; native Mail refused for governed projects | Quickhack, plan executor, ArcBridge not yet routed through gateway |
+| M2.06 | Common gateway, exact approval binding | UNIT (mail paths) | 31ce3b6 | payload/recipient change invalidates approval; stale policy refused at dispatch; native Mail refused for governed projects | plan runs (plan.run), card dispatch (plan.dispatch.claude-code) and Build grants (ce33293, 10 checks) now routed; ArcBridge held |
 | M2.07 | Journal, idempotency, reconciliation | UNIT + FIXTURE | 31ce3b6 | duplicate refused; 5xx → unknown → Sent-mail Message-ID reconcile; crash → unknown after restart | — |
 | M2.08 | Backup / restore | UNIT | 31ce3b6 | digest check, rollback refusal, restored store enforces same rules | Drive/iCloud target and backup encryption (**owner storage auth**) |
 | M2.09 | Cross-chat/provider continuity | UNIT | 31ce3b6, 2989a89 | envelope auto-injected into project turns after routing (delta-cache safe); unrelated turns unchanged; 50 Authority checks | multimodal (image/audio-clip) path not augmented; on-device run with a registered project pending |
@@ -31,7 +31,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
 | M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7, 0c6ced3 | 19 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect, step mode | real job dispatch per card (Stella / Mac agent session) |
 | M6.03–M6.05 | Board/Map bound to run events | DEVICE (Board) / UNIT | 0c6ced3, c6e6e38 | `evidence/20261129-2031-device/4b-board.png` (project column, plan-ordered cards) and `4c-board-run.png` (pass, pass, fail evaluation → back to Execution, visit 2, steps 4/24, loops 1/4); runner hardening + full workflow: 30 checks | Map run colouring not captured on device; card dispatch to Claude Code sessions not wired; voice editing of cards via Plan Studio only |
-| M5.03 | Board cards dispatched to Claude Code | LIVE (Mac CLI) / SOURCE (phone) | 374536d | `evidence/20261129-claude-dispatch/`: real card prompts to `claude -p --permission-mode plan`, app parser read PASS and FAIL-with-reason correctly; strict-result tests (5) | phone → paired MacGateway dispatch not yet run (needs gateway app + pairing); plan mode is read-only, so cards can verify/plan but not edit code |
+| M5.03 | Board cards dispatched to Claude Code (Plan / Build / Evaluate) | LIVE (Mac, gateway provider path) / SOURCE (phone) | 374536d, ce33293 | `evidence/20261129-build-loop/`: real runner + real Claude Code through `ClaudeCodeSessionProvider.chat`: start → build (real edits) → evaluation FAIL (accents) → build with reason → evaluation PASS → end PASS, accepted, 1 loop; gateway mode tests (build only in build:/ workspaces, evaluator cannot edit, forbidden commands) | phone → paired MacGateway over HTTP not yet run (**owner: run gateway app + pair phone**); deploy and ARC not enabled |
 | M6 Multi-Terminal | Real sessions in columns | SOURCE | 3d7bc5d | `.agent` panes render streamed Claude Code transcript | device/simulator run with paired Mac |
 | M8.07 | Quickhack scans gated + audited | UNIT | ef99ede | checkLocal: wildcard forbid blocks, decisions in audit chain (48 Authority checks) | voice authoring/versioning (M8.04–M8.06) open |
 | M4, A07/A09 live, ARC adapter | ARC | BLOCKED | — | — | **Owner: ARC authorization hold** |
@@ -39,7 +39,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
 ## Verification commands (all green at 3d7bc5d)
-- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 60 checks, graph executor 35 checks
+- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 70 checks, graph executor 35 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
 - Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
