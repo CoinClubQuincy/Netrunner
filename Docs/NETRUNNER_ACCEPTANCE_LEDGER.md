@@ -14,7 +14,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M1.02 | Physical install + cold launch | DEVICE | ef99ede | signed build27.log; `logs/install-ef99ede.log`; launched PID 5255; `evidence/20261129-1621/0-lock.png` (real pre-auth status: Gemma on disk, 7.1 GB free, 70% charging) | — |
 | M1.02b | Gemma 4 E2B + offline ASR present on device | DEVICE (files) | ef99ede | app container: gemma-4-E2B-it.litertlm 2.41 GB, sherpa-asr-en, silero VAD | inference answer on device not yet observed (needs owner prompt) |
 | M1.04a | Face ID unlock on device, then every owned screen renders | DEVICE | ef99ede+tour fix | `evidence/20261129-1701-device/` 0-lock → 1-stella, 2/3-multi, 4-map, 4b-board, 5-settings; tour.log | lock/background relock/failure path on device not yet exercised |
-| M1.04b | Defects found on device | FIXED / OPEN | see commits | (1) briefing time shown in Japanese → fixed (en development region); (2) empty reply after lock mid-generation → fixed b6f623e (cancel on lock, interrupted note, repair on load; 2 core tests) | on-device confirmation that a fresh prompt gets a real Gemma answer |
+| M1.04b | Defects found on device | FIXED / OPEN | see commits | (1) briefing time shown in Japanese → fixed (en development region); (2) empty reply after lock mid-generation → fixed b6f623e (cancel on lock, interrupted note, repair on load; 2 core tests) | repaired note confirmed on device (`20261129-2031-device`); a fresh Gemma answer still unobserved |
 | M1.03 | Gemma answer, airplane-mode voice/chat, native tools, reboot without Mac | OPEN | — | — | **Owner: hands-on steps on the phone** |
 | M1.04 | Lock lifecycle (simulator) | SIMULATOR | 3d7bc5d | `evidence/20261129-1555-sim/*.png`: unenrolled → explicit FAIL; enrolled → Authenticate | device run |
 | M2.01 | Typed transactional store + migrations | UNIT | 31ce3b6 | `Authority/AuthorityStore.swift`; AuthorityTests (restart, corrupt store refuses) | SQLCipher-level encryption not added; relies on iOS file protection |
@@ -30,7 +30,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M5.01 | Context envelope + routing | UNIT | 31ce3b6, 9b3f4f0 | envelope tests; explanatory questions answer directly (regression for 11-29 misroute), live-state questions still route; 115 core tests | on-device confirmation pending |
 | M5.04 | Claude Code Mac sessions | LIVE (Mac) / SOURCE (phone) | 16a497b, 3d7bc5d | gateway live test: 2nd turn recalled 1st-turn context in one session | phone → paired Mac gateway end-to-end not yet run (needs MacGateway app running + pairing) |
 | M5.06–M5.08 | Executable plan loop | UNIT | 3cd94d7, 0c6ced3 | 19 checks: loop-back, budgets, frozen end condition, crash reconcile without duplicate effect, step mode | real job dispatch per card (Stella / Mac agent session) |
-| M6.03–M6.05 | Board/Map bound to run events | UNIT + SOURCE (device build installed) | 0c6ced3 | step mode + per-card projection (7 new checks, 19 total); Board run columns, verdict controls, budget readout; Map node state from the same log | on-device screenshot with a saved plan pending; steps are owner verdicts, automatic dispatch of cards to Stella/agents not yet wired |
+| M6.03–M6.05 | Board/Map bound to run events | DEVICE (Board) / UNIT | 0c6ced3, c6e6e38 | `evidence/20261129-2031-device/4b-board.png` (project column, plan-ordered cards) and `4c-board-run.png` (pass, pass, fail evaluation → back to Execution, visit 2, steps 4/24, loops 1/4); runner hardening + full workflow: 30 checks | Map run colouring not captured on device; card dispatch to Claude Code sessions not wired; voice editing of cards via Plan Studio only |
 | M6 Multi-Terminal | Real sessions in columns | SOURCE | 3d7bc5d | `.agent` panes render streamed Claude Code transcript | device/simulator run with paired Mac |
 | M8.07 | Quickhack scans gated + audited | UNIT | ef99ede | checkLocal: wildcard forbid blocks, decisions in audit chain (48 Authority checks) | voice authoring/versioning (M8.04–M8.06) open |
 | M4, A07/A09 live, ARC adapter | ARC | BLOCKED | — | — | **Owner: ARC authorization hold** |
@@ -38,7 +38,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
 ## Verification commands (all green at 3d7bc5d)
-- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 60 checks, graph executor 19 checks
+- `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 60 checks, graph executor 30 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test` (+ `NETRUNNER_LIVE_CLAUDE=1` for live session test)
 - Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
