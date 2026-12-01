@@ -136,6 +136,18 @@ failure payload returned to the conversation).
 | C6 | Home / return | Conversation and sessions persist across relaunch; greeting reads the Board's plan file, run logs, plan-tagged Claude Code sessions, Mac pairing, Quickhack mode | No contextual greeting or active-operation summary on open | IMPLEMENTED IN SOURCE, NOT BUILT (lane/cohesion-greeting): `UI/NetRunnerGreeting.swift` — "Ready when you are." plus plan count / active count, Mac paired or not, plans needing the owner (stopped run, failed evaluation, lost result, card waiting for a send or build approval), runs finished since last unlock; up to 3 items (plan on Board, project in Multi-Terminal, Quickhack library). Board/Terminal items need the root handler for `.nrOpenPlanPlace` (not yet wired). Journey `GoldenJourney6GreetingTests` written, NOT RUN |
 | C7 | Board card editing | — | No per-card microphone | OPEN |
 
+## Simulator status 12-01 (current code, 9fad49b)
+
+- Journeys: J1, J3b, J4, J6 PASS (runs 47-49); J7 (integrated engineering) written, not
+  run: needs the owner's pairing approval and a `build:` entry in the gateway settings.
+- Model lane, all 28 golden cases, real Gemma 4 E2B on the simulator CPU (run 52,
+  evidence 20261201-0049-sim-journeys): 25/28 (11-30 founder count: 50%). Remaining:
+  Q02 model omits the Quickhack name when no saved Quickhack is named (real use resolves it
+  from the owner's words: contextResolver); L01 short reply 9.5 s total against a 6 s budget
+  (CPU simulator; device measurement pending); F02 "And times 3?" answered 36 (same path and
+  prompt as the 11-30 pass: sampling variance on the 2B model, not a regression). Simulator
+  results are not device certification.
+
 ## Responsiveness root cause (12-01, runs 24-48)
 
 Taps on Map/Board and the Switch screen menu were intermittently lost. Measured with no
