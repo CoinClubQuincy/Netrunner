@@ -1149,7 +1149,7 @@ private struct NRCardVoiceSheet: View {
                     }
                 }
                 Section {
-                    NRSpokenField(node == nil ? "New step" : "New instruction", text: $draft, multiline: true)
+                    NRSpokenField(node == nil ? "New step" : "New instruction", text: $draft, multiline: true, pasteIcon: false)
                         .disabled(locked)
                     PasteButton(payloadType: String.self) { values in
                         guard let value = values.first else { return }

@@ -51,15 +51,19 @@ struct NRSpokenField: View {
     var multiline: Bool = false
     /// Exact values (URLs, identifiers): paste first; speech still allowed for review.
     var exact: Bool = false
+    /// Off where the form already offers a system PasteButton (no clipboard prompt), so the
+    /// field doesn't show a second paste control.
+    var pasteIcon: Bool = true
 
     @ObservedObject private var speech = NRSpeech.shared
     @State private var id = UUID()
 
-    init(_ title: String, text: Binding<String>, multiline: Bool = false, exact: Bool = false) {
+    init(_ title: String, text: Binding<String>, multiline: Bool = false, exact: Bool = false, pasteIcon: Bool = true) {
         self.title = title
         self._text = text
         self.multiline = multiline
         self.exact = exact
+        self.pasteIcon = pasteIcon
     }
 
     private var listening: Bool { speech.activeField == id }
@@ -86,8 +90,10 @@ struct NRSpokenField: View {
                 if !text.isEmpty && !listening {
                     icon("xmark", "Clear \(title)") { text = "" }
                 }
-                icon("doc.on.clipboard", "Paste into \(title)") {
-                    if let s = UIPasteboard.general.string { text = String(s.prefix(multiline ? 8000 : 2000)) }
+                if pasteIcon {
+                    icon("doc.on.clipboard", "Paste into \(title)") {
+                        if let s = UIPasteboard.general.string { text = String(s.prefix(multiline ? 8000 : 2000)) }
+                    }
                 }
                 if speech.available {
                     icon(listening ? "stop.fill" : "mic", listening ? "Stop" : "Speak \(title)", tint: listening ? Theme.accent : nil) {
