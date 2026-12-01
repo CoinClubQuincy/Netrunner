@@ -44,6 +44,7 @@
 		41D5F6BA01C2365F10D7C4EA /* LiveSkillCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83C97FEEC133F40BDEFBD9AE /* LiveSkillCall.swift */; };
 		42C98281CDF93BA47D0FC59D /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		43DD7FAECE6EEBA9D504D3D5 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
+		445D2504D12966973ECF066F /* NetRunnerGreeting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A4F25B3371B58979453F0F /* NetRunnerGreeting.swift */; };
 		44E858BC1F79BDD31F923BBC /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		4520FCCF19856E7E3FBF0B86 /* GoldenJourney4QuickhackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F01E455652D33C8B14715CD /* GoldenJourney4QuickhackTests.swift */; };
 		45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */; };
@@ -73,6 +74,7 @@
 		6E2B3C4D5F607182A0B56789 /* ConversationMemoryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E2B3C4D5F607182A0B12345 /* ConversationMemoryPolicy.swift */; };
 		6ED70A065D44870C4B10BC01 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		70A9AFA85FC91F00D3E00387 /* OrbBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA48303BA25916A3A431EDE6 /* OrbBackgroundView.swift */; };
+		73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */; };
 		745A7E013847DAA5CE33C666 /* GoldenJourney1StellaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748EDEE049F320CB3A7ECCF2 /* GoldenJourney1StellaTests.swift */; };
 		758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B5553BA25D009855421D7 /* InterruptedReply.swift */; };
 		75B6A38E38D7429795584C55 /* GoldenProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */; };
@@ -350,6 +352,7 @@
 		38FC1001EB728212335AC141 /* PhoneClaw.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PhoneClaw.entitlements; sourceTree = "<group>"; };
 		3F01E455652D33C8B14715CD /* GoldenJourney4QuickhackTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney4QuickhackTests.swift; sourceTree = "<group>"; };
 		408F2AE98EA54717A74FA4B1 /* PhoneClaw.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhoneClaw.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		43A4F25B3371B58979453F0F /* NetRunnerGreeting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NetRunnerGreeting.swift; sourceTree = "<group>"; };
 		4628E2A5FD49247E1D6BE283 /* ResponseUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ResponseUI.swift; path = UI/ResponseUI.swift; sourceTree = SOURCE_ROOT; };
 		47E678E09229A24D28062EC9 /* StellaQuickhackTools.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StellaQuickhackTools.swift; sourceTree = "<group>"; };
 		4C6AFD1F120C257A011C6FFA /* AuthorityModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthorityModels.swift; path = Authority/AuthorityModels.swift; sourceTree = SOURCE_ROOT; };
@@ -544,6 +547,7 @@
 		F5ED928BF14864713A9A9D16 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F73C9FFB0EEDE520F2885102 /* OrbSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OrbSceneView.swift; path = Live/UI/LiveOrb/OrbSceneView.swift; sourceTree = SOURCE_ROOT; };
 		F8D921B323B9D6342A22A29E /* LiveAudioIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveAudioIO.swift; path = Live/Audio/LiveAudioIO.swift; sourceTree = SOURCE_ROOT; };
+		FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney6GreetingTests.swift; sourceTree = "<group>"; };
 		FE54FE54FE54FE54FE540002 /* WebFreshness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebFreshness.swift; sourceTree = "<group>"; };
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		LANBINDING0000000000101 /* LANBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANBinding.swift; path = LLM/Backends/Remote/LANBinding.swift; sourceTree = SOURCE_ROOT; };
@@ -790,6 +794,7 @@
 				3F01E455652D33C8B14715CD /* GoldenJourney4QuickhackTests.swift */,
 				84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */,
 				F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */,
+				FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */,
 			);
 			name = UITests;
 			path = UITests;
@@ -1037,6 +1042,7 @@
 				7B7BA907F15144ED95A346E2 /* StellaHexagon.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */,
 				51FE67F1F0ACC5A7F1ED79AC /* NetRunnerQuickhackHex.swift */,
+				43A4F25B3371B58979453F0F /* NetRunnerGreeting.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -1547,6 +1553,7 @@
 				BB2000000000000000000102 /* PromptLocale.swift in Sources */,
 				4D3617319B381E32A6B02798 /* NetRunnerQuickhackHex.swift in Sources */,
 				247CDCA10F73F40BA5153EC2 /* StellaQuickhackTools.swift in Sources */,
+				445D2504D12966973ECF066F /* NetRunnerGreeting.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1571,6 +1578,7 @@
 				4520FCCF19856E7E3FBF0B86 /* GoldenJourney4QuickhackTests.swift in Sources */,
 				4B33BAAB1603A45EC9B7E331 /* ModelLaneGoldenTests.swift in Sources */,
 				51C2CC40EAB2464B3C56F512 /* GoldenJourney3bCardVoiceTests.swift in Sources */,
+				73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

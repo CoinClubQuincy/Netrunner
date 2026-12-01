@@ -1867,6 +1867,15 @@ struct StellaBriefingSummary {
 
     var latestActivity: Date? { activity.max() }
 
+    /// Something worth a line of its own: unreadable data, or activity newer than the last
+    /// unlock (any saved activity when there is no previous unlock). The quiet case is left to
+    /// the greeting ("Ready when you are.") on Stella's opening.
+    var reportsNews: Bool {
+        if dataUnavailable { return true }
+        guard let previousUnlock else { return !activity.isEmpty }
+        return activity.contains { $0 > previousUnlock }
+    }
+
     var headline: String {
         if dataUnavailable { return "Some saved activity couldn’t be read." }
         guard let previousUnlock else {
@@ -1919,21 +1928,31 @@ struct StellaBriefingView: View {
         return summary.headline
     }
 
+    /// On the opening (not the compact re-entry line) the greeting carries the quiet case, so
+    /// the briefing sentence appears only when it reports something.
+    private var showsSentence: Bool { compact || ((loaded || dataUnavailable) && summary.reportsNews) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(sentence)
-                    .font(.body)
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let dismissBriefing {
-                    Button(action: dismissBriefing) {
-                        Image(systemName: "xmark")
-                            .frame(width: 44, height: 44)
-                            .foregroundStyle(Theme.textSecondary)
+            if !compact {
+                NRGreetingCard()
+                    .padding(.bottom, 6)
+            }
+            if showsSentence {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(sentence)
+                        .font(.body)
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let dismissBriefing {
+                        Button(action: dismissBriefing) {
+                            Image(systemName: "xmark")
+                                .frame(width: 44, height: 44)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss briefing")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss briefing")
                 }
             }
             featuredActivity
