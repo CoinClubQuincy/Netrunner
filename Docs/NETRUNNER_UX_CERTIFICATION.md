@@ -292,3 +292,6 @@ Tour evidence: `~/reports/netrunner-device/evidence/20261201-0206-sim-journeys` 
 - FIXED naming: the menu, drawer and sheet said "Quickhack" while the greeting said "Quickhacks". It is "Quickhacks" everywhere now.
 - FIXED History: titles were cut mid-word at 24 characters. They now end at a whole word (up to 32 characters) with an ellipsis. This applies to new conversations; stored titles are unchanged.
 - OPEN (minor): sheet dismissal wording differs: Settings "Done", Quickhacks "Close", History "×".
+- FIXED card editor (round 2): two paste controls side by side. Only the system Paste button remains (it needs no clipboard prompt). Run 55: J3b PASS.
+- FIXED Runs sheet (round 2): an undivided wall of links with raw IDs. It is now one card per run with a status header, step icons, only the actions that currently apply, and a More menu. Runs 56–57: ScreenTour, J4 PASS (evidence `20261201-0305-sim-journeys`).
+- OPEN (content): Quickhack results in Multi-Terminal/Stella print raw network fields ("constrained no; dns no; …"). The tool's summary wording needs a plain-language pass.
