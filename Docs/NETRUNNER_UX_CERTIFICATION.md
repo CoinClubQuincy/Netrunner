@@ -297,3 +297,5 @@ Tour evidence: `~/reports/netrunner-device/evidence/20261201-0206-sim-journeys` 
 - OPEN (content): Quickhack results in Multi-Terminal/Stella print raw network fields ("constrained no; dns no; …"). The tool's summary wording needs a plain-language pass.
 - FIXED Quickhack results (round 3): raw network fields and byte counts replaced by plain words. The raw output remains as evidence. Run 59: J4 PASS with the new "GB free" assertion. Run 58: J1 and ScreenTour PASS.
 - BY DESIGN: the Quickhacks sheet's "Close" also stops running tools, so it is worded differently from Settings' "Done".
+- FIXED Settings › Accounts & Integrations (round 4): the screen had three headers (Settings back, its own "Skills" bar, a bottom Done bar). It now has one, titled to match. Run 61 PASS.
+- FIXED Settings › Operations Journal (round 4): a narrow raw column, now in the grouped style with tiered text. All eight Settings sub-screens are toured (`testSettingsTour`, evidence `20261201-0427-sim-journeys`).
