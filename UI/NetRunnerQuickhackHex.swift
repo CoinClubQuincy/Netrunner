@@ -40,6 +40,15 @@ struct NRQuickhackHexLibrary: View {
             // element's frame (4.14, J4 runs 15 and 22). Each tile is its own element with its
             // own hexagon frame.
             LazyVGrid(columns: columns, spacing: 8) {
+                // Create comes first: at the end of a long lazy grid it was never on screen.
+                createTile
+                    .onTapGesture { onPrompt(NRStellaPrompt.createQuickhack) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onPrompt(NRStellaPrompt.createQuickhack) }
+                    .accessibilityLabel("Create Quickhack")
+                    .accessibilityIdentifier("quickhack.create")
+                    .accessibilityHint("Opens Stella to create one by voice")
                 ForEach(saved) { q in
                     tile(q)
                         .onTapGesture { selected = q }
@@ -50,14 +59,6 @@ struct NRQuickhackHexLibrary: View {
                         .accessibilityIdentifier("quickhack.hex")
                         .accessibilityHint(Self.hint(q))
                 }
-                createTile
-                    .onTapGesture { onPrompt(NRStellaPrompt.createQuickhack) }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { onPrompt(NRStellaPrompt.createQuickhack) }
-                    .accessibilityLabel("Create Quickhack")
-                    .accessibilityIdentifier("quickhack.create")
-                    .accessibilityHint("Opens Stella to create one by voice")
             }
             .accessibilityElement(children: .contain)
             if !message.isEmpty {
