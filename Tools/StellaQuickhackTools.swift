@@ -274,6 +274,7 @@ enum StellaQuickhackTools {
     /// Plain words for a check result: the "result" field of the observation's JSON when
     /// present, otherwise the text itself, kept short.
     static func readable(_ output: String) -> String {
+        if let plain = StellaResultWording.plain(output) { return plain }
         if let start = output.firstIndex(of: "{"),
            let obj = try? JSONSerialization.jsonObject(with: Data(output[start...].utf8)) as? [String: Any],
            let result = obj["result"] as? String, !result.isEmpty {

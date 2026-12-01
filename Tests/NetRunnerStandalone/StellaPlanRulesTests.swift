@@ -248,6 +248,21 @@ enum StellaPlanRuleTests {
             _ = try StellaQuickhack(name: "Mixed", workflow: StellaWorkflowTemplate(sourceTitle: "x", nodes: [shapeNodes[0]], edges: []))
             require(false, "invalid template cannot be saved")
         } catch { print("PASS: invalid template cannot be saved") }
+        require(StellaResultWording.plain("Phone available storage bytes (OS estimate): 13649092608") == "14 GB free (OS estimate)",
+                "storage bytes read as GB")
+        require(StellaResultWording.plain("Phone available storage bytes (OS estimate): 2500000000") == "2.5 GB free (OS estimate)",
+                "small storage keeps one decimal")
+        let net = #"{"constrained":false,"dns":false,"expensive":false,"interfaces":["wifi"],"ipv4":false,"ipv6":false,"note":"OS path state","status":"satisfied"}"#
+        require(StellaResultWording.plain(net) == "Connected over Wi-Fi; internet not verified", "network path in plain words")
+        let metered = #"{"constrained":true,"expensive":true,"interfaces":["cellular"],"status":"satisfied"}"#
+        require(StellaResultWording.plain(metered) == "Connected over cellular (Low Data Mode, metered); internet not verified",
+                "network notes")
+        require(StellaResultWording.plain(#"{"status":"unsatisfied","interfaces":[]}"#) == "No network connection", "no network")
+        require(StellaResultWording.plain("2026-12-01T00:43:26-07:00") == nil, "unknown results are left alone")
+        require(StellaResultWording.plain(#"{"ok":true}"#) == nil, "other JSON is left alone")
+        require(StellaResultWording.plain(#"{"success":true,"status":"succeeded","result":"Phone available storage bytes (OS estimate): 5"}"#) == nil,
+                "a tool envelope is not mistaken for a network path")
+        print("PASS: check results in plain words")
         print("PASS: Stella plan rule checks")
     }
 }

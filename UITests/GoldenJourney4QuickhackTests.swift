@@ -55,6 +55,7 @@ final class GoldenJourney4QuickhackTests: NRJourney {
         log.append("  run reply: " + String(reply.prefix(240)))
         XCTAssertTrue(reply.contains("Ran '\(name)' revision 2"), "confirmation runs revision 2")
         XCTAssertTrue(reply.contains("Clock:"), "run reports each check")
+        XCTAssertTrue(reply.contains("GB free"), "storage is reported in plain words")
         XCTAssertFalse(reply.contains("{\""), "results are plain words, not JSON")
         step("activated")
 

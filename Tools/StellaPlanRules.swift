@@ -433,3 +433,35 @@ enum StellaPlanRules {
         !records.isEmpty && records.allSatisfy { $0.state == .succeeded }
     }
 }
+
+/// Plain words for known phone-check results (storage bytes, network path JSON). The raw
+/// output stays in the run record as evidence; this is only what Stella says and shows.
+enum StellaResultWording {
+    static func plain(_ text: String) -> String? {
+        let storagePrefix = "Phone available storage bytes (OS estimate): "
+        if text.hasPrefix(storagePrefix), let bytes = Int64(text.dropFirst(storagePrefix.count)) {
+            let gb = Double(bytes) / 1_000_000_000
+            return String(format: gb >= 10 ? "%.0f GB free" : "%.1f GB free", gb) + " (OS estimate)"
+        }
+        guard let start = text.firstIndex(of: "{"),
+              let obj = try? JSONSerialization.jsonObject(with: Data(text[start...].utf8)) as? [String: Any],
+              let status = obj["status"] as? String,
+              ["satisfied", "unsatisfied", "requires_connection", "unknown"].contains(status),
+              obj["interfaces"] != nil || obj["note"] != nil, obj["result"] == nil
+        else { return nil }   // not a network path (e.g. a tool envelope with its own status)
+        let names = ["wifi": "Wi-Fi", "cellular": "cellular", "ethernet": "Ethernet", "loopback": "loopback", "other": "another interface"]
+        let interfaces = ((obj["interfaces"] as? [String]) ?? []).filter { $0 != "loopback" }.map { names[$0] ?? $0 }
+        switch status {
+        case "satisfied":
+            var line = interfaces.isEmpty ? "Connected" : "Connected over " + interfaces.joined(separator: " and ")
+            var notes: [String] = []
+            if obj["constrained"] as? Bool == true { notes.append("Low Data Mode") }
+            if obj["expensive"] as? Bool == true { notes.append("metered") }
+            if !notes.isEmpty { line += " (" + notes.joined(separator: ", ") + ")" }
+            return line + "; internet not verified"
+        case "unsatisfied": return "No network connection"
+        case "requires_connection": return "Network needs a connection to be started"
+        default: return "Network state unknown"
+        }
+    }
+}
