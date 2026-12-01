@@ -11,4 +11,20 @@ enum InterruptedReply {
         return content.replacingOccurrences(of: "▍", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    /// Drops each interrupted exchange (the note and the unanswered user turn before it)
+    /// from what the model sees. A reply that merely quotes the note is kept.
+    static func modelHistory<M>(_ messages: [M], isUser: (M) -> Bool, isAssistant: (M) -> Bool,
+                                content: (M) -> String) -> [M] {
+        var out: [M] = []
+        out.reserveCapacity(messages.count)
+        for message in messages {
+            if isAssistant(message), content(message) == note {
+                if let last = out.last, isUser(last) { out.removeLast() }
+                continue
+            }
+            out.append(message)
+        }
+        return out
+    }
 }

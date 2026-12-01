@@ -520,7 +520,7 @@ extension AgentEngine {
         // - Planner 入参用 LIGHT prompt (它内部只取 system block, 大 agent prompt
         //   会让 plan JSON 翻车 — E4B 在 3.6K char 输入下截断).
         // - 落回单 skill streaming 用 agent prompt (含 preloaded SKILL body, 能调 tool).
-        let basePriorHistory = Array(messages.dropLast().suffix(historyDepth))
+        let basePriorHistory = Array(ChatMessage.modelHistory(Array(messages.dropLast())).suffix(historyDepth))
         // M2.09: Local Authority facts for this turn only (after routing; history and
         // the saved message keep the owner's exact words, so the delta cache is intact).
         // Plus Stella's own situation (capabilities, Mac, plans, runs) so she can answer

@@ -15,4 +15,26 @@ final class InterruptedReplyRepairTests: XCTestCase {
         XCTAssertFalse(InterruptedReply.isBlank(isAssistant: true, content: "", hasSkill: false, hasMedia: true))
         XCTAssertFalse(InterruptedReply.isBlank(isAssistant: false, content: "", hasSkill: false, hasMedia: false))
     }
+
+    private typealias Turn = (role: String, text: String)
+    private func seen(_ turns: [Turn]) -> [String] {
+        InterruptedReply.modelHistory(turns, isUser: { $0.role == "user" },
+                                      isAssistant: { $0.role == "assistant" }, content: { $0.text }).map(\.text)
+    }
+
+    func testModelHistoryDropsInterruptedExchangesOnly() {
+        let note = InterruptedReply.note
+        let history: [Turn] = [
+            ("user", "ARE YOU WORKING"), ("assistant", note),
+            ("user", "HELLO STELLA"), ("assistant", "Hello! How can I help you today?"),
+            ("user", "Summarize that in three points."), ("assistant", note),
+            ("user", "What information can you recall"),
+        ]
+        XCTAssertEqual(seen(history), ["HELLO STELLA", "Hello! How can I help you today?", "What information can you recall"])
+    }
+
+    func testModelHistoryKeepsRepliesThatMerelyMentionTheNote() {
+        let history: [Turn] = [("user", "Recall?"), ("assistant", "The previous response said \(InterruptedReply.note)")]
+        XCTAssertEqual(seen(history).count, 2)
+    }
 }

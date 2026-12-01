@@ -76,4 +76,13 @@ extension ChatMessage {
             return repaired
         }
     }
+
+    /// History the model sees: interrupted exchanges (the placeholder note and the
+    /// unanswered user turn before it) are left out, so Stella never treats her own
+    /// "(No reply …)" note as something she said (device finding 12-01). The chat on
+    /// screen keeps both.
+    static func modelHistory(_ messages: [ChatMessage]) -> [ChatMessage] {
+        InterruptedReply.modelHistory(messages, isUser: { $0.role == .user },
+                                      isAssistant: { $0.role == .assistant }, content: { $0.content })
+    }
 }
