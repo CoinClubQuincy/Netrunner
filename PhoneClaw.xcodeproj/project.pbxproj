@@ -78,6 +78,7 @@
 		6ED70A065D44870C4B10BC01 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		70A9AFA85FC91F00D3E00387 /* OrbBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA48303BA25916A3A431EDE6 /* OrbBackgroundView.swift */; };
 		73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */; };
+		5C7E0A11B2D34F6A8E9C0D12 /* ScreenTourTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */; };
 		745A7E013847DAA5CE33C666 /* GoldenJourney1StellaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748EDEE049F320CB3A7ECCF2 /* GoldenJourney1StellaTests.swift */; };
 		758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B5553BA25D009855421D7 /* InterruptedReply.swift */; };
 		75B6A38E38D7429795584C55 /* GoldenProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */; };
@@ -554,6 +555,7 @@
 		F73C9FFB0EEDE520F2885102 /* OrbSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OrbSceneView.swift; path = Live/UI/LiveOrb/OrbSceneView.swift; sourceTree = SOURCE_ROOT; };
 		F8D921B323B9D6342A22A29E /* LiveAudioIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveAudioIO.swift; path = Live/Audio/LiveAudioIO.swift; sourceTree = SOURCE_ROOT; };
 		FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney6GreetingTests.swift; sourceTree = "<group>"; };
+		5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenTourTests.swift; sourceTree = "<group>"; };
 		FE54FE54FE54FE54FE540002 /* WebFreshness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebFreshness.swift; sourceTree = "<group>"; };
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		LANBINDING0000000000101 /* LANBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANBinding.swift; path = LLM/Backends/Remote/LANBinding.swift; sourceTree = SOURCE_ROOT; };
@@ -801,6 +803,7 @@
 				84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */,
 				F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */,
 				FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */,
+				5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */,
 				B621246481E1AC8E1C378F2B /* PairMacTests.swift */,
 				3FEAEAD3147A78EEE7E32484 /* GoldenJourney7EngineeringTests.swift */,
 			);
@@ -1589,6 +1592,7 @@
 				4B33BAAB1603A45EC9B7E331 /* ModelLaneGoldenTests.swift in Sources */,
 				51C2CC40EAB2464B3C56F512 /* GoldenJourney3bCardVoiceTests.swift in Sources */,
 				73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */,
+				5C7E0A11B2D34F6A8E9C0D12 /* ScreenTourTests.swift in Sources */,
 				5F2D154ADCBFF0A04606DFAB /* PairMacTests.swift in Sources */,
 				5D4C4A354E5F16B11C0C9B14 /* GoldenJourney7EngineeringTests.swift in Sources */,
 			);
