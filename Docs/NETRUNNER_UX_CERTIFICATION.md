@@ -49,7 +49,7 @@ How to run
 |---|---|---|---|---|
 | 3.01 | Voice → Stella creates a plan | PASS 11-30 (pasted text; plan saved, 1 skill, no Mac tool) | FAIL 11-30 (tool not exposed; fixed 56057ba, retest) | sim 20261130-1556 |
 | 3.02 | Board shows start / middle / end | PASS 11-30 (column: start, 2 steps, evaluation, protected end) | NOT RUN | sim 20261130-1556 |
-| 3.03 | Edit a card by voice; add a plan | NOT RUN | NOT RUN | |
+| 3.03 | Edit a card by voice; add a plan | NOT RUN — implemented in source 11-30, not built (per-card mic `card.mic`, Add step, protected-end confirmation; GoldenJourney3bCardVoiceTests) | NOT RUN | |
 | 3.04 | Map mirrors the Board | PASS 11-30 (new plan node under Plans on Map; same plan on Board) | NOT RUN | sim 20261130-1556 |
 | 3.05 | Authorize scope once (Face ID) | NOT RUN | NOT RUN | |
 | 3.06 | Run automatically | NOT RUN | NOT RUN | |
