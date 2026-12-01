@@ -4,6 +4,9 @@ import SwiftUI
 
 struct SkillsManagerView: View {
     @Bindable var engine: AgentEngine
+    /// Pushed inside Settings: the navigation bar is the header, so the panel's own top and
+    /// bottom bars (close, title, Done) are left out.
+    var embedded: Bool = false
     @Environment(\.dismiss) private var dismiss
     @State private var expandedSkills: Set<String> = []
     @State private var activeInfoTopic: SkillsInfoTopic?
@@ -15,7 +18,7 @@ struct SkillsManagerView: View {
             Theme.bg.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                topBar
+                if !embedded { topBar }
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 34) {
@@ -27,7 +30,7 @@ struct SkillsManagerView: View {
                 }
                 .scrollIndicators(.hidden)
 
-                bottomBar
+                if !embedded { bottomBar }
             }
 
             if let topic = activeInfoTopic {
@@ -41,6 +44,15 @@ struct SkillsManagerView: View {
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 .zIndex(10)
+            }
+        }
+        .navigationTitle(embedded ? "Accounts & Integrations" : "")
+        .toolbar {
+            if embedded {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { engine.reloadSkills() } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("Reload skills")
+                }
             }
         }
     }
