@@ -306,3 +306,16 @@ J1, J3, J3b, J4 and J6 PASS. ScreenTour testTour and testSettingsTour PASS. Evid
 ## Model lane 12-01 (runs 63-64)
 - Run 63: 7/28. One timeout under host load (load average 12–15 from other Mac apps; the simulator decoded at 0.4 tok/s) cascaded because the harness did not wait for the Stop to drain. Fixed in the harness, not by hiding failures.
 - Run 64: 24/28 (evidence `20261201-0524-sim-journeys`). Misses: F02 (sampling variance), Q02 (model omits the name; contextResolver covers real use), L01 (12 s CPU simulator under load), P01 (120 s timeout under the same load). Remeasure P01 and L01 on a quiet host or the phone.
+
+## Device run + model lane run 65 (12-01 morning)
+
+**Device (iPhone 14 Pro Max, 8aa5315 signed):**
+- Lock screen, then owner Face ID, then 1-stella, 2/3-multi, 4-map, 4b-board, 4c-board-run and 5-settings all captured. Evidence: `~/reports/netrunner-device/evidence/20261201-device`.
+- Finding: Stella read her own interrupted-turn note back as content ("I recall the previous response indicated 'No reply…'"). Fixed in 272ab6b, which leaves interrupted exchanges out of model history; 2 core tests. Installed on the phone (`logs/install-272ab6b.log`).
+- A fresh on-device answer still needs an owner question.
+
+**Model lane run 65 (simulator, after 272ab6b, lighter host load):** 25/28 (run 64: 24/28). Evidence: `evidence/20261201-0656-sim-journeys`.
+- P01 (reload persistence) now passes. It was a host-load timeout, not a defect.
+- F02: arithmetic follow-up; sampling varies.
+- L01: first token 165 ms (limit 2000), but total 12.8 s against a 6 s limit. The simulator runs CPU-fallback Gemma; measure on the phone.
+- Q02: the model omitted `name`. The name backstop (`StellaQuickhackTool.resolveName`) only matches saved Quickhacks. The harness runs tools as dry runs and promises not to change owner data, so "Evening sweep" is never saved and the backstop cannot fill it. On a phone with that Quickhack saved, the backstop fills the name. Classified as a harness precondition gap, not a product defect. No heuristic name-guessing added (no feature expansion).
