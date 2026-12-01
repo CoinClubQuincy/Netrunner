@@ -138,10 +138,19 @@ class NRJourney: XCTestCase {
 
     /// Opens a screen from the Stella header menu ("Switch screen"), retrying until the menu shows.
     func openScreen(_ title: String) {
+        // Work screens' menu items carry ids; a bare title can also match other buttons
+        // (e.g. the header's "Stella" page toggle, run 30).
+        let byID = app.buttons["nav.screen." + title]
         let item = app.buttons[title]
         for _ in 0..<3 {
-            app.buttons["Switch screen"].tap()
-            if item.waitForExistence(timeout: 5) { item.tap(); return }
+            app.buttons["Switch screen"].firstMatch.tap()
+            // Menu items can report no activation point while plainly on screen (runs 33-34):
+            // tap the item's frame centre once the menu has settled.
+            for e in [byID, item] where e.waitForExistence(timeout: 3) {
+                usleep(600_000)
+                if e.isHittable { e.tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+                return
+            }
         }
         XCTFail("could not open \(title) from the Switch screen menu")
     }
@@ -153,6 +162,7 @@ class NRJourney: XCTestCase {
         let board = app.buttons["Board"]
         XCTAssertTrue(board.waitForExistence(timeout: 10), "Board control")
         let shown = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'board.'")).firstMatch
+        log.append("Board matches: \(app.buttons.matching(identifier: "Board").count) frame \(board.frame) hittable \(board.isHittable)")
         for _ in 0..<3 {
             board.tap()
             if shown.waitForExistence(timeout: 4) || app.staticTexts["No saved plans"].exists { return }

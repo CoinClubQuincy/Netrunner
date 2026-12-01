@@ -92,10 +92,13 @@ final class GoldenJourney6GreetingTests: NRJourney {
 
     /// Work screens show the navigation button in their bar; the drawer's first row is Stella.
     private func backToStella() {
+        // The drawer's Stella row by id: "Stella" alone also matches the header's page
+        // toggle (run 30), and XCUITest taps on the system Switch screen menu are not
+        // reliably delivered (runs 34-35; the menu itself is checked in openScreen uses).
         let nav = app.buttons["Open navigation"].firstMatch
         XCTAssertTrue(nav.waitForExistence(timeout: 10))
         nav.tap()
-        let stella = app.buttons["Stella"].firstMatch
+        let stella = app.buttons["drawer.Stella"]
         XCTAssertTrue(stella.waitForExistence(timeout: 5))
         stella.tap()
         XCTAssertTrue(app.staticTexts["stella.greeting"].waitForExistence(timeout: 10), "greeting shows again")
