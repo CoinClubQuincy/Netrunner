@@ -332,8 +332,28 @@ struct NetRunnerSetupView: View {
     }
 }
 
+/// Owns the session's engine. `@State var engine = AgentEngine()` evaluated its initializer on
+/// every parent body pass (SwiftUI keeps only the first value), and the discarded engines'
+/// set-up invalidated the parent again: the whole tree re-rendered ~36 times a second while
+/// idle, stalling the main thread and dropping taps (runs 24-45, measured without XCUITest).
+/// The engine is now created once per unlock.
 struct NetRunnerUnlockedRoot: View {
-    @State private var engine = AgentEngine()
+    @State private var engine: AgentEngine?
+
+    var body: some View {
+        Group {
+            if let engine {
+                NetRunnerUnlockedContent(engine: engine)
+            } else {
+                Theme.bg.ignoresSafeArea()
+            }
+        }
+        .task { if engine == nil { engine = AgentEngine() } }
+    }
+}
+
+struct NetRunnerUnlockedContent: View {
+    let engine: AgentEngine
     @AppStorage("netrunner.setup.completed") private var completed = false
     @State private var finished = false
 
@@ -350,6 +370,7 @@ struct NetRunnerUnlockedRoot: View {
         .task {
             guard completed else { return }
             #if DEBUG && targetEnvironment(simulator)
+            NRHangWatch.start()
             // Live-model simulator journeys (launch argument -NRNewConversation YES) start from a
             // clean conversation so earlier runs' turns can't steer the model. Old conversations
             // stay saved in the drawer.
