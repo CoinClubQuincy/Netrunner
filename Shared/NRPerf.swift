@@ -44,3 +44,30 @@ enum NRPerf {
         }
     }
 }
+
+#if DEBUG
+/// Debug-only main-thread hang detector: a background thread pings the main queue and records
+/// stalls over 250 ms as `main.hang` marks (taps arriving during a stall are dropped; runs 24-36).
+enum NRHangWatch {
+    private static var started = false
+    static func start() {
+        guard !started else { return }
+        started = true
+        let thread = Thread {
+            while true {
+                let sem = DispatchSemaphore(value: 0)
+                let t0 = DispatchTime.now()
+                DispatchQueue.main.async { sem.signal() }
+                if sem.wait(timeout: .now() + .milliseconds(250)) == .timedOut {
+                    sem.wait()
+                    let ms = (DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1_000_000
+                    NRPerf.mark("main.hang", "ms=\(ms)")
+                }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+        }
+        thread.qualityOfService = .utility
+        thread.start()
+    }
+}
+#endif

@@ -241,9 +241,12 @@ struct NetRunnerRoot: View {
                 }
             }
             .onChange(of: boardPlanID) { _, id in if let id { directoryProjectID = id } }
-            // Diagnostics: Board taps that don't stick (runs 24-27).
+            // Navigation trace marks (perf log).
             .onChange(of: cyberdeckView) { old, new in NRPerf.mark("nav.cyberdeck_view", "\(old)->\(new)") }
-            .onAppear { NRPerf.mark("nav.root_appear", "mode=\(mode)") }
+            .onAppear {
+                NRPerf.mark("nav.root_appear", "mode=\(mode)")
+            }
+
     }
 
     private var rootBody: some View {
@@ -383,6 +386,7 @@ struct NetRunnerRoot: View {
                     Button { setMode(m) } label: {
                         Label(m.title, systemImage: m == mode ? "checkmark" : "")
                     }
+                    .accessibilityIdentifier("nav.screen.\(m.title)")
                 }
                 if quickhackEnabled {
                     Button { showQuickhack = true } label: { Label("Quickhacks", systemImage: "hexagon") }
@@ -476,6 +480,9 @@ struct NetRunnerRoot: View {
                                 .accessibilityLabel("Observation runs")
                         }
                         .padding(.horizontal, 14)
+                        // Map/Board stays on top of the Map: taps on Board were lost while the
+                        // Map laid out beneath it (runs 24-31).
+                        .zIndex(1)
                         if cyberdeckView == .board {
                             if let err = workspace.loadError {
                                 Text(err).font(.footnote).foregroundStyle(Theme.accent)
@@ -486,6 +493,8 @@ struct NetRunnerRoot: View {
                                         openNode: openBoardNode)
                         } else {
                             panes(wide: wide)
+                                .clipped()
+                                .contentShape(Rectangle())
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -620,6 +629,7 @@ struct NetRunnerRoot: View {
     }
 
     private func setMode(_ m: NRMode) {
+        NRPerf.mark("nav.mode", "\(mode)->\(m)")
         if m != mode {
             expanded = nil
             mapNodeID = nil
@@ -712,6 +722,7 @@ struct NetRunnerRoot: View {
                 .padding(.horizontal, 22).frame(height: 46)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
+        .accessibilityIdentifier("drawer." + title)
     }
 
     private func post(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: nil) }
@@ -1783,8 +1794,21 @@ struct NRWebGraph: View {
                     .onEnded { _ in basePan = pan }
             ))
             .overlay(alignment: .bottom) { if showsInspector { inspector } }
+            // Layout runs off the main thread: 280 O(n²) passes over ~45 nodes held the main
+            // thread long enough to drop taps on the Map/Board switch (runs 24-32).
+            .task(id: LayoutKey(topology: topology, size: size)) {
+                let ids = model.nodes.map { ($0.id, $0.kind == .center) }
+                let links = model.edges.map { ($0.a, $0.b) }
+                let t0 = Date()
+                let p = await Task.detached(priority: .userInitiated) {
+                    NRWebGraph.computeLayout(nodes: ids, edges: links, size: size)
+                }.value
+                guard !Task.isCancelled else { return }
+                NRPerf.mark("map.layout", "nodes=\(ids.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+                pos = p
+                revealSelection()
+            }
             .onAppear {
-                if pos.isEmpty { pos = layout(size) }
                 if let initialSelection {
                     select(initialSelection)
                     onInitialSelection?()
@@ -1792,8 +1816,6 @@ struct NRWebGraph: View {
                 revealSelection()
             }
             .onChange(of: selected) { _, _ in revealSelection() }
-            .onChange(of: topology) { _, _ in pos = layout(size) }
-            .onChange(of: size) { _, s in pos = layout(s) }
             .clipped()
         }
     }
@@ -1952,13 +1974,21 @@ struct NRWebGraph: View {
     }
 
     /// Deterministic force-directed layout, origin at the canvas center.
-    private func layout(_ size: CGSize) -> [String: CGPoint] {
-        let nodes = model.nodes
-        let edges = model.edges
+    private struct LayoutKey: Equatable {
+        let topology: Topology
+        let size: CGSize
+    }
+
+    nonisolated static func computeLayout(nodes rawNodes: [(String, Bool)], edges rawEdges: [(String, String)],
+                                          size: CGSize) -> [String: CGPoint] {
+        struct N { let id: String; let center: Bool }
+        struct E { let a: String; let b: String }
+        let nodes = rawNodes.map { N(id: $0.0, center: $0.1) }
+        let edges = rawEdges.map { E(a: $0.0, b: $0.1) }
         let span = max(120, min(size.width, size.height) * 0.38)
         var p: [String: CGPoint] = [:]
         for (i, n) in nodes.enumerated() {
-            if n.kind == .center { p[n.id] = .zero; continue }
+            if n.center { p[n.id] = .zero; continue }
             let a = Double(i) * 2.399963
             let r = span * CGFloat(0.35 + 0.65 * Double(i) / Double(max(1, nodes.count)))
             p[n.id] = CGPoint(x: CGFloat(cos(a)) * r, y: CGFloat(sin(a)) * r)
@@ -1986,7 +2016,7 @@ struct NRWebGraph: View {
                 f[e.a, default: .zero].x += dx / d * k; f[e.a, default: .zero].y += dy / d * k
                 f[e.b, default: .zero].x -= dx / d * k; f[e.b, default: .zero].y -= dy / d * k
             }
-            for n in nodes where n.kind != .center {
+            for n in nodes where !n.center {
                 var q = p[n.id]!
                 let fv = f[n.id] ?? .zero
                 q.x += max(-5, min(5, fv.x - q.x * 0.01))

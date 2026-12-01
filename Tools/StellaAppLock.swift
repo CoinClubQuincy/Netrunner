@@ -189,7 +189,15 @@ struct StellaLockedRoot: View {
                     .accessibilityLabel("NetRunner privacy screen")
             }
         }
-        .onAppear { lock.inspect() }
+        .onAppear {
+            lock.inspect()
+            #if DEBUG && targetEnvironment(simulator)
+            // Measurements without XCUITest attached (-NRTestUnlock YES -NRAutoUnlock YES).
+            if UserDefaults.standard.bool(forKey: "NRAutoUnlock") {
+                Task { try? await Task.sleep(nanoseconds: 800_000_000); await lock.unlock() }
+            }
+            #endif
+        }
         .onChange(of: lock.unlocked) { _, unlocked in
             if unlocked {
                 let d = UserDefaults.standard
