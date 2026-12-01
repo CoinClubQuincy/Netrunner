@@ -710,7 +710,7 @@ struct NetRunnerRoot: View {
             }
             row("History", on: false) { post(.nrOpenHistory) }
             row("Settings", on: false) { showSettings = true }
-            if quickhackEnabled { row("Quickhack", on: false) { showQuickhack = true } }
+            if quickhackEnabled { row("Quickhacks", on: false) { showQuickhack = true } }
             Spacer()
             row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }
@@ -1791,8 +1791,9 @@ struct NRWebGraph: View {
                     }
                 }
                 .allowsHitTesting(false)
+                let crowded = nodes.filter { Self.isLeaf($0.kind) }.count > Self.leafLabelLimit
                 ForEach(nodes) { n in
-                    if let p = screen(pos[n.id], size) { nodeView(n).position(p) }
+                    if let p = screen(pos[n.id], size) { nodeView(n, crowded: crowded).position(p) }
                 }
             }
             .gesture(SimultaneousGesture(
@@ -1890,9 +1891,15 @@ struct NRWebGraph: View {
         }
     }
 
-    private func nodeView(_ n: NRWebNode) -> some View {
+    /// Past this many leaf nodes their labels overlap at the default zoom; they show again
+    /// when selected or zoomed in (the accessibility label always carries the title).
+    static let leafLabelLimit = 14
+    static func isLeaf(_ k: NRWebKind) -> Bool { k == .plan || k == .item || k == .sub }
+
+    private func nodeView(_ n: NRWebNode, crowded: Bool) -> some View {
         let r = radius(n.kind)
         let on = selected == n.id
+        let showLabel = !crowded || !Self.isLeaf(n.kind) || on || scale >= 1.6
         let hollow = n.kind == .end || n.kind == .absent
         return ZStack {
             if hollow {
@@ -1915,6 +1922,7 @@ struct NRWebGraph: View {
                 .foregroundStyle(on || n.kind == .center ? Theme.textPrimary : n.kind == .absent ? Theme.textTertiary : Theme.textSecondary)
                 .lineLimit(1)
                 .offset(y: r + 12)
+                .opacity(showLabel ? 1 : 0)
         }
         .contentShape(CyberdeckNodeHitArea(labelOffset: r + 12))
         .onTapGesture(count: 2) {
@@ -2216,16 +2224,19 @@ struct StellaBriefingView: View {
     private func activityButton(_ title: String, detail: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-                    Text(detail).font(.caption).foregroundStyle(Theme.textSecondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Text(detail).font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textSecondary)
             }
-            .padding(12)
+            // Same card as the greeting items above it (NetRunnerGreeting.itemButton).
+            .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(minHeight: 44)
             .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

@@ -246,7 +246,7 @@ struct NRQuickhackView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
-            .navigationTitle("Quickhack")
+            .navigationTitle("Quickhacks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { stopAll(); dismiss() } }

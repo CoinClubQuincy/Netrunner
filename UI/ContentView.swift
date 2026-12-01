@@ -833,7 +833,8 @@ struct ContentView: View {
                     Button(mode.title) { NotificationCenter.default.post(name: .nrSelectMode, object: mode) }
                 }
                 if quickhackEnabled {
-                    Button("Quickhack") { NotificationCenter.default.post(name: .nrOpenQuickhack, object: nil) }
+                    Button("Quickhacks") { NotificationCenter.default.post(name: .nrOpenQuickhack, object: nil) }
+                        .accessibilityIdentifier("nav.screen.Quickhacks")
                 }
             } label: {
                 Image(systemName: "line.3.horizontal.decrease")

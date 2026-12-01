@@ -22,7 +22,7 @@ final class GoldenJourney4QuickhackTests: NRJourney {
         XCTAssertTrue(modified.lowercased().contains("revision 2"), "modifying saves revision 2")
         step("modified")
 
-        openScreen("Quickhack")
+        openScreen("Quickhacks")
         let hex = app.buttons[name]
         XCTAssertTrue(hex.waitForExistence(timeout: 10), "the Quickhack is in the hexagon library")
         step("library")
