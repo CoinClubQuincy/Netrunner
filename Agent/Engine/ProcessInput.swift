@@ -21,6 +21,43 @@ extension AgentEngine {
     ) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         NRPerf.mark("turn.send", "chars=\(trimmed.count)")
+        if let loaded = loadedQuickhack, audio == nil, images.isEmpty {
+            loadedQuickhack = nil
+            switch QuickDialogueAct.loadedQuickhackReply(trimmed) {
+            case .run:
+                NRPerf.mark("quickhack.confirmed")
+                await runLoadedQuickhack(loaded, userText: trimmed)
+                return
+            case .decline:
+                messages.append(ChatMessage(role: .user, content: trimmed))
+                messages.append(ChatMessage(role: .assistant, content: "OK, \(loaded) was not run.", skillName: "netrunner-quickhack"))
+                flushPendingSessionSave()
+                await resetKVSession()
+                return
+            case .other:
+                break   // anything else is an ordinary turn (e.g. "add the clock to it")
+            }
+        }
+        // Hybrid routing: an unambiguous Quickhack command runs through the app directly;
+        // natural or ambiguous requests still go to the model.
+        if audio == nil, images.isEmpty, !replyWithoutTools,
+           UserDefaults.standard.bool(forKey: "netrunner.quickhack.enabled"),
+           let session = try? StellaAppLock.sessionTicket(),
+           let saved = try? await StellaPlanStore.shared.listQuickhacks(session: session),
+           let command = QuickDialogueAct.quickhackCommand(trimmed, saved: saved.map(\.name)) {
+            NRPerf.mark("route.deterministic", "quickhack=\(command)".prefix(80).description)
+            messages.append(ChatMessage(role: .user, content: trimmed))
+            messages.append(ChatMessage(role: .assistant, content: "…", skillName: "netrunner-quickhack"))
+            let index = messages.count - 1
+            isProcessing = true
+            let result = await StellaQuickhackTools.perform(command)
+            if messages.indices.contains(index) { messages[index].update(content: result) }
+            if case .create = command { NotificationCenter.default.post(name: .nrQuickhacksChanged, object: nil) }
+            isProcessing = false
+            flushPendingSessionSave()
+            await resetKVSession()
+            return
+        }
         let displayText = trimmed
         let inputAttachments = images.compactMap(ChatImageAttachment.init(image:))
         let displayAttachments = replayImageAttachments != nil && !attachReplayImagesToMessage
@@ -1023,6 +1060,14 @@ extension AgentEngine {
             return
         }
 
+        #if DEBUG && targetEnvironment(simulator)
+        // Simulator test diagnostics only: every raw model output of the turn, so an empty or
+        // unusable reply can be traced to what the model actually produced.
+        if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let dump = lastTurnRawModelOutputs.enumerated().map { "--- pass \($0.offset + 1) ---\n\($0.element)" }.joined(separator: "\n")
+            try? dump.write(to: dir.appendingPathComponent("last-outputs.txt"), atomically: true, encoding: .utf8)
+        }
+        #endif
         let txn = coordinator.currentTransaction
         if let txn, !txn.isTerminal {
             let wasCancelling = txn.state == .cancelling

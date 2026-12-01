@@ -66,12 +66,111 @@ enum QuickDialogueAct {
         let t = reply.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let verbs = "activated|ran|executed|started|sent|created|scheduled|deleted|removed|saved|booked|paid|pushed|deployed|turned on|turned off|added|launched"
         let patterns = [
-            "^(done[.!,]?\\s+)?(\(verbs))\\s+(the|your|a|an|it|that|this|'|\"|\u{2018}|\u{201C})",
+            "^(done[.!,]?\\s+)?(\(verbs))\\s+(the|your|a|an|it|that|this|quickhack|plan|reminder|event|revision|'|\"|\u{2018}|\u{201C})",
             "\\bi(?:'ve| have)?\\s+(?:just\\s+|now\\s+|already\\s+|successfully\\s+)?(\(verbs)|run)\\b",
             "\\b(?:has|have)\\s+been\\s+(?:successfully\\s+)?(\(verbs)|run)\\b",
             "\\bsuccessfully\\s+(\(verbs))\\b",
         ]
         return patterns.contains { t.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    // MARK: - Deterministic Quickhack commands (hybrid routing)
+
+    /// An unambiguous Quickhack command the app can carry out without the model. Names are
+    /// matched against the owner's saved Quickhacks; check words against the supported checks.
+    /// Anything that doesn't match exactly returns nil and goes to the model as before.
+    enum QuickhackCommand: Equatable {
+        case activate(String), run(String), restore(String, Int), create(String, [String])
+    }
+
+    static func quickhackCommand(_ text: String, saved: [String]) -> QuickhackCommand? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+        while let last = t.last, ".!?".contains(last) { t.removeLast() }
+        for prefix in ["stella, ", "stella ", "please ", "hey stella, ", "hey stella "] where t.lowercased().hasPrefix(prefix) {
+            t = String(t.dropFirst(prefix.count))
+        }
+        let lower = t.lowercased()
+        func strip(_ s: String) -> String {
+            var r = s.trimmingCharacters(in: .whitespaces)
+            if r.lowercased().hasPrefix("the ") { r = String(r.dropFirst(4)) }
+            if r.lowercased().hasPrefix("my ") { r = String(r.dropFirst(3)) }
+            for suffix in [" quickhack", " quick hack"] where r.lowercased().hasSuffix(suffix) {
+                r = String(r.dropLast(suffix.count))
+            }
+            return r.trimmingCharacters(in: .whitespaces)
+        }
+        func savedName(_ candidate: String) -> String? {
+            let c = strip(candidate).lowercased()
+            return saved.first { $0.lowercased() == c }
+        }
+        func rest(after verbs: [String]) -> String? {
+            for v in verbs where lower.hasPrefix(v + " ") { return String(t.dropFirst(v.count + 1)) }
+            return nil
+        }
+
+        if let r = rest(after: ["activate", "load", "open"]), let name = savedName(r) { return .activate(name) }
+        if let r = rest(after: ["run", "execute"]), let name = savedName(r) { return .run(name) }
+        if let r = rest(after: ["restore", "revert", "roll back"]) {
+            let pattern = #"^(.*?)\s+(?:back\s+)?to\s+(?:revision|version|rev)\s+(\d+)$"#
+            if let m = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+                .firstMatch(in: r, range: NSRange(r.startIndex..., in: r)),
+               let nr = Range(m.range(at: 1), in: r), let vr = Range(m.range(at: 2), in: r),
+               let name = savedName(String(r[nr])), let n = Int(r[vr]) {
+                return .restore(name, n)
+            }
+        }
+        // "Create a Quickhack called X that checks A, B and C"
+        let createPattern = #"^(?:create|make|save|add)\s+(?:a\s+)?(?:new\s+)?quick\s?hack\s+(?:called|named)\s+(.+?)\s+(?:that|which|to)\s+(?:checks?|looks? at|tests?)\s+(.+)$"#
+        if let m = try? NSRegularExpression(pattern: createPattern, options: .caseInsensitive)
+            .firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+           let nr = Range(m.range(at: 1), in: t), let cr = Range(m.range(at: 2), in: t) {
+            let name = String(t[nr]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+            let checks = String(t[cr])
+                .replacingOccurrences(of: " and ", with: ",")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                .map { $0.hasPrefix("the ") ? String($0.dropFirst(4)) : $0 }
+                .filter { !$0.isEmpty }
+            guard !name.isEmpty, name.count <= 60, !checks.isEmpty,
+                  !saved.contains(where: { $0.lowercased() == name.lowercased() }),
+                  checks.allSatisfy({ quickhackCheckWordIsKnown($0) }) else { return nil }
+            return .create(name, checks)
+        }
+        return nil
+    }
+
+    /// Same vocabulary as StellaQuickhackTools.plainWordOperation (kept here so the router
+    /// stays a pure function the core tests can exercise).
+    static func quickhackCheckWordIsKnown(_ key: String) -> Bool {
+        ["storage", "space", "disk", "network", "wifi", "wi-fi", "connect", "clock", "time",
+         "notification", "status", "battery", "device"].contains { key.contains($0) }
+    }
+
+    enum LoadedQuickhackReply { case run, decline, other }
+
+    /// Reply to "X is loaded … say run it". Short confirmations run it; short refusals don't;
+    /// everything else is a normal turn.
+    static func loadedQuickhackReply(_ text: String) -> LoadedQuickhackReply {
+        let words = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            .split { !$0.isLetter && $0 != "'" }.map(String.init)
+        guard !words.isEmpty, words.count <= 6 else { return .other }
+        let t = " " + words.joined(separator: " ") + " "
+        if ["no", "nope", "cancel", "stop", "don't", "never", "not", "wait"].contains(where: { t.contains(" \($0) ") }) { return .decline }
+        if ["run", "go", "yes", "yeah", "yep", "sure", "ok", "okay", "do it", "activate", "start", "execute", "proceed"]
+            .contains(where: { t.contains(" \($0) ") }) { return .run }
+        return .other
+    }
+
+    /// `{"name": tool, "arguments": {...}}` from a stored tool result's `phoneclaw_tool_request`.
+    static func recordedToolCall(in toolResult: String) -> String? {
+        guard let data = toolResult.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let request = json["phoneclaw_tool_request"] as? [String: Any],
+              let tool = request["tool"] as? String, !tool.isEmpty else { return nil }
+        let arguments = request["arguments"] as? [String: Any] ?? [:]
+        guard let out = try? JSONSerialization.data(withJSONObject: ["name": tool, "arguments": arguments], options: [.sortedKeys]) else { return nil }
+        return String(data: out, encoding: .utf8)
     }
 
     static let noToolRanNote = "(Nothing was run for this reply: no tool was used. Ask again if you want it done.)"

@@ -124,7 +124,7 @@ struct PromptLocale {
         timeAnchorFormat: "Current time anchor (used to resolve relative times like \"today/tomorrow/2pm\"): %@",
 
         cancelledReplyPlaceholder: "(Cancelled)",
-        emptyReplyPlaceholder: "(No reply)",
+        emptyReplyPlaceholder: "I didn't manage an answer that time. Please say it again.",
         hardRejectContextTooLong: "Context is too long to continue safely. Please start a new chat or shorten your question.",
 
         describeImagePromptFallback: "Please describe this image.",
@@ -166,6 +166,13 @@ struct PromptLocale {
         let ctx = LanguageService.shared.current
         if ctx.isJapanese { return .ja }
         return ctx.isChinese ? .zhHans : .en
+    }
+
+    /// The app's own "no answer" notice (any locale, including the old "(No reply)" text
+    /// already saved in conversations). Never replayed to the model as a real answer.
+    static func isEmptyReplyNotice(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t == "(No reply)" || [zhHans, en, ja].contains { $0.emptyReplyPlaceholder == t }
     }
 
     // MARK: - Time anchor 检测

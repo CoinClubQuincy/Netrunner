@@ -54,4 +54,44 @@ final class QuickDialogueActTests: XCTestCase {
             XCTAssertFalse(QuickDialogueAct.claimsExecution(plain), plain)
         }
     }
+
+    func testLoadedQuickhackReply() {
+        for t in ["Run it.", "yes", "Go", "Yes, run it", "OK do it"] {
+            XCTAssertEqual(QuickDialogueAct.loadedQuickhackReply(t), .run, t)
+        }
+        for t in ["No", "don't run it", "cancel", "wait"] {
+            XCTAssertEqual(QuickDialogueAct.loadedQuickhackReply(t), .decline, t)
+        }
+        for t in ["What does the network check do?", "Add the clock check to it and then tell me what it does"] {
+            XCTAssertEqual(QuickDialogueAct.loadedQuickhackReply(t), .other, t)
+        }
+    }
+
+    func testQuickhackCommandRouting() {
+        let saved = ["Morning check", "Chronicle"]
+        XCTAssertEqual(QuickDialogueAct.quickhackCommand("Activate the Morning check Quickhack.", saved: saved), .activate("Morning check"))
+        XCTAssertEqual(QuickDialogueAct.quickhackCommand("run chronicle", saved: saved), .run("Chronicle"))
+        XCTAssertEqual(QuickDialogueAct.quickhackCommand("Stella, run the morning check quickhack", saved: saved), .run("Morning check"))
+        XCTAssertEqual(QuickDialogueAct.quickhackCommand("Restore the Morning check Quickhack to revision 1.", saved: saved), .restore("Morning check", 1))
+        XCTAssertEqual(QuickDialogueAct.quickhackCommand("Create a Quickhack called Evening sweep that checks free storage and the network.", saved: saved),
+                       .create("Evening sweep", ["free storage", "network"]))
+        // Not unambiguous: unknown name, unknown check, natural phrasing, existing name.
+        XCTAssertNil(QuickDialogueAct.quickhackCommand("Run the deploy script", saved: saved))
+        XCTAssertNil(QuickDialogueAct.quickhackCommand("Create a Quickhack called Scan that checks nearby Bluetooth devices and the weather", saved: saved))
+        XCTAssertNil(QuickDialogueAct.quickhackCommand("Could you maybe run my morning routine?", saved: saved))
+        XCTAssertNil(QuickDialogueAct.quickhackCommand("Create a Quickhack called Chronicle that checks storage", saved: saved))
+        XCTAssertNil(QuickDialogueAct.quickhackCommand("Open Cyberdeck", saved: saved))
+    }
+
+    func testSavedQuickhackClaimIsCaught() {
+        XCTAssertTrue(QuickDialogueAct.claimsExecution("Saved Quickhack 'Morning check 1116' (revision 1) with 2 check(s). Nothing ran."))
+        XCTAssertTrue(QuickDialogueAct.claimsExecution("Saved 'Morning check' as revision 2: phone.storage."))
+    }
+
+    func testRecordedToolCallIsReplayed() {
+        let stored = #"{"phoneclaw_tool_request":{"arguments":{"action":"create","name":"Morning check"},"tool":"stella-quickhack"},"result":"Saved","success":true}"#
+        let call = QuickDialogueAct.recordedToolCall(in: stored)
+        XCTAssertEqual(call, #"{"arguments":{"action":"create","name":"Morning check"},"name":"stella-quickhack"}"#)
+        XCTAssertNil(QuickDialogueAct.recordedToolCall(in: "plain text result"))
+    }
 }

@@ -224,6 +224,17 @@ struct PromptBuilder {
     }
 
     // internal (not private): 被 LLM/LiveVoice/PromptBuilder+LiveVoice.swift 复用
+    /// "- `tool` — arguments: …; required: …". The argument names were never in the prompt,
+    /// so the model guessed them from history and sent empty arguments (simulator J4 run 19).
+    static func toolLine(_ name: String) -> String {
+        guard let tool = ToolRegistry.shared.find(name: name) else { return "- `\(name)`" }
+        var line = "- `\(name)`"
+        let params = tool.parameters.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !params.isEmpty, params.lowercased() != "none" { line += " — arguments: " + params }
+        if !tool.requiredParameters.isEmpty { line += " (required: " + tool.requiredParameters.joined(separator: ", ") + ")" }
+        return line
+    }
+
     static func sanitizedAssistantHistoryContent(_ text: String) -> String {
         var result = text
 
@@ -423,7 +434,7 @@ struct PromptBuilder {
                     "\nCallable tools (only these names; any other name is illegal, do not fabricate):\n",
                     "\n呼び出せるツール (これらの名前のみ許可, それ以外の名前はすべて不正とみなし, 勝手に作らないでください):\n"
                 )
-                prompt += allAllowed.map { "- `\($0)`" }.joined(separator: "\n") + "\n"
+                prompt += allAllowed.map(Self.toolLine).joined(separator: "\n") + "\n"
                 prompt += tr(
                     "\n如果需要操作, 输出:\n<tool_call>\n{\"name\": \"<上面列表中的名字>\", \"arguments\": {...}}\n</tool_call>\n",
                     "\nIf action is needed, emit:\n<tool_call>\n{\"name\": \"<a name from the list above>\", \"arguments\": {...}}\n</tool_call>\n",
@@ -479,11 +490,18 @@ struct PromptBuilder {
                 prompt += "<|turn>user\n\(renderedUserHistoryContent(for: msg, includeImageHistoryMarkers: includeImageHistoryMarkers))<turn|>\n"
             case .assistant:
                 let assistantContent = sanitizedAssistantHistoryContent(msg.content)
+                // An empty model turn, or the app's own "no reply" notice, teaches the model to
+                // answer with nothing (simulator J4 run 17 replayed a stored "(No reply)").
+                let trimmedAssistant = assistantContent.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedAssistant.isEmpty, !PromptLocale.isEmptyReplyNotice(trimmedAssistant) else { continue }
                 prompt += "<|turn>model\n\(assistantContent)<turn|>\n"
             case .system:
-                if let skillName = msg.skillName {
-                    prompt += "<|turn>model\n<tool_call>\n{\"name\": \"\(skillName)\", \"arguments\": {}}\n</tool_call><turn|>\n"
-                }
+                // Skill-load markers are not replayed. They used to render as
+                // {"name": "<skill display name>", "arguments": {}}, a call to a tool that does not
+                // exist with no arguments; the model copied it and its next tool call failed
+                // ("(No reply)", simulator J4 runs 14 and 16). The real call and its arguments are
+                // already in the following "Result of tool …" line.
+                continue
             case .skillResult:
                 guard msg.skillResultKind != .skillInstructions else { continue }
                 let skillLabel = msg.skillName ?? "tool"
@@ -502,6 +520,13 @@ struct PromptBuilder {
                         "Result of tool \(skillLabel): \(msg.content)",
                         "ツール \(skillLabel) の実行結果：\(msg.content)"
                     )
+                }
+                // Show the real call before its result (tool name and arguments are recorded in
+                // the payload). Without it the history reads request → result → reply, and the
+                // model learned to write a result itself instead of calling the tool (simulator
+                // J4 run 18: "Saved Quickhack …" with no tool run).
+                if msg.skillResultKind != .generatedContent, let call = QuickDialogueAct.recordedToolCall(in: msg.content) {
+                    prompt += "<|turn>model\n<tool_call>\n\(call)\n</tool_call><turn|>\n"
                 }
                 prompt += "<|turn>user\n" + resultText + "<turn|>\n"
             }
@@ -1401,7 +1426,7 @@ struct PromptBuilder {
             Follow the Skill instructions and give the final answer directly. Do not emit <tool_call>.
             """
         } else {
-            let listText = availableTools.map { "- `\($0)`" }.joined(separator: "\n")
+            let listText = availableTools.map(Self.toolLine).joined(separator: "\n")
             toolBlock = isZh
             ? """
             当前 Skill 可调用的工具 (只允许这些名字):

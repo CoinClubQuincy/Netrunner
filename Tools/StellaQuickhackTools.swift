@@ -14,7 +14,7 @@ enum StellaQuickhackTools {
         registry.register(RegisteredTool(
             name: toolName,
             description: "Saved Quickhacks (reusable local iPhone checks): list them, create or modify one (saves a new revision, runs nothing), or activate one by name (runs its read-only checks now).",
-            parameters: "action: list | create | modify | activate; name: Quickhack name (create, modify, activate); new_name: optional rename (modify); operations: comma-separated, in order, from " + ops.joined(separator: ", ") + " (create; optional for modify)",
+            parameters: "action: list | create | modify | restore | activate (load into the conversation, runs nothing) | run (execute now); revision: earlier revision number (restore); name: Quickhack name (create, modify, activate); new_name: optional rename (modify); operations: comma-separated, in order, from " + ops.joined(separator: ", ") + " (create; optional for modify)",
             requiredParameters: ["action"],
             skipFollowUp: true,
             execute: { args in
@@ -56,6 +56,26 @@ enum StellaQuickhackTools {
         args["operations"] ?? args["checks"] ?? args["steps"] ?? args["operation"]
     }
 
+    /// Carries out a deterministic command with the same code path, checks and receipts as the
+    /// model's tool call, and returns the plain-language result or error.
+    static func perform(_ command: QuickDialogueAct.QuickhackCommand) async -> String {
+        var args: [String: Any] = [:]
+        switch command {
+        case .activate(let n): args = ["action": "activate", "name": n]
+        case .run(let n): args = ["action": "run", "name": n]
+        case .restore(let n, let r): args = ["action": "restore", "name": n, "revision": r]
+        case .create(let n, let checks): args = ["action": "create", "name": n, "operations": checks.joined(separator: ",")]
+        }
+        do {
+            let payload = try await execute(args)
+            guard let data = payload.data(using: .utf8),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return payload }
+            return (json["result"] as? String) ?? (json["error"] as? String) ?? payload
+        } catch {
+            return "That didn't work: " + error.localizedDescription
+        }
+    }
+
     private static func execute(_ args: [String: Any]) async throws -> String {
         let session = try await MainActor.run { try StellaAppLock.sessionTicket() }
         let store = StellaPlanStore.shared
@@ -89,17 +109,50 @@ enum StellaQuickhackTools {
             if q == current { return successPayload(result: "'\(q.name)' is unchanged (revision \(q.revisionNumber)).") }
             return successPayload(result: "Saved '\(q.name)' as revision \(q.revisionNumber): \(opsText(q)). Earlier revisions are kept.")
 
+        case "restore":
+            guard !name.isEmpty, let current = try await store.quickhackNamed(name, session: session) else {
+                return failurePayload(error: "No saved Quickhack named '\(name)'.")
+            }
+            let wanted = (args["revision"] as? Int) ?? Int("\(args["revision"] ?? "")".filter(\.isNumber))
+            guard let wanted, wanted > 0, wanted < current.revisionNumber else {
+                return failurePayload(error: "Say which earlier revision of '\(current.name)' to restore (1–\(current.revisionNumber - 1)).")
+            }
+            let history = try await store.quickhackHistory(current.id, session: session)
+            guard let old = history.first(where: { $0.revisionNumber == wanted }) else {
+                return failurePayload(error: "'\(current.name)' has no revision \(wanted).")
+            }
+            let restored = try await store.restoreQuickhack(old, replacing: current, session: session)
+            NotificationCenter.default.post(name: .nrQuickhacksChanged, object: nil)
+            if restored == current { return successPayload(result: "'\(current.name)' already uses those checks.") }
+            return successPayload(result: "Restored revision \(wanted) of '\(restored.name)' as revision \(restored.revisionNumber): \(opsText(restored)). Nothing ran; earlier revisions are kept.")
+
         case "activate":
-            guard !name.isEmpty else { return failurePayload(error: "Say which Quickhack to activate.") }
+            // Activation loads the Quickhack into this conversation; it runs nothing.
+            guard !name.isEmpty, let q = try await store.quickhackNamed(name, session: session) else {
+                return failurePayload(error: name.isEmpty ? "Say which Quickhack to activate." : "No saved Quickhack named '\(name)'.")
+            }
+            LoadedQuickhack.shared.name = q.name
+            NRPerf.mark("quickhack.loaded", "via=voice")
+            return successPayload(result: loadedText(q))
+
+        case "run":
+            guard !name.isEmpty else { return failurePayload(error: "Say which Quickhack to run.") }
+            LoadedQuickhack.shared.name = nil
             return successPayload(result: try await activate(name: name, session: session))
 
         default:
-            return failurePayload(error: "Unknown Quickhack action. Use list, create, modify or activate.")
+            return failurePayload(error: "Unknown Quickhack action. Use list, create, modify, restore, activate or run.")
         }
     }
 
     /// Small models phrase the action loosely ("create_quickhack", "save", "run it"). Map it to
-    /// the four actions; with no action, listed checks mean create. Never infer activate.
+    /// the actions; with no action, listed checks mean create. Never infer run.
+    /// activate = load into the conversation (runs nothing); run = execute now.
+    static func loadedText(_ q: StellaQuickhack) -> String {
+        let checks = q.steps.map { NRQuickhackInspectSheet.title($0.operation) }.joined(separator: ", ")
+        return "\(q.name) is loaded (revision \(q.revisionNumber)): \(checks). These are read-only checks on this iPhone; nothing is sent or changed. Say \"run it\" to run them now, or tell me what to change."
+    }
+
     static func normalizedAction(_ raw: String?, hasOperations: Bool) -> String {
         let a = (raw ?? "").lowercased()
         // No action: listed checks mean create; otherwise list (read-only). Never activate.
@@ -107,7 +160,9 @@ enum StellaQuickhackTools {
         if a.contains("list") || a.contains("show") { return "list" }
         if a.contains("creat") || a.contains("save") || a.contains("new") || a.contains("add_quickhack") { return "create" }
         if a.contains("modif") || a.contains("edit") || a.contains("updat") || a.contains("chang") || a.contains("revis") { return "modify" }
-        if a.contains("activ") || a.contains("run") || a.contains("execut") || a.contains("start") { return "activate" }
+        if a.contains("restor") || a.contains("revert") || a.contains("roll") { return "restore" }
+        if a.contains("run") || a.contains("execut") || a.contains("start") { return "run" }
+        if a.contains("activ") || a.contains("load") || a.contains("open") { return "activate" }
         return a
     }
 
@@ -208,9 +263,28 @@ extension AgentEngine {
     /// The owner tapped Activate in the Quickhack library: run it now (the tap is the
     /// approval) and record the request and the real results in the current Stella
     /// conversation. No model turn, so the reply can't claim something that didn't run.
+    /// Library "Activate in Stella": opens the Quickhack in the conversation and asks before
+    /// running anything, even read-only checks.
     func activateQuickhackFromLibrary(name: String) async {
         guard !isProcessing, let session = try? StellaAppLock.sessionTicket() else { return }
-        messages.append(ChatMessage(role: .user, content: "Activate the \(name) Quickhack."))
+        let text: String
+        if let q = try? await StellaPlanStore.shared.quickhackNamed(name, session: session) {
+            text = StellaQuickhackTools.loadedText(q)
+            loadedQuickhack = q.name
+        } else {
+            text = "I couldn't find a saved Quickhack named \(name)."
+            loadedQuickhack = nil
+        }
+        messages.append(ChatMessage(role: .assistant, content: text, skillName: "netrunner-quickhack"))
+        NRPerf.mark("quickhack.loaded", "found=\(loadedQuickhack != nil)")
+        flushPendingSessionSave()
+        await resetKVSession()
+    }
+
+    /// Runs the loaded Quickhack after the owner confirms; the reply carries the real results.
+    func runLoadedQuickhack(_ name: String, userText: String) async {
+        guard let session = try? StellaAppLock.sessionTicket() else { return }
+        messages.append(ChatMessage(role: .user, content: userText))
         messages.append(ChatMessage(role: .assistant, content: "Running \(name)…", skillName: "netrunner-quickhack"))
         let index = messages.count - 1
         isProcessing = true
@@ -220,7 +294,20 @@ extension AgentEngine {
         if messages.indices.contains(index) { messages[index].update(content: text) }
         isProcessing = false
         flushPendingSessionSave()
-        // The model's cache doesn't hold these two messages; rebuild the prompt next turn.
+        // The model's cache doesn't hold these messages; rebuild the prompt next turn.
         await resetKVSession()
+    }
+}
+
+
+/// The Quickhack waiting in Stella for "run it". One slot shared by the voice tool and the
+/// library button, so activation behaves the same whichever way it was started.
+final class LoadedQuickhack: @unchecked Sendable {
+    static let shared = LoadedQuickhack()
+    private let lock = NSLock()
+    private var value: String?
+    var name: String? {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); value = newValue; lock.unlock() }
     }
 }

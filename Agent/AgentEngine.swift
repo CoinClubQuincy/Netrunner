@@ -93,6 +93,13 @@ class AgentEngine {
     /// The owner pressed Stop; the model may still be finishing its current prefill (which
     /// cannot be interrupted). The UI treats the turn as stopped at once.
     var stopRequested = false
+    /// Quickhack opened from the library and waiting in Stella for the owner to say "run it".
+    /// Activation loads it; only an explicit confirmation executes it (spec: activation and
+    /// execution are separate operations).
+    var loadedQuickhack: String? {
+        get { LoadedQuickhack.shared.name }
+        set { LoadedQuickhack.shared.name = newValue }
+    }
     var didSetup = false
     var config = ModelConfig()
 

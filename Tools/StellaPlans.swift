@@ -148,6 +148,14 @@ actor StellaPlanStore {
         return quickhack
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Simulator journeys only (launch argument -NRResetQuickhacks YES): start from an empty
+    /// library so synthetic test Quickhacks don't pile up against the 24 limit.
+    func resetQuickhacksForSimulatorTests() {
+        try? FileManager.default.removeItem(at: quickhacksFile())
+    }
+    #endif
+
     /// Latest revision whose name matches (case-insensitive), if any.
     func quickhackNamed(_ name: String, session: UUID) async throws -> StellaQuickhack? {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1044,6 +1052,7 @@ private struct StellaQuickhackHistory: View {
                 try StellaAppLock.validateTicket(ticket)
                 message = restored == latest ? "The current revision already uses these checks." :
                     "Revision \(revision.revisionNumber) was restored as revision \(restored.revisionNumber)."
+                NotificationCenter.default.post(name: .nrQuickhacksChanged, object: nil)
                 if restored != latest {
                     do {
                         try await NetRunnerJournal.shared.reconcileRecovery(session: ticket)

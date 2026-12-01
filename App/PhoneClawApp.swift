@@ -25,6 +25,11 @@ struct PhoneClawApp: App {
         // registered before that happens, otherwise GPU engines can never be
         // created in this process. See Docs/RUNTIME_ARCHITECTURE_PLAN.md §VI.
         NRPerf.mark("app.init")
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "NRResetQuickhacks") {
+            Task { await StellaPlanStore.shared.resetQuickhacksForSimulatorTests() }
+        }
+        #endif
         LiteRTBootstrap.bootstrap()
         LiveLandBackgroundContinuation.shared.register()
 

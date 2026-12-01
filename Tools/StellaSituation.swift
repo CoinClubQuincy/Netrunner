@@ -12,7 +12,8 @@ enum StellaSituation {
 
     static func block(engine: AgentEngine) -> String {
         var now: [String] = []
-        let backend = engine.config.preferredBackend.uppercased()
+        // The backend actually running, not the preference: a GPU init failure falls back to CPU.
+        let backend = (engine.coordinator.sessionState.activeBackend ?? engine.config.preferredBackend).uppercased()
         now.append("model \(engine.catalog.selectedModel.displayName) on this iPhone (\(backend))")
         if let mac = NetRunnerAgentSessionStore.pairedMac() {
             now.append("Mac \"\(mac.binding.name)\" paired")
