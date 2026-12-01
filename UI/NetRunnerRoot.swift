@@ -170,6 +170,7 @@ struct NetRunnerRoot: View {
     @State private var mode: NRMode = .stella
     @State private var showDrawer = false
     @State private var showQuickhack = false
+    @State private var showQuickhackOff = false
     @State private var showSettings = false
     @State private var showModelSetup = false
     @State private var showObservationRuns = false
@@ -349,7 +350,16 @@ struct NetRunnerRoot: View {
             showModelSetup = true
             showSettings = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in if quickhackEnabled { showQuickhack = true } }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in
+            // Nav defect 7: say why nothing opens when Quickhack mode is off.
+            if quickhackEnabled { showQuickhack = true } else { showQuickhackOff = true }
+        }
+        .alert("Quickhacks are off", isPresented: $showQuickhackOff) {
+            Button("Turn on") { quickhackEnabled = true; showQuickhack = true }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Quickhack mode is off. Turn it on to open your Quickhacks.")
+        }
         .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in

@@ -136,6 +136,20 @@ failure payload returned to the conversation).
 | C6 | Home / return | Conversation and sessions persist across relaunch; greeting reads the Board's plan file, run logs, plan-tagged Claude Code sessions, Mac pairing, Quickhack mode | No contextual greeting or active-operation summary on open | IMPLEMENTED IN SOURCE, NOT BUILT (lane/cohesion-greeting): `UI/NetRunnerGreeting.swift` — "Ready when you are." plus plan count / active count, Mac paired or not, plans needing the owner (stopped run, failed evaluation, lost result, card waiting for a send or build approval), runs finished since last unlock; up to 3 items (plan on Board, project in Multi-Terminal, Quickhack library). Board/Terminal items need the root handler for `.nrOpenPlanPlace` (not yet wired). Journey `GoldenJourney6GreetingTests` written, NOT RUN |
 | C7 | Board card editing | — | No per-card microphone | OPEN |
 
+## Responsiveness root cause (12-01, runs 24-48)
+
+Taps on Map/Board and the Switch screen menu were intermittently lost. Measured with no
+XCUITest attached (`-NRTestUnlock YES -NRAutoUnlock YES`, debug render counters, since removed):
+the whole view tree re-rendered ~36 times a second while idle. Cause:
+`NetRunnerUnlockedRoot` declared `@State private var engine = AgentEngine()`; SwiftUI evaluates
+that initializer on every parent body pass and keeps only the first value, and each discarded
+engine's set-up invalidated the lock root again. Fixed in df24332 (engine created once per
+unlock): idle renders ~0; J6 passes in 36 s (failed in runs 24-46), J3b 132 s (was 188 s).
+Second defect found by J4 (run 47): plan run records were capped at 24 with no cleanup, so
+after 24 runs every Quickhack run failed "library is full"; retention added in 2a488a4.
+Remaining measured stalls: 0.7-1.7 s `main.hang` marks during model load (debug hang watch);
+next polish target.
+
 ## Navigation audit (code, 11-30, cohesion gate)
 
 Status 11-30 evening (consolidated build, compiles; not yet simulator-verified):
@@ -143,7 +157,9 @@ Status 11-30 evening (consolidated build, compiles; not yet simulator-verified):
 2 FIXED (Multi-Terminal opens on the terminals); 3 FIXED (changing screens keeps Cyberdeck's
 view and pane choices); 4 FIXED (project picker in the Switch menu on phones);
 5 FIXED (opening a plan or selecting it on the Board selects that project);
-6 FIXED (Map lists the selected project first); 7 OPEN; 8 OPEN;
+6 FIXED (Map lists the selected project first); 7 FIXED (an alert explains Quickhack mode
+is off and offers to turn it on); 8 FIXED (activation posts immediately: Stella's view lives
+for the whole session);
 9 FIXED (greeting → .nrOpenPlanPlace); Board shows "Saved plans couldn't be read" instead of
 "No saved plans" when the file exists but fails to load.
 

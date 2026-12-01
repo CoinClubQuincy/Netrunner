@@ -208,10 +208,10 @@ struct NRQuickhackView: View {
                         stopAll()
                         dismiss()
                         NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
-                                                            userInfo: ["name": q.name])
-                        }
+                        // Stella's conversation view lives for the whole session, so it receives
+                        // this immediately; no timing delay (nav defect 8).
+                        NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
+                                                        userInfo: ["name": q.name])
                     }, onPrompt: { text in
                         // Create / Edit: Stella with a spoken request, no form (4.13).
                         stopAll()
