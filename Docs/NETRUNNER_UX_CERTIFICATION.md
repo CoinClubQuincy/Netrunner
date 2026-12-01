@@ -284,3 +284,11 @@ installs the build, collects `Documents/nr-perf.log` and screenshots, and record
   recorded in the report for diagnosis), L01 warm reply 23 s (CPU simulator; iPhone is the
   measure).
 
+
+## Polish pass 12-01 (simulator, ScreenTourTests)
+Tour evidence: `~/reports/netrunner-device/evidence/20261201-0206-sim-journeys` (before), `20261201-0213-sim-journeys` (after; ScreenTour, J4, J6 PASS).
+- FIXED Map: with 30+ leaf nodes the labels overlapped into an unreadable block. Leaf labels now show only when the node is selected or zoomed in (≥1.6×), or when there are 14 leaves or fewer.
+- FIXED Stella home: the recent-activity card had no border, unlike the greeting items above it. It now uses the same card.
+- FIXED naming: the menu, drawer and sheet said "Quickhack" while the greeting said "Quickhacks". It is "Quickhacks" everywhere now.
+- FIXED History: titles were cut mid-word at 24 characters. They now end at a whole word (up to 32 characters) with an ellipsis. This applies to new conversations; stored titles are unchanged.
+- OPEN (minor): sheet dismissal wording differs: Settings "Done", Quickhacks "Close", History "×".
