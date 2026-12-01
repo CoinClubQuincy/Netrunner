@@ -587,6 +587,7 @@ struct ConfigurationsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.macRemote")
         }
     }
 

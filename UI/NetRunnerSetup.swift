@@ -354,6 +354,13 @@ struct NetRunnerUnlockedRoot: View {
             // clean conversation so earlier runs' turns can't steer the model. Old conversations
             // stay saved in the drawer.
             if UserDefaults.standard.bool(forKey: "NRNewConversation") { engine.startNewSession() }
+            // Pairing journey (-NROpenModels YES): open model settings, where Mac pairing lives.
+            if UserDefaults.standard.bool(forKey: "NROpenModels") {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    NotificationCenter.default.post(name: .nrOpenModels, object: nil)
+                }
+            }
             #endif
             engine.refreshConfiguredModels()
             _ = engine.reconcileSelectedModelIfUnavailable(refreshInstallStates: true)

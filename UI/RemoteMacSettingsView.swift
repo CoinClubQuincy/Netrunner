@@ -175,6 +175,7 @@ struct RemoteMacSettingsView: View {
         } else {
             Button { pair(mac) } label: { unpairedMacRow(mac) }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("mac.unpaired")
                 .disabled(pairingKey != nil)
                 .opacity(pairingKey != nil && pairingKey != key(mac) ? 0.45 : 1)
         }
