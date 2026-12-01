@@ -311,6 +311,34 @@ struct NetRunnerRoot: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in if quickhackEnabled { showQuickhack = true } }
         .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
+        // Greeting items (C6): open one plan in the exact place.
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenPlanPlace)) { note in
+            guard StellaAppLock.shared.unlocked, let id = note.userInfo?["planID"] as? UUID,
+                  let place = (note.userInfo?["place"] as? String).flatMap(NRGreetingPlace.init(rawValue:)) else { return }
+            Task {
+                await workspace.reload()
+                guard workspace.graphs.contains(where: { $0.id == id }) else { return }
+                switch place {
+                case .board:
+                    setMode(.map); cyberdeckView = .board; boardPlanID = id; directoryProjectID = id
+                case .terminal:
+                    setMode(.multi); directoryProjectID = id; phonePage = 1
+                case .quickhacks: break
+                }
+            }
+        }
+        // Run progress (C3): one plain line in Stella's conversation per real run-store
+        // event, after her current reply; the report id keeps it from repeating.
+        .onReceive(NotificationCenter.default.publisher(for: .nrRunReport)) { note in
+            guard let id = note.userInfo?["id"] as? UUID, let text = note.userInfo?["text"] as? String,
+                  !text.isEmpty else { return }
+            Task {
+                while engine.isProcessing { try? await Task.sleep(nanoseconds: 300_000_000) }
+                guard !engine.messages.contains(where: { $0.id == id }) else { return }
+                engine.messages.append(ChatMessage(id: id, role: .assistant, content: text))
+                NRPerf.mark("cohesion.run_report", "final=\(note.userInfo?["final"] as? Bool ?? false)")
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in
             guard StellaAppLock.shared.unlocked, let id = note.userInfo?["id"] as? UUID else { return }

@@ -28,6 +28,13 @@ struct RegisteredTool {
     /// 如果为 true，工具执行后直接使用 result 字段作为最终回答，不再走 LLM follow-up。
     let skipFollowUp: Bool
 
+    /// Inputs required only for some values of `action` (e.g. a Quickhack name for modify/run).
+    let requiredByAction: [String: [String]]
+
+    /// Fills a missing input from what the owner said (their latest message), e.g. a saved
+    /// Quickhack they named. Returns the arguments unchanged when nothing matches.
+    let contextResolver: (([String: Any], String) async -> [String: Any])?
+
     let execute: ([String: Any]) async throws -> String
     let executeCanonical: (([String: Any]) async throws -> CanonicalToolResult)?
 
@@ -41,6 +48,8 @@ struct RegisteredTool {
         aliases: [String] = [],
         isParameterless: Bool = false,
         skipFollowUp: Bool = false,
+        requiredByAction: [String: [String]] = [:],
+        contextResolver: (([String: Any], String) async -> [String: Any])? = nil,
         execute: @escaping ([String: Any]) async throws -> String,
         executeCanonical: (([String: Any]) async throws -> CanonicalToolResult)? = nil
     ) {
@@ -53,6 +62,8 @@ struct RegisteredTool {
         self.aliases = aliases
         self.isParameterless = isParameterless
         self.skipFollowUp = skipFollowUp
+        self.requiredByAction = requiredByAction
+        self.contextResolver = contextResolver
         #if os(iOS)
         // Protect direct handler callers as well as ToolRegistry.execute().
         // Reject results belonging to a previous unlocked session.
@@ -110,7 +121,47 @@ struct RegisteredTool {
            !requiredAnyOfParameters.contains(where: { Self.hasMeaningfulValue(arguments[$0]) }) {
             missing.append(requiredAnyOfParameters.joined(separator: " or "))
         }
+        if let action = (arguments["action"] as? String)?.lowercased().trimmingCharacters(in: .whitespaces),
+           let extra = requiredByAction[action] {
+            missing += extra.filter { !Self.hasMeaningfulValue(arguments[$0]) && !missing.contains($0) }
+        }
         return missing
+    }
+
+    /// Names declared in `parameters` ("title: …; start: …; done_when: …").
+    var declaredParameterNames: [String] {
+        let pattern = #"(?:^|;)\s*([a-z][a-z0-9_]*)\s*:"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = parameters as NSString
+        return re.matches(in: parameters, range: NSRange(location: 0, length: ns.length))
+            .map { ns.substring(with: $0.range(at: 1)) }
+    }
+
+    /// Schema-guided repair: the model sometimes writes another declared input as a labelled
+    /// line inside a text argument ("steps": "…\ndone_when: tests pass"). When that input is
+    /// missing, move the line into its own argument. Never overwrites a value the model gave.
+    func normalized(_ arguments: [String: Any]) -> [String: Any] {
+        let declared = Set(declaredParameterNames)
+        guard declared.count > 1 else { return arguments }
+        var out = arguments
+        for (key, value) in arguments {
+            guard let text = value as? String, text.contains(":") else { continue }
+            var kept: [String] = []
+            var moved = false
+            for line in text.components(separatedBy: "\n") {
+                let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                let label = parts.first.map { $0.lowercased().replacingOccurrences(of: " ", with: "_") } ?? ""
+                if parts.count == 2, !parts[1].isEmpty, label != key, declared.contains(label),
+                   !Self.hasMeaningfulValue(out[label]) {
+                    out[label] = parts[1]
+                    moved = true
+                } else {
+                    kept.append(line)
+                }
+            }
+            if moved { out[key] = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return out
     }
 
     func validates(arguments: [String: Any]) -> Bool {
@@ -118,18 +169,7 @@ struct RegisteredTool {
             return arguments.isEmpty
         }
 
-        for parameter in requiredParameters {
-            guard Self.hasMeaningfulValue(arguments[parameter]) else {
-                return false
-            }
-        }
-
-        if !requiredAnyOfParameters.isEmpty,
-           !requiredAnyOfParameters.contains(where: { Self.hasMeaningfulValue(arguments[$0]) }) {
-            return false
-        }
-
-        return true
+        return missingInputs(arguments).isEmpty
     }
 
     private static func hasMeaningfulValue(_ value: Any?) -> Bool {

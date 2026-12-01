@@ -82,6 +82,20 @@ extension AgentEngine {
         "\(toolName) did not finish within \(Int(toolTimeoutSeconds)) seconds. Its result is unknown; check before trying again."
     }
 
+    /// Arguments as they will be validated and run: schema-guided repair, then missing inputs
+    /// filled from the owner's latest message where the tool knows how.
+    func preparedArguments(toolName: String, args: [String: Any]) async -> [String: Any] {
+        guard let tool = toolRegistry.find(name: toolName) else { return args }
+        var out = tool.normalized(args)
+        if let resolve = tool.contextResolver, !tool.missingInputs(out).isEmpty,
+           let said = messages.last(where: { $0.role == .user })?.content {
+            out = await resolve(out, said)
+        }
+        let changed = Set(out.keys).subtracting(args.keys)
+        if !changed.isEmpty { NRPerf.mark("tool.args_repaired", "name=\(toolName) added=\(changed.sorted().joined(separator: ","))") }
+        return out
+    }
+
     /// Failure payload when a call is missing required inputs; nil when it may run.
     func invalidCallRefusal(toolName: String, args: [String: Any]) -> String? {
         guard let tool = toolRegistry.find(name: toolName) else { return nil }
@@ -91,7 +105,8 @@ extension AgentEngine {
         return failurePayload(error: "Not run: \(toolName) needs \(missing.joined(separator: ", ")).")
     }
 
-    func handleToolExecution(toolName: String, args: [String: Any]) async throws -> String {
+    func handleToolExecution(toolName: String, args rawArgs: [String: Any]) async throws -> String {
+        let args = await preparedArguments(toolName: toolName, args: rawArgs)
         if GoldenProbe.active {
             return GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
                                       valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false,
@@ -112,8 +127,9 @@ extension AgentEngine {
 
     func handleToolExecutionCanonical(
         toolName: String,
-        args: [String: Any]
+        args rawArgs: [String: Any]
     ) async throws -> CanonicalToolResult {
+        let args = await preparedArguments(toolName: toolName, args: rawArgs)
         if GoldenProbe.active {
             let payload = GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
                                              valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false,

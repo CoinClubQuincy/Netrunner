@@ -19,10 +19,27 @@ enum StellaQuickhackTools {
             parameters: "action: list | create | modify | restore | save_plan (save a successful Cyberdeck plan as a Quickhack) | activate (load into the conversation, runs nothing) | run (execute now); revision: earlier revision number (restore); name: Quickhack name (create, modify, restore, save_plan, activate, run); plan: title of the Cyberdeck plan to save (save_plan); new_name: optional rename (modify); operations: comma-separated, in order, from " + ops.joined(separator: ", ") + " (create; optional for modify of a check Quickhack)",
             requiredParameters: ["action"],
             skipFollowUp: true,
+            requiredByAction: ["modify": ["name"], "run": ["name"], "activate": ["name"],
+                               "restore": ["name", "revision"], "save_plan": ["name", "plan"]],
+            contextResolver: { args, said in await resolveName(args, said: said) },
             execute: { args in
                 do { return try await execute(args) }
                 catch { return failurePayload(error: message(for: error)) }
             }))
+    }
+
+    /// A missing Quickhack name, taken from the owner's own words when they named exactly
+    /// one saved Quickhack (longest name wins: "Evening sweep 2" over "Evening sweep").
+    static func resolveName(_ args: [String: Any], said: String) async -> [String: Any] {
+        guard (args["name"] as? String)?.isEmpty ?? true,
+              let session = try? await MainActor.run(body: { try StellaAppLock.sessionTicket() }),
+              let saved = try? await StellaPlanStore.shared.listQuickhacks(session: session) else { return args }
+        let text = said.lowercased()
+        let named = saved.map(\.name).filter { text.contains($0.lowercased()) }
+        guard let best = named.max(by: { $0.count < $1.count }) else { return args }
+        var out = args
+        out["name"] = best
+        return out
     }
 
     static func operations(from value: Any?) throws -> [StellaPlanOperation]? {
