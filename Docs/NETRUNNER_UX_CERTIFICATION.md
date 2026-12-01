@@ -302,3 +302,7 @@ Tour evidence: `~/reports/netrunner-device/evidence/20261201-0206-sim-journeys` 
 
 ## Regression after polish (12-01, run 62, commit 3692fb2)
 J1, J3, J3b, J4 and J6 PASS. ScreenTour testTour and testSettingsTour PASS. Evidence: `~/reports/netrunner-device/evidence/20261201-0459-sim-journeys`. Simulator only, not device certification.
+
+## Model lane 12-01 (runs 63-64)
+- Run 63: 7/28. One timeout under host load (load average 12–15 from other Mac apps; the simulator decoded at 0.4 tok/s) cascaded because the harness did not wait for the Stop to drain. Fixed in the harness, not by hiding failures.
+- Run 64: 24/28 (evidence `20261201-0524-sim-journeys`). Misses: F02 (sampling variance), Q02 (model omits the name; contextResolver covers real use), L01 (12 s CPU simulator under load), P01 (120 s timeout under the same load). Remeasure P01 and L01 on a quiet host or the phone.
