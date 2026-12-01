@@ -133,8 +133,54 @@ failure payload returned to the conversation).
 | C3 | Run results → Cyberdeck / Stella | Run log per plan; Stella's situation lists run state and build grants | Not verified end to end from the phone UI (needs Mac pairing) | BLOCKED (pairing approval) |
 | C4 | Cyberdeck → Quickhack | — | No way to save a successful plan as a Quickhack; Quickhacks only hold phone checks | OPEN (architecture) |
 | C5 | Quickhack → Stella | Activation loads into the same conversation | Was run-on-tap | FIXED in source 11-30 (load, then "run it") |
-| C6 | Home / return | Conversation and sessions persist across relaunch | No contextual greeting or active-operation summary on open | OPEN |
+| C6 | Home / return | Conversation and sessions persist across relaunch; greeting reads the Board's plan file, run logs, plan-tagged Claude Code sessions, Mac pairing, Quickhack mode | No contextual greeting or active-operation summary on open | IMPLEMENTED IN SOURCE, NOT BUILT (lane/cohesion-greeting): `UI/NetRunnerGreeting.swift` — "Ready when you are." plus plan count / active count, Mac paired or not, plans needing the owner (stopped run, failed evaluation, lost result, card waiting for a send or build approval), runs finished since last unlock; up to 3 items (plan on Board, project in Multi-Terminal, Quickhack library). Board/Terminal items need the root handler for `.nrOpenPlanPlace` (not yet wired). Journey `GoldenJourney6GreetingTests` written, NOT RUN |
 | C7 | Board card editing | — | No per-card microphone | OPEN |
+
+## Navigation audit (code, 11-30, cohesion gate)
+
+Read from source at 683ff7a; nothing here is simulator-verified. Root state lives in
+`NetRunnerRoot` (`mode`, `cyberdeckView`, `boardPlanID`, `directoryProjectID`, `expanded`,
+`phonePage`); one `ContentView` (Stella's conversation) is kept for the whole session, so the
+conversation itself survives every transition.
+
+| From → To | How | Context carried | Lost / missing |
+|---|---|---|---|
+| Stella → Multi-Terminal | Header "Switch screen" menu (`.nrSelectMode`) | Conversation; `directoryProjectID` if set earlier | Phone lands on the chat page, not the terminals (`setMode` sets `phonePage = 0`) |
+| Stella → Cyberdeck | Switch screen menu; Stella's new plan auto-opens on the Board (`.nrSavedGraphs`, C1) | `boardPlanID` / `directoryProjectID` (new plan only) | Always opens on Map, not the last view (`cyberdeckView` reset) |
+| Stella → Quickhacks | Switch screen menu or drawer (`.nrOpenQuickhack`, full-screen cover) | — | Silently ignored when Quickhack mode is off |
+| Stella → Settings | Drawer only | — | — |
+| Multi-Terminal ↔ Cyberdeck | No direct path: drawer → Stella → Switch screen | `directoryProjectID`, `boardPlanID` survive | Two hops; expanded pane, per-pane Map/terminal toggle and Board/Map choice reset |
+| Cyberdeck → Multi-Terminal (run) | Observation console "Open" (`openObservationConsole`) | That run, expanded | Board plan selection is not passed as the Multi-Terminal project |
+| Work screen → Stella | Drawer "Stella" / "New chat"; phone "Stella" page toggle | Conversation | Expanded pane and map node cleared |
+| Quickhacks → Stella | Activate: `.nrSelectMode(.stella)` then `.nrActivateQuickhack` after 0.4 s | Same conversation (C5) | Fixed delay, not a handshake |
+| Settings → History / Plan drafts | Destination posted after the sheet dismisses | Conversation | — |
+| Stella opening → plan / project / library | Greeting items (C6, `.nrOpenPlanPlace`, `.nrOpenQuickhack`) | Plan id → `boardPlanID` + `directoryProjectID` | Needs the root handler (not wired yet) |
+
+Defects found (not fixed here; outside this lane's files):
+1. `UI/NetRunnerRoot.swift:622` — the drawer lists only "Stella" as a screen; with the Stella
+   header hidden in work modes (`:320`, `nrShowsChatHeader = mode == .stella`) there is no
+   direct Multi-Terminal ↔ Cyberdeck switch.
+2. `UI/NetRunnerRoot.swift:564` — `setMode(.multi)` sets `phonePage = 0`, so choosing
+   Multi-Terminal on a phone shows Stella's chat, not the terminals.
+3. `UI/NetRunnerRoot.swift:563,565` — every mode change resets `cyberdeckView` to Map and
+   clears per-pane views and `expanded`; returning to Cyberdeck loses Board and the open pane.
+4. `UI/NetRunnerRoot.swift:387` — the project directory (the only way to choose the
+   Multi-Terminal project) is shown only on wide layouts; a phone cannot pick a project.
+5. `UI/NetRunnerRoot.swift:536–540` and `NRPlanBoard` — `openPlan` sets `boardPlanID` but not
+   `directoryProjectID`, and the Board never writes its `selection`; the plan the owner is
+   looking at does not carry into Multi-Terminal (only a plan Stella just created does, `:293`).
+6. `UI/NetRunnerRoot.swift:135` — Map mode shows `[.device] + graphs.prefix(count - 1)`, ignoring
+   the selected project; a selected plan past the first two is not on the Map unless expanded.
+7. `UI/NetRunnerRoot.swift:312` — `.nrOpenQuickhack` does nothing when Quickhack mode is off,
+   with no feedback to the owner.
+8. `UI/NetRunnerQuickhack.swift:209` — activation relies on a 0.4 s delay after switching to
+   Stella before posting `.nrActivateQuickhack`.
+9. No notification opened a specific plan in a specific place from outside the root; the only
+   path (`.nrSavedGraphs` with an id, `UI/NetRunnerRoot.swift:282–296`) waits for Stella to be idle plus 1.2 s and
+   emits C1 perf marks. C6 adds `.nrOpenPlanPlace` (handler pending in the root).
+10. `NRWorkspaceModel.reload` (`UI/NetRunnerRoot.swift:105–119`) turns any read or validation failure into "no plans",
+    so the Board shows "No saved plans" when the file is unreadable; the greeting reports the
+    failure instead.
 
 ## Journey 05 — ARC
 5.01–5.08: BLOCKED — ARC authorization hold (founder). Fixture-only protocol tests do not count.
