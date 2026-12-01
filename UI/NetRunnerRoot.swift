@@ -669,9 +669,61 @@ private struct NRPlanBoard: View {
     let openNode: (UUID, UUID) -> Void
     @ObservedObject private var runs = NetRunnerRunStore.shared
     @State private var grantPlan: NetRunnerGoalGraph?
+    @State private var voiceEdit: NRCardVoiceEdit?
 
     var body: some View {
-        content.sheet(item: $grantPlan) { graph in NRBuildGrantSheet(graph: graph) }
+        content
+            .sheet(item: $grantPlan) { graph in NRBuildGrantSheet(graph: graph) }
+            .sheet(item: $voiceEdit) { edit in
+                if let graph = graphs.first(where: { $0.id == edit.planID }) {
+                    NRCardVoiceSheet(edit: edit, graph: graph,
+                                     endLocked: runActive(graph),
+                                     cardBusy: edit.nodeID != nil && cardInProgress(graph, edit.nodeID!)) { text, confirmedEnd in
+                        applyVoiceEdit(edit, text: text, confirmedEnd: confirmedEnd)
+                    }
+                } else {
+                    Text("This plan is no longer saved.").padding()
+                }
+            }
+    }
+
+    /// A run of this plan is in progress (manual or automatic): the protected end condition
+    /// cannot change until it stops or finishes.
+    private func runActive(_ graph: NetRunnerGoalGraph) -> Bool {
+        if runs.autoRunning.contains(graph.id) { return true }
+        guard let status = runs.run(for: graph)?.state.status else { return false }
+        return status == .running || status == .reconcileRequired
+    }
+
+    /// The card awaiting a result in an active run; its instruction stays as sent.
+    private func cardInProgress(_ graph: NetRunnerGoalGraph, _ nodeID: UUID) -> Bool {
+        runActive(graph) && (runs.run(for: graph)?.state.pendingAttempt == nodeID || runs.dispatching.contains(nodeID))
+    }
+
+    /// Saves a reviewed spoken edit to the same plan store the Board reads. Returns a refusal
+    /// to show in the sheet, or nil once saved.
+    private func applyVoiceEdit(_ edit: NRCardVoiceEdit, text: String, confirmedEnd: Bool) -> String? {
+        guard let graph = graphs.first(where: { $0.id == edit.planID }) else { return "This plan is no longer saved." }
+        if let nodeID = edit.nodeID {
+            guard let node = graph.nodes.first(where: { $0.id == nodeID }) else { return "That card is no longer in this plan." }
+            if node.kind == .end, runActive(graph) {
+                return "A run of this plan is active. Stop it or let it finish before changing the protected end condition."
+            }
+            if cardInProgress(graph, nodeID) { return "This card is in progress. Record its result first." }
+        }
+        do {
+            try NRBoardPlanStore.update(planID: edit.planID) { stored in
+                if let nodeID = edit.nodeID {
+                    return try stored.revisingNode(nodeID, instruction: text, confirmProtectedEnd: confirmedEnd)
+                }
+                return try stored.addingStep(text)
+            }
+            return nil
+        } catch let refusal as NetRunnerGoalGraph.EditRefusal {
+            return refusal.localizedDescription
+        } catch {
+            return "Not saved: the plan store could not be read or written while unlocked."
+        }
     }
 
     @ViewBuilder
@@ -747,9 +799,23 @@ private struct NRPlanBoard: View {
                              planID: graph.id)
                         Divider().overlay(Theme.border)
                     }
+                    // "Add as many middle plans as necessary": a spoken step goes in before the evaluation.
+                    Button { voiceEdit = NRCardVoiceEdit(planID: graph.id, nodeID: nil) } label: {
+                        Label("Add step", systemImage: "plus.circle")
+                            .font(.footnote)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
+                    .disabled(graph.nodes.count >= 32)
+                    .accessibilityIdentifier("board.addStep")
+                    .accessibilityLabel("Add a step to \(graph.title) by voice")
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("board.column." + graph.title)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(width: 260)
@@ -860,27 +926,190 @@ private struct NRPlanBoard: View {
         case .failed, .blocked: Theme.warning
         default: Theme.textTertiary
         }
-        return Button { openNode(planID, node.id) } label: {
-            HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.cardLabel(label, node: node, state: state))
-                        .font(Theme.mono(10)).foregroundStyle(tint).lineLimit(1)
-                    Text(node.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                    if let evidence = state?.evidence, !evidence.isEmpty {
-                        Text(evidence).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary).lineLimit(1)
-                    } else if node.kind == .end, !node.acceptance.isEmpty {
-                        Text("Done when: " + node.acceptance).font(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+        return HStack(alignment: .top, spacing: 0) {
+            Button { openNode(planID, node.id) } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.cardLabel(label, node: node, state: state))
+                            .font(Theme.mono(10)).foregroundStyle(tint).lineLimit(1)
+                        Text(node.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                        if let evidence = state?.evidence, !evidence.isEmpty {
+                            Text(evidence).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        } else if let line = Self.instructionLine(node) {
+                            Text(line).font(.caption).foregroundStyle(Theme.textTertiary).lineLimit(2)
+                        }
                     }
                 }
+                .padding(.leading, CGFloat(depth) * 14)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, CGFloat(depth) * 14)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this card on the map")
+            // Every card has its own microphone (C7): speak, review, then save.
+            Button { voiceEdit = NRCardVoiceEdit(planID: planID, nodeID: node.id) } label: {
+                Image(systemName: "mic")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("card.mic")
+            .accessibilityLabel("Edit \(node.title) by voice")
+            .accessibilityHint(node.kind == .end ? "Protected: changing the end condition asks for confirmation"
+                                                 : "Speak a new instruction for this card, review it, then save")
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens this card on the map")
+    }
+
+    /// The instruction a card carries, under its title (omitted when it only repeats the title).
+    static func instructionLine(_ node: NetRunnerGraphNode) -> String? {
+        let text = NetRunnerGoalGraph.instruction(of: node).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        switch node.kind {
+        case .end: return "Done when: " + text
+        case .start: return text
+        case .middle:
+            if node.role == .evaluator { return "Check: " + text }
+            return text == node.title ? nil : text
+        }
+    }
+}
+
+/// Which card a spoken edit targets; nodeID nil means "add a step".
+private struct NRCardVoiceEdit: Identifiable {
+    let id = UUID()
+    let planID: UUID
+    let nodeID: UUID?
+}
+
+/// Reads and writes the one plan store (graphs.json) the Board, Map and Stella share. Applies
+/// the edit to the saved copy, validates, saves, then tells every screen to reload.
+@MainActor
+private enum NRBoardPlanStore {
+    static func update(planID: UUID, _ edit: (NetRunnerGoalGraph) throws -> NetRunnerGoalGraph) throws {
+        let ticket = try StellaAppLock.sessionTicket()
+        let url = try NRWorkspaceModel.storeURL()
+        let data = try Data(contentsOf: url)
+        guard data.count <= 8 * 1024 * 1024 else { throw NetRunnerGoalGraph.Invalid.graph }
+        var stored = try JSONDecoder().decode([NetRunnerGoalGraph].self, from: data)
+        guard let i = stored.firstIndex(where: { $0.id == planID }) else { throw NetRunnerGoalGraph.EditRefusal.unknownCard }
+        let revised = try edit(stored[i])
+        guard revised.id == planID else { throw NetRunnerGoalGraph.EditRefusal.invalid }
+        do { try revised.validate() } catch { throw NetRunnerGoalGraph.EditRefusal.invalid }
+        stored[i] = revised
+        try StellaAppLock.validateTicket(ticket)
+        try JSONEncoder().encode(stored).write(to: url, options: [.atomic, .completeFileProtection])
+        NotificationCenter.default.post(name: .nrSavedGraphs, object: nil)
+    }
+}
+
+/// One card's instruction and a spoken field: speak (or paste), review the transcript, Save.
+/// No keyboard. The protected end condition needs an explicit confirmation and is locked
+/// while a run of its plan is active.
+private struct NRCardVoiceSheet: View {
+    let edit: NRCardVoiceEdit
+    let graph: NetRunnerGoalGraph
+    let endLocked: Bool
+    let cardBusy: Bool
+    let save: (String, Bool) -> String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @State private var refusal: String?
+    @State private var confirmEnd = false
+
+    init(edit: NRCardVoiceEdit, graph: NetRunnerGoalGraph, endLocked: Bool, cardBusy: Bool,
+         save: @escaping (String, Bool) -> String?) {
+        self.edit = edit
+        self.graph = graph
+        self.endLocked = endLocked
+        self.cardBusy = cardBusy
+        self.save = save
+    }
+
+    private var node: NetRunnerGraphNode? { edit.nodeID.flatMap { id in graph.nodes.first { $0.id == id } } }
+    private var isEnd: Bool { node?.kind == .end }
+    private var locked: Bool { (isEnd && endLocked) || cardBusy }
+    private var current: String { node.map(NetRunnerGoalGraph.instruction(of:)) ?? "" }
+    private var heading: String {
+        guard let node else { return "Add step" }
+        switch node.kind {
+        case .start: return "Starting conditions"
+        case .end: return "End condition · protected"
+        case .middle: return node.role == .evaluator ? "Independent evaluation" : node.title
+        }
+    }
+    private var canSave: Bool {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !locked && !t.isEmpty && t != current
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if node == nil {
+                        Text("A new step goes in before the independent evaluation.")
+                            .font(.footnote).foregroundStyle(Theme.textSecondary)
+                    } else {
+                        Text(current.isEmpty ? "No instruction yet." : current)
+                            .foregroundStyle(current.isEmpty ? Theme.textTertiary : Theme.textPrimary)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("card.current")
+                    }
+                } header: { Text(graph.title) } footer: {
+                    if node?.role == .evaluator {
+                        Text("This card stays the independent evaluator; only how it checks the work changes.")
+                    }
+                }
+                Section {
+                    NRSpokenField(node == nil ? "New step" : "New instruction", text: $draft, multiline: true)
+                        .disabled(locked)
+                    PasteButton(payloadType: String.self) { values in
+                        guard let value = values.first else { return }
+                        Task { @MainActor in draft = String(value.prefix(8000)) }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .disabled(locked)
+                    .accessibilityLabel("Paste instruction")
+                } header: { Text("Speak, then review") } footer: {
+                    if isEnd {
+                        Text(endLocked ? "A run of this plan is active. The protected end condition can't change until it stops or finishes."
+                                       : "This is the plan's protected end condition. Saving asks you to confirm, and any build permission for this plan stops applying.")
+                            .foregroundStyle(Theme.warning)
+                    } else if cardBusy {
+                        Text("This card is in progress. Record its result first.").foregroundStyle(Theme.warning)
+                    }
+                }
+                if let refusal {
+                    Section { Text(refusal).font(.footnote).foregroundStyle(Theme.warning) }
+                }
+            }
+            .navigationTitle(heading)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        if isEnd { confirmEnd = true } else { commit(confirmedEnd: false) }
+                    }
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("card.save")
+                }
+            }
+            .alert("This changes the protected end condition", isPresented: $confirmEnd) {
+                Button("Change end condition", role: .destructive) { commit(confirmedEnd: true) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The plan is done only when:\n\(draft.trimmingCharacters(in: .whitespacesAndNewlines))\n\nWas:\n\(current)")
+            }
+        }
+    }
+
+    private func commit(confirmedEnd: Bool) {
+        if let message = save(draft, confirmedEnd) { refusal = message } else { dismiss() }
     }
 }
 

@@ -59,6 +59,7 @@
 		4E7A1C0D2B3F4A5E6C7D8E07 /* NetRunnerQuickhack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */; };
 		5084E1CD2E831BC05F5E4374 /* PromptBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7C06DA449D1395217A42D5 /* PromptBuilder.swift */; };
+		51C2CC40EAB2464B3C56F512 /* GoldenJourney3bCardVoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */; };
 		542491EC62E3A48A32792C5D /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		583517394D45962A75274774 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		5B2B3B08BBD5F5A7B920F66E /* AuthorityModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C6AFD1F120C257A011C6FFA /* AuthorityModels.swift */; };
@@ -537,6 +538,7 @@
 		E62C3CEFC7AE63873D751E75 /* ConfigurationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationsView.swift; sourceTree = "<group>"; };
 		EFD40253BE3641018E3F6BF1 /* NRPerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NRPerf.swift; path = Shared/NRPerf.swift; sourceTree = SOURCE_ROOT; };
 		F06A8F86444AB26C7373919B /* TTSService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TTSService.swift; path = Live/TTS/TTSService.swift; sourceTree = SOURCE_ROOT; };
+		F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney3bCardVoiceTests.swift; sourceTree = "<group>"; };
 		F18C7A5D1474A06400BE423D /* VADService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VADService.swift; path = Live/VAD/VADService.swift; sourceTree = SOURCE_ROOT; };
 		F3E547AAB840AEB6F57C71A4 /* PromptBuilder+LiveVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PromptBuilder+LiveVoice.swift"; path = "LLM/LiveVoice/PromptBuilder+LiveVoice.swift"; sourceTree = SOURCE_ROOT; };
 		F5ED928BF14864713A9A9D16 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -787,6 +789,7 @@
 				77BAE3DC341EE4F7049145E4 /* DiagnosticAskTests.swift */,
 				3F01E455652D33C8B14715CD /* GoldenJourney4QuickhackTests.swift */,
 				84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */,
+				F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */,
 			);
 			name = UITests;
 			path = UITests;
@@ -1567,6 +1570,7 @@
 				FC038287268E7C0C96E78E01 /* DiagnosticAskTests.swift in Sources */,
 				4520FCCF19856E7E3FBF0B86 /* GoldenJourney4QuickhackTests.swift in Sources */,
 				4B33BAAB1603A45EC9B7E331 /* ModelLaneGoldenTests.swift in Sources */,
+				51C2CC40EAB2464B3C56F512 /* GoldenJourney3bCardVoiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

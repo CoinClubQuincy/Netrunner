@@ -119,3 +119,100 @@ extension NetRunnerGoalGraph {
         return g
     }
 }
+
+// MARK: - Card edits by voice (spec C7, ledger 3.03)
+//
+// The Board rewrites one card's instruction from a reviewed transcript, or adds a middle
+// step. Kinds and roles never change here; the protected end condition changes only with
+// the owner's explicit confirmation. Every edit is validated before it can be saved.
+extension NetRunnerGoalGraph {
+    enum EditRefusal: LocalizedError, Equatable {
+        case unknownCard, empty, tooLong, protectedEnd, unsupportedShape, full, invalid
+        var errorDescription: String? {
+            switch self {
+            case .unknownCard: return "That card is no longer in this plan."
+            case .empty: return "Say the new instruction first."
+            case .tooLong: return "That instruction is too long (8,000 characters at most)."
+            case .protectedEnd: return "The end condition is protected. Confirm the change first."
+            case .unsupportedShape: return "This plan has no single step before its evaluation. Add the step in Plan Studio."
+            case .full: return "This plan already has 32 cards."
+            case .invalid: return "That edit would make the plan invalid, so it was not saved."
+            }
+        }
+    }
+
+    /// The text a card's spoken instruction replaces: start → what is true now, step → its
+    /// plan, evaluation → how it is independently checked, end → the protected end condition.
+    static func instruction(of node: NetRunnerGraphNode) -> String {
+        switch node.kind {
+        case .start: return node.plan
+        case .end: return node.acceptance
+        case .middle: return node.role == .evaluator ? node.acceptance : (node.plan.isEmpty ? node.title : node.plan)
+        }
+    }
+
+    /// A card title from a spoken instruction: its first line, at most 120 characters.
+    static func cardTitle(_ instruction: String) -> String {
+        let line = instruction.split(whereSeparator: \.isNewline).first.map(String.init) ?? instruction
+        let t = String(line.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        return t.isEmpty ? "Step" : t
+    }
+
+    private static func cleanInstruction(_ text: String) throws -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { throw EditRefusal.empty }
+        guard t.count <= 8000 else { throw EditRefusal.tooLong }
+        return t
+    }
+
+    /// Returns this plan with one card's instruction replaced. Start and step cards take the
+    /// text as their plan (a step's title follows it); the evaluation card keeps its
+    /// independent-evaluator role and takes the text as its check; the end condition is
+    /// refused unless `confirmProtectedEnd` is true.
+    func revisingNode(_ id: UUID, instruction: String, confirmProtectedEnd: Bool = false) throws -> NetRunnerGoalGraph {
+        let text = try Self.cleanInstruction(instruction)
+        guard let i = nodes.firstIndex(where: { $0.id == id }) else { throw EditRefusal.unknownCard }
+        var g = self
+        let before = g.nodes[i]
+        switch before.kind {
+        case .start:
+            g.nodes[i].plan = text
+        case .end:
+            guard confirmProtectedEnd else { throw EditRefusal.protectedEnd }
+            g.nodes[i].acceptance = text
+        case .middle where before.role == .evaluator:
+            g.nodes[i].acceptance = text
+        case .middle:
+            g.nodes[i].plan = text
+            g.nodes[i].title = Self.cardTitle(text)
+        }
+        guard g.nodes[i].kind == before.kind, g.nodes[i].role == before.role,
+              g.nodes[i].parent == before.parent, g.edges == edges else { throw EditRefusal.invalid }
+        do { try g.validate() } catch { throw EditRefusal.invalid }
+        return g
+    }
+
+    /// Returns this plan with a new step just before its independent evaluation, as when the
+    /// plan was dictated: the previous last step advances to it, it advances to the
+    /// evaluation, and a failed evaluation now returns to it.
+    func addingStep(_ instruction: String) throws -> NetRunnerGoalGraph {
+        let text = try Self.cleanInstruction(instruction)
+        guard nodes.count < 32 else { throw EditRefusal.full }
+        guard let eval = nodes.first(where: { $0.kind == .middle && $0.role == .evaluator && $0.parent == nil })
+        else { throw EditRefusal.unsupportedShape }
+        let into = edges.filter { $0.to == eval.id && $0.condition == .advance && $0.from != eval.id }
+        guard into.count == 1, let link = into.first else { throw EditRefusal.unsupportedShape }
+        let last = link.from
+        var g = self
+        let step = NetRunnerGraphNode(kind: .middle, title: Self.cardTitle(text), plan: text, role: .executor)
+        g.nodes.insert(step, at: g.nodes.firstIndex { $0.id == eval.id } ?? g.nodes.count)
+        g.edges.removeAll { $0.id == link.id }
+        g.edges.append(.init(from: last, to: step.id, condition: .advance))
+        g.edges.append(.init(from: step.id, to: eval.id, condition: .advance))
+        for k in g.edges.indices where g.edges[k].from == eval.id && g.edges[k].to == last && g.edges[k].condition == .failure {
+            g.edges[k].to = step.id
+        }
+        do { try g.validate() } catch { throw EditRefusal.invalid }
+        return g
+    }
+}
