@@ -141,6 +141,20 @@ class NRJourney: XCTestCase {
         XCTFail("could not open \(title) from the Switch screen menu")
     }
 
+    /// Cyberdeck › Board, retried: a tap while the Switch screen menu is still closing is lost
+    /// (run 24, J3b). Done when the Board's own content is showing.
+    func openBoard() {
+        openScreen("Cyberdeck")
+        let board = app.buttons["Board"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10), "Board control")
+        let shown = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'board.'")).firstMatch
+        for _ in 0..<3 {
+            board.tap()
+            if shown.waitForExistence(timeout: 4) || app.staticTexts["No saved plans"].exists { return }
+        }
+        XCTFail("the Board did not open")
+    }
+
     /// True when the element has a frame inside the window (no hittability query, which fails
     /// for elements scrolled off screen).
     func onScreen(_ e: XCUIElement) -> Bool {

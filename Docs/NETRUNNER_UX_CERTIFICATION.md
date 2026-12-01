@@ -235,3 +235,21 @@ installs the build, collects `Documents/nr-perf.log` and screenshots, and record
 8. Settings › Agent › Run golden requests (24 cases, tools dry-run) — Claude reads the JSON.
 9. Pairing pop-up for the Mac gateway: founder approves (never Claude) — unblocks Journey 2
    (Multi-Terminal) and the phone-driven Cyberdeck run (3.05, 3.06, 3.11).
+
+## Consolidated run 24 (11-30 evening, simulator, live Gemma on CPU)
+
+- J3 Cyberdeck from Stella: PASS. J4 Quickhack lifecycle: PASS (second consecutive).
+- J3b card voice edit: card edit, review, save, Add step and the protected end-condition
+  confirmation all worked; failed only reopening the Board after relaunch (tap lost while
+  the Switch menu closed; test now retries until the Board shows).
+- J1: the restored conversation opened at its first message, so the latest turns were off
+  screen — product defect, fixed (chat opens at the bottom).
+- J6 greeting: greeting correct ("Ready when you are. Ten plans are on the Board. No Mac is
+  paired."); the test misread "No Mac is paired." as paired — test fixed.
+- Live-model lane, all 28 golden cases: 22/28. Failures: Q02 modify omitted the Quickhack
+  name (model; in real use the name is filled from the owner's words), E02 email draft
+  routed to Contacts (router: fixed, compose intent), P01 "Remember this code word" became a
+  reminder (router: fixed, conversation memory), T05/F03 translation content (reply text now
+  recorded in the report for diagnosis), L01 warm reply 23 s (CPU simulator; iPhone is the
+  measure).
+

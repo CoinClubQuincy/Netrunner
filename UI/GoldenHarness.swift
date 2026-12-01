@@ -146,6 +146,7 @@ final class GoldenHarness: ObservableObject {
         obs.totalMs = Int(Date().timeIntervalSince(t0) * 1000)
         obs.timedOut = timedOut
         obs.replyChars = reply.count
+        obs.reply = String(reply.prefix(400))
         return (obs, reply)
     }
 

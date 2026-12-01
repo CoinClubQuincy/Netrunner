@@ -110,4 +110,31 @@ final class GuardedSkillRouterTests: XCTestCase {
         XCTAssertEqual(decision?.action, .useSkill)
         XCTAssertEqual(decision?.skillID, "calendar_v2")
     }
+
+    // Run 24 live-model lane: routing errors before the model ran.
+    func testDraftingAnEmailToAnAddressIsCommunicationsNotContacts() {
+        let skills: Set<String> = ["contacts", "stella-communications"]
+        for text in ["Draft an email to alice@example.com saying the demo moved to Friday.",
+                     "Write a text message to Sam that I'm late.",
+                     "Send a message to bob@example.com about lunch."] {
+            let d = GuardedSkillRouter.route(for: text, enabledSkillIDs: skills)
+            XCTAssertEqual(d?.skillID, "stella-communications", text)
+        }
+        // Editing a contact's email stays a contacts request.
+        XCTAssertEqual(GuardedSkillRouter.route(for: "Update Alice's contact email to alice@example.com",
+                                                enabledSkillIDs: skills)?.skillID, "contacts")
+        // A commit message is not a message to someone.
+        XCTAssertNotEqual(GuardedSkillRouter.route(for: "Write a commit message for this change",
+                                                   enabledSkillIDs: skills)?.skillID, "stella-communications")
+    }
+
+    func testRememberWithoutATimeStaysInTheConversation() {
+        let skills: Set<String> = ["reminders"]
+        for text in ["Remember this code word: falcon. Just reply ok.", "Keep in mind that my project is Eden."] {
+            let d = GuardedSkillRouter.route(for: text, enabledSkillIDs: skills)
+            XCTAssertEqual(d?.action, .answerDirectly, text)
+        }
+        XCTAssertEqual(GuardedSkillRouter.route(for: "Remind me tomorrow at 9am to call Sam",
+                                                enabledSkillIDs: skills)?.skillID, "reminders")
+    }
 }

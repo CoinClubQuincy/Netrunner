@@ -40,6 +40,8 @@ struct GoldenTurnObservation: Codable, Equatable {
     var totalMs: Int = 0
     var timedOut = false
     var replyChars = 0
+    /// First 400 characters of the reply, so a content failure can be read from the report.
+    var reply = ""
 }
 
 struct GoldenToolCall: Codable, Equatable {

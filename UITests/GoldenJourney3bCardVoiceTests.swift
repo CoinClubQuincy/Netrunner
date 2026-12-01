@@ -84,10 +84,7 @@ final class GoldenJourney3bCardVoiceTests: NRJourney {
         app.terminate()
         launch()
         unlock()
-        openScreen("Cyberdeck")
-        let board = app.buttons["Board"]
-        XCTAssertTrue(board.waitForExistence(timeout: 10))
-        board.tap()
+        openBoard()
         let column2 = app.descendants(matching: .any).matching(identifier: "board.column." + title).firstMatch
         XCTAssertTrue(column2.waitForExistence(timeout: 15), "the plan is on the Board after relaunch")
         XCTAssertTrue(column2.staticTexts.matching(NSPredicate(format: "label == %@", newText)).firstMatch.waitForExistence(timeout: 10),

@@ -599,6 +599,9 @@ struct ContentView: View {
                 .padding(.vertical, 20)
             }
             .scrollIndicators(.hidden)
+            // A conversation restored after relaunch opens at its latest message, not its first
+            // (simulator J1 run 24: the restored turns were off screen above the fold).
+            .defaultScrollAnchor(.bottom)
             // 任意点击 chatList → 清掉所有 AI 回复 UITextView 的选区。
             // simultaneousGesture 不会拦截内部按钮 (regenerate / expand skill 等) 的 tap,
             // 它们照样能触发, 我们的清选区动作只是并行跑一下。

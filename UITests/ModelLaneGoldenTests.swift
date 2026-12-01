@@ -6,12 +6,13 @@ import XCTest
 /// Set the subset with NR_GOLDEN_ONLY (comma-separated case ids); default: Quickhack + plan.
 final class ModelLaneGoldenTests: NRJourney {
     func testGoldenSubset() {
-        let only = ProcessInfo.processInfo.environment["NR_GOLDEN_ONLY"]
-            ?? "Q01-quickhack-create,Q02-quickhack-modify,Q03-quickhack-run,Q04-quickhack-load,T08-cyberdeck-plan,T10-plan-mentions-steps"
-        launch(["-netrunner.quickhack.enabled", "YES", "-NRGolden", "YES", "-NRGoldenOnly", only])
+        // Default: every golden case (a 6-case subset is too small to judge reliability).
+        var args = ["-netrunner.quickhack.enabled", "YES", "-NRGolden", "YES"]
+        if let only = ProcessInfo.processInfo.environment["NR_GOLDEN_ONLY"], !only.isEmpty { args += ["-NRGoldenOnly", only] }
+        launch(args)
         unlock()
         let summary = app.staticTexts["golden.summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 1800), "golden run finished")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5400), "golden run finished")
         log.append("golden: " + summary.label)
         step("golden done")
         // Pass/fail detail is in the exported golden-*.json; the test fails if any case failed.

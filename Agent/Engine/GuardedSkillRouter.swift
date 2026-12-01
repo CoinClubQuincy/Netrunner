@@ -22,6 +22,10 @@ enum GuardedSkillRouter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { return nil }
 
+        if conversationMemoryRequest(normalized) {
+            return GuardedSkillRouteDecision(action: .answerDirectly, skillID: nil, reason: "conversation_memory")
+        }
+
         if directAnswerRequest(normalized) {
             return GuardedSkillRouteDecision(
                 action: .answerDirectly,
@@ -30,8 +34,17 @@ enum GuardedSkillRouter {
             )
         }
 
+        let communicationsSkillID = canonicalSkillID("stella-communications")
+        if composeRequest(normalized), enabledSkillIDs.contains(communicationsSkillID) {
+            return GuardedSkillRouteDecision(
+                action: .useSkill,
+                skillID: communicationsSkillID,
+                reason: "compose_intent"
+            )
+        }
+
         let contactsSkillID = canonicalSkillID("contacts")
-        if let reason = contactsRouteReason(for: normalized),
+        if !composeRequest(normalized), let reason = contactsRouteReason(for: normalized),
            enabledSkillIDs.contains(contactsSkillID) {
             return GuardedSkillRouteDecision(
                 action: .useSkill,
@@ -71,6 +84,22 @@ enum GuardedSkillRouter {
         }
 
         return nil
+    }
+
+    /// "Draft/write/compose/send an email/message/text to …".
+    static func composeRequest(_ text: String) -> Bool {
+        let verb = containsAny(text, ["draft", "compose", "write", "send", "写邮件", "发邮件", "发短信", "写短信"])
+        let medium = containsAny(text, ["email", "e-mail", "sms", "text message", "邮件", "短信"])
+            || (containsAny(text, ["message", "a text"]) && containsAny(text, [" to ", "给"]))
+        let contactEdit = containsAny(text, ["contact", "contacts", "联系人", "通讯录"])
+        return verb && medium && !contactEdit
+    }
+
+    /// "Remember this / remember that …" with no time: keep it in the conversation, it is not
+    /// a reminder (live-model lane run 24, P01: became a reminder titled "falcon").
+    static func conversationMemoryRequest(_ text: String) -> Bool {
+        containsAny(text, ["remember this", "remember that", "remember the", "remember my", "keep in mind", "note that", "记住"])
+            && !containsAny(text, ["remind me", "提醒"]) && !hasDateOrTimeSignal(text)
     }
 
     private static func directAnswerRequest(_ text: String) -> Bool {

@@ -26,7 +26,7 @@ final class GoldenJourney6GreetingTests: NRJourney {
             XCTAssertTrue(sentence.contains("is paired.") || sentence.contains("No Mac is paired."),
                           "with plans on the Board the greeting states the Mac pairing")
         }
-        if sentence.contains("is paired.") {
+        if sentence.contains("is paired."), !sentence.contains("No Mac is paired.") {
             XCTAssertTrue(sentence.contains("Your Mac “"), "a paired Mac is named")
         }
 
