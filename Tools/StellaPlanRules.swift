@@ -101,21 +101,44 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
     let steps: [StellaPlanStep]
     private let revision: Int?
     let restoredFromRevision: Int?
+    /// Second kind (C4): a saved Cyberdeck plan template. When present, `steps` is empty.
+    /// Absent in older files, which decode as phone-check Quickhacks.
+    let workflow: StellaWorkflowTemplate?
     var revisionNumber: Int { revision ?? 1 }
+    var isWorkflow: Bool { workflow != nil }
+    /// Checks for a phone-check Quickhack; ordered work steps for a workflow.
+    var itemCount: Int { workflow?.stepTitles.count ?? steps.count }
+    /// Same saved definition (name, checks, template); revisions and ids aside.
+    func sameDefinition(as other: Self) -> Bool {
+        name == other.name && steps == other.steps && workflow == other.workflow
+    }
 
     init(name: String, plan: StellaPlan) throws {
         guard Self.canSave(plan) else { throw StellaPlanError.notReady }
         try self.init(id: UUID(), name: name, steps: plan.records.map(\.step), revision: 1)
     }
 
-    private init(id: UUID, name: String, steps: [StellaPlanStep], revision: Int, restoredFromRevision: Int? = nil) throws {
+    private init(id: UUID, name: String, steps: [StellaPlanStep], revision: Int, restoredFromRevision: Int? = nil,
+                 workflow: StellaWorkflowTemplate? = nil) throws {
         self.id = id
         self.version = 1
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.steps = steps
         self.revision = revision
         self.restoredFromRevision = restoredFromRevision
+        self.workflow = workflow
         try validate()
+    }
+
+    /// A workflow Quickhack: a reusable Cyberdeck plan template. Saving runs nothing.
+    init(name: String, workflow: StellaWorkflowTemplate) throws {
+        try self.init(id: UUID(), name: name, steps: [], revision: 1, workflow: workflow)
+    }
+
+    /// Next revision of a workflow Quickhack from a newer template (nil keeps the current one).
+    func revised(name: String, workflow template: StellaWorkflowTemplate?) throws -> Self {
+        guard let current = workflow else { throw StellaPlanError.invalidQuickhack }
+        return try nextRevision(name: name, steps: [], restoredFromRevision: nil, workflow: template ?? current)
     }
 
     /// A Quickhack defined in conversation: a named list of supported local read-only
@@ -131,7 +154,9 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
 
     /// Next revision with a new name and/or new observations (nil keeps the current steps).
     func revised(name: String, operations: [StellaPlanOperation]?) throws -> Self {
-        try nextRevision(name: name, steps: operations.map(Self.steps(for:)) ?? steps)
+        // A workflow holds a plan template, not checks: only a rename applies here.
+        guard !isWorkflow || operations == nil else { throw StellaPlanError.invalidQuickhack }
+        return try nextRevision(name: name, steps: operations.map(Self.steps(for:)) ?? steps)
     }
 
     static func supportsOperation(_ operation: StellaPlanOperation) -> Bool { supports(operation) }
@@ -139,6 +164,7 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
     func revised(name: String, using plan: StellaPlan?) throws -> Self {
         let newSteps: [StellaPlanStep]
         if let plan {
+            guard !isWorkflow else { throw StellaPlanError.invalidQuickhack }
             guard Self.canSave(plan) else { throw StellaPlanError.notReady }
             newSteps = plan.records.map(\.step)
         } else {
@@ -148,16 +174,23 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
     }
 
     func restoring(_ previous: Self) throws -> Self {
-        guard previous.id == id, previous.revisionNumber < revisionNumber else {
+        guard previous.id == id, previous.revisionNumber < revisionNumber, previous.isWorkflow == isWorkflow else {
             throw StellaPlanError.quickhackChanged
         }
-        return try nextRevision(name: previous.name, steps: previous.steps, restoredFromRevision: previous.revisionNumber)
+        return try nextRevision(name: previous.name, steps: previous.steps, restoredFromRevision: previous.revisionNumber,
+                                workflow: previous.workflow)
     }
 
     private func nextRevision(name: String, steps: [StellaPlanStep], restoredFromRevision: Int? = nil) throws -> Self {
+        try nextRevision(name: name, steps: steps, restoredFromRevision: restoredFromRevision, workflow: workflow)
+    }
+
+    private func nextRevision(name: String, steps: [StellaPlanStep], restoredFromRevision: Int?,
+                              workflow: StellaWorkflowTemplate?) throws -> Self {
         let (next, overflow) = revisionNumber.addingReportingOverflow(1)
         guard !overflow else { throw StellaPlanError.capacity }
-        return try Self(id: id, name: name, steps: steps, revision: next, restoredFromRevision: restoredFromRevision)
+        return try Self(id: id, name: name, steps: steps, revision: next, restoredFromRevision: restoredFromRevision,
+                        workflow: workflow)
     }
 
     static func canSave(_ plan: StellaPlan) -> Bool {
@@ -175,6 +208,11 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
               steps.allSatisfy({ Self.supports($0.operation) }) else {
             throw StellaPlanError.invalidQuickhack
         }
+        if let workflow {
+            guard steps.isEmpty else { throw StellaPlanError.invalidQuickhack }
+            try workflow.validate()
+            return
+        }
         try StellaPlanRules.validate(steps)
     }
 
@@ -183,6 +221,92 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
         case .phoneStatus, .phoneStorage, .phoneNetwork, .phoneClock, .phoneNotifications: return true
         default: return false
         }
+    }
+}
+
+/// A Cyberdeck plan saved as a reusable Quickhack (C4): the plan's shape only. Starting
+/// conditions, ordered steps, independent evaluation, protected end condition and their links,
+/// by position. No run state, card states, session ids or node ids are kept, so every Run
+/// builds a fresh plan with new ids. Kinds, roles and link conditions are the raw values of
+/// the Cyberdeck graph enums; anything else fails validation (and instantiation fails closed).
+struct StellaWorkflowTemplate: Codable, Equatable {
+    struct Node: Codable, Equatable {
+        let kind: String
+        let title: String
+        let plan: String
+        let acceptance: String
+        let role: String
+        /// Index of the parent card, if this card is nested.
+        let parent: Int?
+    }
+    struct Edge: Codable, Equatable {
+        let from: Int
+        let to: Int
+        let condition: String
+    }
+    /// Title of the plan the template was saved from (the title pattern shown to the owner).
+    let sourceTitle: String
+    let nodes: [Node]
+    let edges: [Edge]
+
+    static let kinds: Set<String> = ["start", "middle", "end"]
+    static let roles: Set<String> = ["stella", "planner", "executor", "evaluator", "owner"]
+    static let conditions: Set<String> = ["advance", "success", "failure", "dependency", "reassess"]
+    /// Quickhacks share one 1 MiB file with every revision, so a template stays small.
+    static let textLimit = 16_384
+
+    func validate() throws {
+        let fail = StellaPlanError.invalidQuickhack
+        let text = nodes.reduce(sourceTitle.utf8.count) { $0 + $1.title.utf8.count + $1.plan.utf8.count + $1.acceptance.utf8.count }
+        guard !sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, sourceTitle.count <= 120,
+              (2...32).contains(nodes.count), edges.count <= 128, text <= Self.textLimit,
+              nodes.filter({ $0.kind == "start" }).count == 1,
+              nodes.filter({ $0.kind == "end" }).count == 1 else { throw fail }
+        for (i, node) in nodes.enumerated() {
+            guard Self.kinds.contains(node.kind), Self.roles.contains(node.role),
+                  !node.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  node.title.count <= 120, node.plan.count <= 8000, node.acceptance.count <= 8000,
+                  node.parent == nil || node.kind == "middle" else { throw fail }
+            var visited: Set<Int> = [i]
+            var parent = node.parent
+            while let p = parent {
+                guard nodes.indices.contains(p), visited.insert(p).inserted, nodes[p].kind == "middle" else { throw fail }
+                parent = nodes[p].parent
+            }
+        }
+        var keys = Set<String>()
+        for e in edges {
+            guard nodes.indices.contains(e.from), nodes.indices.contains(e.to), Self.conditions.contains(e.condition),
+                  keys.insert("\(e.from)>\(e.to):\(e.condition)").inserted else { throw fail }
+        }
+    }
+
+    var startConditions: String { nodes.first { $0.kind == "start" }?.plan ?? "" }
+    var stepTitles: [String] { nodes.filter { $0.kind == "middle" && $0.role == "executor" }.map(\.title) }
+    var evaluation: String { nodes.first { $0.kind == "middle" && $0.role == "evaluator" }?.acceptance ?? "" }
+    var endCondition: String { nodes.first { $0.kind == "end" }?.acceptance ?? "" }
+
+    /// Title of a plan built from this template: "<name> · <date and time>", at most 120 characters.
+    static func instanceTitle(name: String, date: Date, timeZone: TimeZone = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        f.dateFormat = "MMM d, HH:mm"
+        let stamp = " · " + f.string(from: date)
+        let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(base.prefix(max(1, 120 - stamp.count))) + stamp
+    }
+
+    /// Plain words for Stella: what the workflow does. Describing it runs nothing.
+    var summary: String {
+        var parts: [String] = []
+        let start = startConditions.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !start.isEmpty { parts.append("Starts from: " + start) }
+        parts.append("Steps: " + stepTitles.joined(separator: "; "))
+        let check = evaluation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !check.isEmpty { parts.append("Independent check: " + check) }
+        parts.append("Done when: " + endCondition)
+        return parts.joined(separator: ". ")
     }
 }
 

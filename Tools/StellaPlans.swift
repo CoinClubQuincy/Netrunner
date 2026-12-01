@@ -179,6 +179,32 @@ actor StellaPlanStore {
         return quickhack
     }
 
+    /// Saves a Cyberdeck plan template as a workflow Quickhack (C4). A new name creates
+    /// revision 1; the name of an existing workflow saves the template as its next revision.
+    /// The name of a phone-check Quickhack is refused. Saving runs nothing.
+    func saveWorkflowQuickhack(name: String, template: StellaWorkflowTemplate, session: UUID) async throws -> StellaQuickhack {
+        try await StellaAppLock.validateTicket(session)
+        try Task.checkCancellation()
+        guard active == nil else { throw StellaPlanError.busy }
+        var state = try readQuickhackFile()
+        var latest: [UUID: StellaQuickhack] = [:]
+        for row in state.revisions { latest[row.id] = row }
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let saved: StellaQuickhack
+        if let existing = latest.values.first(where: { $0.name.lowercased() == key }) {
+            guard existing.isWorkflow else { throw StellaPlanError.quickhackChanged }
+            let updated = try existing.revised(name: existing.name, workflow: template)
+            guard !updated.sameDefinition(as: existing) else { return existing }
+            saved = updated
+        } else {
+            guard latest.count < limit else { throw StellaPlanError.capacity }
+            saved = try StellaQuickhack(name: name, workflow: template)
+        }
+        state.revisions.append(saved)
+        try writeQuickhacks(state)
+        return saved
+    }
+
     /// New revision from conversation (rename and/or replace observations).
     func reviseQuickhack(_ expected: StellaQuickhack, name: String, operations: [StellaPlanOperation]?, session: UUID) async throws -> StellaQuickhack {
         try await StellaAppLock.validateTicket(session)
@@ -187,7 +213,7 @@ actor StellaPlanStore {
         var state = try readQuickhackFile()
         guard state.revisions.last(where: { $0.id == expected.id }) == expected else { throw StellaPlanError.quickhackChanged }
         let updated = try expected.revised(name: name, operations: operations)
-        guard updated.name != expected.name || updated.steps != expected.steps else { return expected }
+        guard !updated.sameDefinition(as: expected) else { return expected }
         state.revisions.append(updated)
         try writeQuickhacks(state)
         return updated
@@ -201,7 +227,7 @@ actor StellaPlanStore {
         guard state.revisions.last(where: { $0.id == expected.id }) == expected else { throw StellaPlanError.quickhackChanged }
         let source = try sourceRunID.map { try get($0) }
         let updated = try expected.revised(name: name, using: source)
-        guard updated.name != expected.name || updated.steps != expected.steps else { return expected }
+        guard !updated.sameDefinition(as: expected) else { return expected }
         state.revisions.append(updated)
         try writeQuickhacks(state)
         return updated
@@ -226,7 +252,7 @@ actor StellaPlanStore {
             throw StellaPlanError.quickhackChanged
         }
         let restored = try expected.restoring(revision)
-        guard restored.name != expected.name || restored.steps != expected.steps else { return expected }
+        guard !restored.sameDefinition(as: expected) else { return expected }
         state.revisions.append(restored)
         state.recoveryReceipts.append(NetRunnerJournalEntry(
             capability: "quickhack.restore", outcome: "restored revision \(revision.revisionNumber) as \(restored.revisionNumber)",
@@ -240,6 +266,8 @@ actor StellaPlanStore {
         try await StellaAppLock.validateTicket(session)
         try Task.checkCancellation()
         guard active == nil else { throw StellaPlanError.busy }
+        // A workflow Quickhack runs by building a new Cyberdeck plan, never as observations.
+        guard !approved.isWorkflow else { throw StellaPlanError.invalidQuickhack }
         guard try readQuickhacks().last(where: { $0.id == approved.id }) == approved else { throw StellaPlanError.quickhackChanged }
         let run = try create(approved.steps, quickhack: approved)
         guard let steps = StellaPlanRules.batch(run.records) else { throw StellaPlanError.notReady }
@@ -892,6 +920,15 @@ struct StellaQuickhackLibrary: View {
             message = ""
             do {
                 let ticket = try StellaAppLock.sessionTicket()
+                if let workflow = quickhack.workflow {
+                    // Run = a new plan on the Board from the template; nothing executes here.
+                    let detail = "Revision \(quickhack.revisionNumber)\n\n" + workflow.summary +
+                        "\n\nCreates a new plan on the Cyberdeck Board. Nothing runs until you start it there."
+                    guard await StellaNativeConsent.ask(title: "Create a plan from “\(quickhack.name)”?", detail: detail) else { return }
+                    try Task.checkCancellation()
+                    message = try await StellaQuickhackTools.activate(name: quickhack.name, session: ticket)
+                    return
+                }
                 guard let order = StellaPlanRules.batch(quickhack.steps.map { StellaPlanRecord(step: $0) }) else {
                     throw StellaPlanError.invalidQuickhack
                 }
@@ -934,11 +971,18 @@ private struct StellaQuickhackEditor: View {
     var body: some View {
         Form {
             NRSpokenField("Quickhack name", text: $name)
-            Picker("Steps", selection: $source) {
-                Text("Keep current steps").tag(UUID?.none)
-                ForEach(candidates) { plan in
-                    let labels = plan.records.map { $0.step.id }.joined(separator: ", ")
-                    Text(labels + " · " + plan.updated.formatted()).tag(Optional(plan.id))
+            if let workflow = quickhack.workflow {
+                Section("Cyberdeck plan template") {
+                    Text(workflow.summary).font(.caption)
+                    Text("To change the steps, ask Stella to save an updated plan under this name.").font(.caption2)
+                }
+            } else {
+                Picker("Steps", selection: $source) {
+                    Text("Keep current steps").tag(UUID?.none)
+                    ForEach(candidates) { plan in
+                        let labels = plan.records.map { $0.step.id }.joined(separator: ", ")
+                        Text(labels + " · " + plan.updated.formatted()).tag(Optional(plan.id))
+                    }
                 }
             }
             if let candidate = candidates.first(where: { $0.id == source }) {
@@ -1004,6 +1048,9 @@ private struct StellaQuickhackHistory: View {
                 DisclosureGroup("Revision \(revision.revisionNumber) · \(revision.name)") {
                     if let source = revision.restoredFromRevision {
                         Text("Restored from revision \(source)").font(.caption)
+                    }
+                    if let workflow = revision.workflow {
+                        Text(workflow.summary).font(.caption)
                     }
                     ForEach(revision.steps, id: \.id) { step in Text(step.reviewDescription) }
                     ShareLink(item: revision, preview: SharePreview(revision.name)) {

@@ -16,11 +16,13 @@ struct QuickhackHexShape: Shape {
     }
 }
 
-/// The Quickhack library as hexagons: tap one to see what it checks, then activate it in
-/// Stella (same conversation) or run it here. Creating and changing Quickhacks happens by
-/// asking Stella; this view reads the saved library.
+/// The Quickhack library as hexagons: tap one to see what it does, then activate it in
+/// Stella (same conversation) or ask Stella to edit it. The Create tile and Edit open Stella
+/// with a spoken request (voice-first, no form); this view only reads the saved library.
 struct NRQuickhackHexLibrary: View {
     var onActivate: (StellaQuickhack) -> Void
+    /// Create / Edit: open Stella with this request (NRStellaPrompt).
+    var onPrompt: (String) -> Void = { _ in }
     @State private var saved: [StellaQuickhack] = []
     @State private var selected: StellaQuickhack?
     @State private var message = ""
@@ -30,37 +32,50 @@ struct NRQuickhackHexLibrary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if saved.isEmpty {
-                Text("No Quickhacks yet. Ask Stella: \"Create a Quickhack called Morning check that checks storage and network.\"")
+                Text("No Quickhacks yet. Tap Create, or ask Stella: \"Create a Quickhack called Morning check that checks storage and network.\"")
                     .font(.system(size: 14)).foregroundStyle(Theme.textTertiary)
-            } else {
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(saved) { q in
-                        // Not a Button: inside a List row a lone button takes the whole row's frame
-                        // (one-item library, simulator J4 run 15). The tile is its own element.
-                        tile(q)
-                            .onTapGesture { selected = q }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction { selected = q }
-                            .accessibilityLabel(q.name)
-                            .accessibilityIdentifier("quickhack.hex")
-                            .accessibilityHint("Revision \(q.revisionNumber), \(q.steps.count) checks")
-                    }
-                }
-                .accessibilityElement(children: .contain)
             }
+            // The Create tile is always in the grid, so the row never holds a lone tile: a List
+            // row with a single accessibility element reports the whole row (390×140 pt) as that
+            // element's frame (4.14, J4 runs 15 and 22). Each tile is its own element with its
+            // own hexagon frame.
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(saved) { q in
+                    tile(q)
+                        .onTapGesture { selected = q }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { selected = q }
+                        .accessibilityLabel(q.name)
+                        .accessibilityIdentifier("quickhack.hex")
+                        .accessibilityHint(Self.hint(q))
+                }
+                createTile
+                    .onTapGesture { onPrompt(NRStellaPrompt.createQuickhack) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onPrompt(NRStellaPrompt.createQuickhack) }
+                    .accessibilityLabel("Create Quickhack")
+                    .accessibilityIdentifier("quickhack.create")
+                    .accessibilityHint("Opens Stella to create one by voice")
+            }
+            .accessibilityElement(children: .contain)
             if !message.isEmpty {
                 Text(message).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
         }
+        .accessibilityElement(children: .contain)
         .task { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .nrQuickhacksChanged)) { _ in Task { await load() } }
         .sheet(item: $selected) { q in
-            NRQuickhackInspectSheet(quickhack: q) {
+            NRQuickhackInspectSheet(quickhack: q, onActivate: {
                 selected = nil
                 onActivate(q)
-            }
-            .presentationDetents([.medium])
+            }, onEdit: {
+                selected = nil
+                onPrompt(NRStellaPrompt.edit(q))
+            })
+            .presentationDetents([.medium, .large])
         }
     }
 
@@ -75,11 +90,34 @@ struct NRQuickhackHexLibrary: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .minimumScaleFactor(0.8)
-                Text("v\(q.revisionNumber) · \(q.steps.count)")
+                Text(Self.badge(q))
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(Theme.textTertiary)
             }
             .padding(.horizontal, 12)
+        }
+        .frame(width: 96, height: 110)
+        .contentShape(QuickhackHexShape())
+    }
+
+    private static func badge(_ q: StellaQuickhack) -> String {
+        q.isWorkflow ? "v\(q.revisionNumber) · plan \(q.itemCount)" : "v\(q.revisionNumber) · \(q.steps.count)"
+    }
+
+    private static func hint(_ q: StellaQuickhack) -> String {
+        q.isWorkflow ? "Revision \(q.revisionNumber), saved Cyberdeck plan with \(q.itemCount) steps"
+                     : "Revision \(q.revisionNumber), \(q.steps.count) checks"
+    }
+
+    private var createTile: some View {
+        ZStack {
+            QuickhackHexShape().stroke(Theme.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+            VStack(spacing: 3) {
+                Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.accent)
+                Text("Create")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+            }
         }
         .frame(width: 96, height: 110)
         .contentShape(QuickhackHexShape())
@@ -100,21 +138,27 @@ struct NRQuickhackHexLibrary: View {
 struct NRQuickhackInspectSheet: View {
     let quickhack: StellaQuickhack
     var onActivate: () -> Void
+    /// Opens Stella with a request to change this Quickhack (no form).
+    var onEdit: () -> Void = {}
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(quickhack.steps, id: \.id) { step in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(Self.title(step.operation)).foregroundStyle(Theme.textPrimary)
-                            Text(step.reviewDescription).font(.caption.monospaced()).foregroundStyle(Theme.textTertiary)
+                if let workflow = quickhack.workflow {
+                    workflowSections(workflow)
+                } else {
+                    Section {
+                        ForEach(quickhack.steps, id: \.id) { step in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(Self.title(step.operation)).foregroundStyle(Theme.textPrimary)
+                                Text(step.reviewDescription).font(.caption.monospaced()).foregroundStyle(Theme.textTertiary)
+                            }
                         }
+                    } header: {
+                        Text("Revision \(quickhack.revisionNumber) · read-only checks on this iPhone")
+                    } footer: {
+                        Text("Activating opens this Quickhack in Stella. Nothing runs until you tell Stella to run it; each check then keeps a receipt.")
                     }
-                } header: {
-                    Text("Revision \(quickhack.revisionNumber) · read-only checks on this iPhone")
-                } footer: {
-                    Text("Activating opens this Quickhack in Stella. Nothing runs until you tell Stella to run it; each check then keeps a receipt. To change it, ask Stella.")
                 }
                 Section {
                     Button {
@@ -123,6 +167,14 @@ struct NRQuickhackInspectSheet: View {
                         Label("Activate in Stella", systemImage: "waveform")
                     }
                     .accessibilityIdentifier("quickhack.activate")
+                    Button {
+                        onEdit()
+                    } label: {
+                        Label("Edit with Stella", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("quickhack.edit")
+                } footer: {
+                    Text("Edit opens Stella with this Quickhack; say what to change. Changes save a new revision.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -131,6 +183,31 @@ struct NRQuickhackInspectSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func workflowSections(_ workflow: StellaWorkflowTemplate) -> some View {
+        Section {
+            let start = workflow.startConditions.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !start.isEmpty { labeled("Starts from", start) }
+            ForEach(Array(workflow.stepTitles.enumerated()), id: \.offset) { item in
+                labeled("Step \(item.offset + 1)", item.element)
+            }
+            if !workflow.evaluation.isEmpty { labeled("Independent check", workflow.evaluation) }
+            labeled("Done when", workflow.endCondition)
+        } header: {
+            Text("Revision \(quickhack.revisionNumber) · saved Cyberdeck plan")
+        } footer: {
+            Text("Activating opens this plan in Stella. Running it puts a new copy on the Board; nothing starts until you start it there.")
+        }
+    }
+
+    private func labeled(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(Theme.textTertiary)
+            Text(value).foregroundStyle(Theme.textPrimary)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     static func title(_ op: StellaPlanOperation) -> String {
