@@ -38,9 +38,9 @@ How to run
 | 2.03 | Direct all terminals | NOT RUN | NOT RUN | |
 | 2.04 | Switch without losing context | NOT RUN | NOT RUN | |
 | 2.05 | Expand / collapse | NOT RUN | NOT RUN | |
-| 2.06 | Leave and return; work continues | NOT RUN | NOT RUN | |
-| 2.07 | Stop one; others unaffected | NOT RUN | NOT RUN | |
-| 2.08 | Disconnect / reconnect reconcile | NOT RUN | NOT RUN | |
+| 2.06 | Leave and return; work continues | NOT RUN | NOT RUN | Implemented in source 11-30 (lane/multiterminal-runs), not built: sends run in unstructured tasks; panes only observe |
+| 2.07 | Stop one; others unaffected | NOT RUN | NOT RUN | Implemented in source 11-30 (lane/multiterminal-runs), not built: per-pane Stop cancels only that session's stream, including run-store sends |
+| 2.08 | Disconnect / reconnect reconcile | NOT RUN | NOT RUN | Partly in source 11-30 (lane/multiterminal-runs), not built: a lost connection is written into the transcript and the pane shows Failed; reconcile stays the Board's Passed/Failed/Resend |
 | 2.09 | History survives restart | NOT RUN | NOT RUN | |
 
 ## Journey 03 — Cyberdeck
@@ -129,8 +129,8 @@ failure payload returned to the conversation).
 | # | Transition | Shared today | Defect | State |
 |---|---|---|---|---|
 | C1 | Stella → Cyberdeck plan | One plan store (graphs.json); Board, Map and Stella's situation read it | Reply said "Open Cyberdeck › Board"; no direct open of the new plan | FIXED in source 11-30 (opens the plan on the Board once Stella's reply finishes; J3 asserts no manual navigation), not yet simulator-verified |
-| C2 | Cyberdeck run → Multi-Terminal | Runs dispatch through the same Claude Code session store Multi-Terminal shows | Sessions weren't tied to their plan, so a project's panes could show unrelated sessions | FIXED in source 11-30 (projectID; project's sessions first), not yet simulator-verified |
-| C3 | Run results → Cyberdeck / Stella | Run log per plan; Stella's situation lists run state and build grants | Not verified end to end from the phone UI (needs Mac pairing) | BLOCKED (pairing approval) |
+| C2 | Cyberdeck run → Multi-Terminal | Runs dispatch through the same Claude Code session store Multi-Terminal shows | Sessions weren't tied to their plan, so a project's panes could show unrelated sessions | FIXED in source 11-30 (projectID; project's sessions first), not yet simulator-verified. Pane labels (plan title + Build/Evaluation from an explicit session role), live status (running / idle / failed / stopped / waiting for your approval), current card and loops from the run log, per-pane Stop: implemented in source 11-30 (lane/multiterminal-runs), not built |
+| C3 | Run results → Cyberdeck / Stella | Run log per plan; Stella's situation lists run state and build grants | Not verified end to end from the phone UI (needs Mac pairing). Stella received no run progress | BLOCKED (pairing approval). Run reports (started, evaluation failed/passed with loop, end condition met, stopped, needs you, Mac unreachable) from run-log events and store outcomes, durable per-plan report log, `.nrRunReport` notification: implemented in source 11-30 (lane/multiterminal-runs), not built; Stella handler not yet wired (integration owner) |
 | C4 | Cyberdeck → Quickhack | — | No way to save a successful plan as a Quickhack; Quickhacks only hold phone checks | OPEN (architecture) |
 | C5 | Quickhack → Stella | Activation loads into the same conversation | Was run-on-tap | FIXED in source 11-30 (load, then "run it") |
 | C6 | Home / return | Conversation and sessions persist across relaunch | No contextual greeting or active-operation summary on open | OPEN |

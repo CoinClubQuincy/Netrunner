@@ -943,13 +943,92 @@ struct NRPane: View {
     var toggleExpand: () -> Void = {}
     @StateObject private var probe = LockTerminalProbe()
     @ObservedObject private var runs = NetRunnerRunStore.shared
+    @ObservedObject private var agents = NetRunnerAgentSessionStore.shared
+
+    // MARK: Agent panes (C2): plan, role, live status, current card, per-pane Stop
+
+    /// The session as the store has it now (the pane source is a snapshot).
+    private var liveAgent: NetRunnerAgentSession? {
+        guard case .agent(let a) = source else { return nil }
+        return agents.sessions.first { $0.id == a.id } ?? a
+    }
+
+    /// The Cyberdeck run this session works for, read from its durable run log.
+    private var agentRun: NetRunnerGraphRun? {
+        guard let id = liveAgent?.projectID else { return nil }
+        let _ = runs.revision
+        return runs.run(forPlanID: id)
+    }
+
+    private var headerTitle: String {
+        if let a = liveAgent, a.projectID != nil { return agentRun?.graph.title ?? a.planTitleFallback }
+        return source.title
+    }
+
+    private var headerSubtitle: String {
+        if let a = liveAgent, let role = a.roleLabel { return "\(role) · Claude Code · \(a.macName)" }
+        return source.agent
+    }
+
+    private func agentStatus(_ a: NetRunnerAgentSession, run: NetRunnerGraphRun?) -> NetRunnerAgentPaneStatus {
+        var awaiting = false
+        if let run, let role = a.runRole, let pending = run.state.pendingAttempt,
+           let node = run.graph.nodes.first(where: { $0.id == pending }), node.role != .owner,
+           !runs.dispatching.contains(pending), !runs.autoRunning.contains(run.graph.id) {
+            let cardRole: NetRunnerAgentSession.RunRole = (node.role == .evaluator || node.kind == .end) ? .evaluator : .executor
+            awaiting = cardRole == role
+        }
+        return .of(hasTurns: !a.turns.isEmpty, lastAgentText: a.turns.last(where: { $0.role == .agent })?.text,
+                   isRunning: agents.running.contains(a.id), awaitingOwner: awaiting)
+    }
+
+    private func cardLine(_ run: NetRunnerGraphRun) -> String {
+        let st = run.state
+        var parts: [String] = []
+        if let id = st.pendingAttempt ?? st.current, let node = run.graph.nodes.first(where: { $0.id == id }) {
+            parts.append("Card: \(node.title)")
+            if let v = st.visits[node.id], v > 1 { parts.append("attempt \(v)") }
+        }
+        parts.append("loops \(st.loops)/\(run.budget.maxLoops)")
+        if st.status != .running { parts.append(st.status.title) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func agentStrip(_ a: NetRunnerAgentSession) -> some View {
+        let run = agentRun
+        let status = agentStatus(a, run: run)
+        let color: Color = switch status {
+        case .running: Theme.cyan
+        case .failed, .waitingForApproval: Theme.warning
+        default: Theme.textTertiary
+        }
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.label).font(Theme.mono(11)).foregroundStyle(color).lineLimit(1)
+                if let run {
+                    Text(cardLine(run)).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if status == .running {
+                // Stops this session's request only; other panes and plans keep running.
+                Button("Stop") { agents.stop(a.id) }
+                    .font(.footnote).tint(Theme.warning)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Stop \(a.roleLabel ?? "this") session")
+                    .accessibilityHint("Stops only this session; other sessions keep running")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
 
     private var hasObservedActivity: Bool {
         switch source {
         case .session(let session):
             return session.id == engine.sessionStore.currentSessionID && engine.isProcessing
         case .agent(let a):
-            return NetRunnerAgentSessionStore.shared.running.contains(a.id)
+            return agents.running.contains(a.id)
         case .observation(let run):
             return run.records.contains { $0.state == .running }
         default:
@@ -967,10 +1046,10 @@ struct NRPane: View {
                             .frame(width: 6, height: 6)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(source.title)
+                            Text(headerTitle)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Theme.textPrimary).lineLimit(1)
-                            Text(source.agent)
+                            Text(headerSubtitle)
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.textTertiary).lineLimit(1)
                         }
@@ -979,7 +1058,7 @@ struct NRPane: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(source.title), \(isExpanded ? "collapse" : "expand")")
+                .accessibilityLabel("\(headerTitle), \(headerSubtitle), \(isExpanded ? "collapse" : "expand")")
                 .accessibilityValue(hasObservedActivity ? "Running" : "")
                 if !page.isEmpty {
                     Text(page).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
@@ -996,6 +1075,7 @@ struct NRPane: View {
             .padding(.leading, 14).padding(.trailing, 4)
             .frame(height: 54)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+            if let a = liveAgent { agentStrip(a) }
             if showsMap {
                 mapBody
             } else if case .session(let session) = source {
