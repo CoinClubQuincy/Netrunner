@@ -32,7 +32,16 @@ private struct PhoneGroundPayloadNormalization {
     let remainingIssues: [String]
 }
 
+/// The one side-effect call waiting for the owner's "yes" (in memory only; cleared by any
+/// other reply, by a new conversation or by relaunch).
+@MainActor
+enum PendingConfirmation {
+    struct Call { let tool: String; let arguments: [String: Any]; let displayName: String; let skillName: String }
+    static var call: Call?
+}
+
 private struct SideEffectGateBlock {
+    var awaitsConfirmation = false
     let reply: String
 }
 
@@ -922,7 +931,7 @@ extension AgentEngine {
         }
 
         if policy.confirmation == .always {
-            return SideEffectGateBlock(reply: destructiveConfirmationPrompt(
+            return SideEffectGateBlock(awaitsConfirmation: true, reply: destructiveConfirmationPrompt(
                 displayName: displayName,
                 toolName: toolName,
                 arguments: arguments,
@@ -3023,6 +3032,12 @@ extension AgentEngine {
                 skillName: displayName
             ) else { return }
             messages.append(ChatMessage(role: .assistant, content: block.reply))
+            // A confirmation holds exactly this call: "yes" runs it once (run 26: the
+            // confirmation was never resumed, so an always-confirm tool could not run at all).
+            if block.awaitsConfirmation {
+                PendingConfirmation.call = .init(tool: canonicalCallName, arguments: normalizedCallArguments,
+                                                 displayName: displayName, skillName: ownerSkillId)
+            }
             finishTurnIfCurrentToolChainSession()
             return
         }

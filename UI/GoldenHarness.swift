@@ -62,6 +62,7 @@ final class GoldenHarness: ObservableObject {
             var turns: [GoldenTurnObservation] = []
             var reply = ""
             for (i, text) in c.turns.enumerated() {
+                GoldenProbe.promptLabel = "\(c.id)-\(i + 1)"
                 if c.reloadBefore.contains(i) {
                     let id = engine.sessionStore.currentSessionID
                     engine.flushPendingSessionSave()

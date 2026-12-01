@@ -57,7 +57,8 @@ APPDOCS=$(ls -td "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Conta
 [ -n "$APPDOCS" ] && cp "$APPDOCS"/golden-*.json "$APPDOCS/last-outputs.txt" "$APPDOCS/last-prompt.txt" $OUT/ 2>/dev/null
 # The container found at start can be stale after install; the perf trace comes from the live one.
 [ -n "$APPDOCS" ] && [ ! -s $OUT/nr-perf.log ] && cp "$APPDOCS/nr-perf.log" $OUT/nr-perf.log 2>/dev/null
-[ -n "$APPDOCS" ] && rm -f "$APPDOCS"/golden-*.json
+[ -n "$APPDOCS" ] && mkdir -p $OUT/golden-prompts && cp "$APPDOCS"/golden-prompt-*.txt $OUT/golden-prompts/ 2>/dev/null
+[ -n "$APPDOCS" ] && rm -f "$APPDOCS"/golden-*.json "$APPDOCS"/golden-prompt-*.txt
 grep -E "Test Case .*(passed|failed)|error:|XCTAssert" $OUT/test.log | tail -30 > $OUT/SUMMARY.txt
 cat $OUT/SUMMARY.txt
 # Disk is tight: the module cache is rebuildable and regrows to ~0.9 GB per build.

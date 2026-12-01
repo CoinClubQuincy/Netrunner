@@ -175,3 +175,15 @@ enum QuickDialogueAct {
 
     static let noToolRanNote = "(Nothing was run for this reply: no tool was used. Ask again if you want it done.)"
 }
+
+/// Plain text from a tool payload ({"result": …} / {"error": …}) for a confirmed call.
+enum PendingConfirmationText {
+    static func reply(from payload: String) -> String {
+        guard let data = payload.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return payload }
+        for key in ["result", "message", "error"] {
+            if let s = json[key] as? String, !s.isEmpty { return s }
+        }
+        return payload
+    }
+}

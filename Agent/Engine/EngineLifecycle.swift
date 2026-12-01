@@ -586,6 +586,7 @@ extension AgentEngine {
         clearRecentImageFollowUpContexts()
         _ = sessionStore.newSession()
         messages = []
+        PendingConfirmation.call = nil
         // Reset KV cache for new conversation.
         // 若 engine 带了多模态 encoder (上一个会话发过图/音频导致 sticky
         // 到 multimodal), 新对话默认回到 text-only — 释放 ~800 MB.

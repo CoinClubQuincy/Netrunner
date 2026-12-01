@@ -38,6 +38,35 @@ extension AgentEngine {
                 break   // anything else is an ordinary turn (e.g. "add the clock to it")
             }
         }
+        // A confirmation Stella asked for: a short yes runs exactly the held call, no cancels.
+        if let pending = PendingConfirmation.call, audio == nil, images.isEmpty {
+            PendingConfirmation.call = nil
+            switch QuickDialogueAct.loadedQuickhackReply(trimmed) {
+            case .run:
+                NRPerf.mark("confirmation.accepted", "tool=\(pending.tool)")
+                messages.append(ChatMessage(role: .user, content: trimmed))
+                messages.append(ChatMessage(role: .assistant, content: "…", skillName: pending.skillName))
+                let index = messages.count - 1
+                isProcessing = true
+                let payload = (try? await handleToolExecution(toolName: pending.tool, args: pending.arguments))
+                    ?? failurePayload(error: "Not done: \(pending.displayName) failed.")
+                if messages.indices.contains(index) {
+                    messages[index].update(content: PendingConfirmationText.reply(from: payload))
+                }
+                isProcessing = false
+                flushPendingSessionSave()
+                await resetKVSession()
+                return
+            case .decline:
+                messages.append(ChatMessage(role: .user, content: trimmed))
+                messages.append(ChatMessage(role: .assistant, content: "OK, not done."))
+                flushPendingSessionSave()
+                await resetKVSession()
+                return
+            case .other:
+                break
+            }
+        }
         // Hybrid routing: an unambiguous Quickhack command runs through the app directly;
         // natural or ambiguous requests still go to the model.
         if audio == nil, images.isEmpty, !replyWithoutTools, !GoldenProbe.active,
@@ -679,6 +708,10 @@ extension AgentEngine {
         // Simulator test diagnostics only (synthetic conversations): the exact prompt sent.
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? streamingPrompt.write(to: dir.appendingPathComponent("last-prompt.txt"), atomically: true, encoding: .utf8)
+            if GoldenProbe.active, !GoldenProbe.promptLabel.isEmpty {
+                try? streamingPrompt.write(to: dir.appendingPathComponent("golden-prompt-\(GoldenProbe.promptLabel).txt"),
+                                           atomically: true, encoding: .utf8)
+            }
         }
         #endif
         inference.generate(

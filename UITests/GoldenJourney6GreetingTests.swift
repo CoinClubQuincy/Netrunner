@@ -76,7 +76,7 @@ final class GoldenJourney6GreetingTests: NRJourney {
 
         XCTAssertTrue(app.buttons["stella.greeting.quickhacks"].waitForExistence(timeout: 10))
         app.buttons["stella.greeting.quickhacks"].tap()
-        XCTAssertTrue(app.buttons["Edit, history and export"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.descendants(matching: .any)["quickhack.create"].waitForExistence(timeout: 10),
                       "Quickhacks item opens the hexagon library")
         step("quickhack item")
     }

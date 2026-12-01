@@ -7,6 +7,8 @@ import Foundation
 enum GoldenProbe {
     static private(set) var active = false
     static var turn = GoldenTurnObservation()
+    /// "<case id>-<turn>" for the per-turn prompt dump (debug simulator).
+    static var promptLabel = ""
 
     static func begin() { active = true; turn = GoldenTurnObservation() }
     static func end() { active = false }

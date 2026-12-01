@@ -40,8 +40,13 @@ class NRJourney: XCTestCase {
     /// Unlock: the runner script approves simulated Face ID while the test waits.
     func unlock() {
         let auth = app.buttons["Authenticate with Face ID"]
-        if auth.waitForExistence(timeout: 20) { auth.tap() }
-        XCTAssertTrue(app.buttons["stella.mic"].waitForExistence(timeout: 60), "Stella is reachable after Face ID")
+        // A tap during the launch transition can be lost (run 26, J3b stayed locked): retry
+        // while the lock screen is still up.
+        for _ in 0..<4 {
+            if auth.waitForExistence(timeout: 15) { auth.tap() }
+            if app.buttons["stella.mic"].waitForExistence(timeout: 15) { break }
+        }
+        XCTAssertTrue(app.buttons["stella.mic"].waitForExistence(timeout: 30), "Stella is reachable after Face ID")
         step("unlocked")
     }
 

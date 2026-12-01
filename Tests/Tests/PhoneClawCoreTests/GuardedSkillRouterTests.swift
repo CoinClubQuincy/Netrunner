@@ -137,4 +137,13 @@ final class GuardedSkillRouterTests: XCTestCase {
         XCTAssertEqual(GuardedSkillRouter.route(for: "Remind me tomorrow at 9am to call Sam",
                                                 enabledSkillIDs: skills)?.skillID, "reminders")
     }
+
+    func testConfirmedCallReplyIsThePayloadText() {
+        XCTAssertEqual(PendingConfirmationText.reply(from: #"{"success":true,"result":"Draft opened for alice@example.com."}"#),
+                       "Draft opened for alice@example.com.")
+        XCTAssertEqual(PendingConfirmationText.reply(from: #"{"success":false,"error":"Not done."}"#), "Not done.")
+        XCTAssertEqual(PendingConfirmationText.reply(from: "plain"), "plain")
+        XCTAssertEqual(QuickDialogueAct.loadedQuickhackReply("Yes, open the draft."), .run)
+        XCTAssertEqual(QuickDialogueAct.loadedQuickhackReply("No, don't send it."), .decline)
+    }
 }
