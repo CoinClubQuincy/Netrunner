@@ -140,6 +140,10 @@ final class NetRunnerRunStore: ObservableObject {
         do { try await StellaAppLock.requireUnlocked() } catch { return false }
         guard await StellaNativeConsent.ask(title: "Allow Claude Code to build?", detail: grant.scopeSummary
                 + "\n\nCards in this plan may then edit code and run these commands in that workspace without asking each time. The Mac gateway must also list the workspace as build:.") else { return false }
+        // Authorization is Face ID, not just a tap (spec: authorize with Face ID).
+        guard await StellaAppLock.confirmWithBiometrics("Authorize Claude Code to build “\(graph.title)”.") else {
+            notice[graph.id] = "Build not allowed: Face ID was not confirmed."; return false
+        }
         do { try authority.store.put(grant, actor: "owner") } catch { notice[graph.id] = "Grant not saved: \(error)"; return false }
         notice[graph.id] = nil
         revision += 1

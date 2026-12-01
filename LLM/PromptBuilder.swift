@@ -670,7 +670,11 @@ struct PromptBuilder {
     /// The text a content skill works on: quoted/after-colon text in the message, else — when
     /// the message points back ("translate them", "summarize that") — the last real assistant
     /// reply. Run 25: "Translate them into Spanish" translated an unrelated plan title.
-    static func contentSourceText(userMessage: String, history: [ChatMessage]) -> String? {
+    static func contentSourceText(userMessage rawMessage: String, history: [ChatMessage]) -> String? {
+        // Only the owner's own words: the app prefixes context lines such as
+        // "[Right now …: plans: "New goal graph" …]" (run 27: that quoted plan title was taken
+        // as the text to translate).
+        let userMessage = ownerWords(rawMessage)
         if let explicit = explicitSourceText(from: userMessage) { return explicit }
         let words = Set(userMessage.lowercased().split { !$0.isLetter }.map(String.init))
         let pointsBack = !words.isDisjoint(with: ["them", "that", "this", "it", "those", "these", "above", "previous", "last"])
@@ -684,7 +688,18 @@ struct PromptBuilder {
 
     /// "… into French" / "to Spanish" / "in German" → an explicit target line (run 25: the
     /// model echoed "good morning" back because only the source was structured).
-    static func targetLanguage(_ userMessage: String) -> String? {
+    /// The message without leading "[…]" context lines the app adds before the owner's words.
+    static func ownerWords(_ message: String) -> String {
+        var lines = message.components(separatedBy: "\n")
+        while let first = lines.first?.trimmingCharacters(in: .whitespaces),
+              first.isEmpty || (first.hasPrefix("[") && first.hasSuffix("]")), lines.count > 1 {
+            lines.removeFirst()
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func targetLanguage(_ rawMessage: String) -> String? {
+        let userMessage = ownerWords(rawMessage)
         let languages = ["English", "French", "Spanish", "German", "Italian", "Portuguese", "Japanese", "Chinese",
                          "Mandarin", "Korean", "Russian", "Arabic", "Hindi", "Dutch", "Swedish", "Turkish", "Vietnamese"]
         let lower = userMessage.lowercased()

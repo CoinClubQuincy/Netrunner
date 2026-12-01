@@ -1,0 +1,117 @@
+import XCTest
+
+/// Golden Journey 07 — the integrated engineering journey (the founder's decisive test):
+/// Stella objective → plan opens on the Board → a card edited by voice → build authorized with
+/// Face ID → Claude Code sessions on the paired Mac shown in Multi-Terminal → the plan runs and
+/// is independently evaluated (Map) → Stella reports the verified result → the plan is saved as
+/// a reusable Quickhack.
+///
+/// Needs: this simulator paired with the NetRunner Gateway (PairMacTests, approved by the owner)
+/// and the disposable project listed as `build:<path>` in the gateway's Claude Code settings.
+/// The project path comes from NR_J7_PROJECT (default ~/code/netrunner-sandbox/j7-tasklib).
+/// The runner verifies the result independently afterwards (`swift test` in that project).
+final class GoldenJourney7EngineeringTests: NRJourney {
+    func testEngineeringJourney() {
+        let project = ProcessInfo.processInfo.environment["NR_J7_PROJECT"]
+            ?? "/Users/quincyj/code/netrunner-sandbox/j7-tasklib"
+        launch(["-NRNewConversation", "YES", "-netrunner.quickhack.enabled", "YES"])
+        unlock()
+        waitIdle(300)
+        let stamp = Int(Date().timeIntervalSince1970) % 100000
+        let title = "Task Library \(stamp)"
+
+        // 1. Objective to Stella; the plan opens on the Board by itself.
+        let (reply, _, total) = ask("Make a Cyberdeck plan called \(title). Start: the Swift package at \(project) has failing tests. Steps: implement TaskStore add, then implement complete and open. Evaluation: swift test passes in that package. Done when: swift test passes with no failures.", timeout: 300)
+        log.append(String(format: "plan turn %.1fs: %@", total, String(reply.prefix(160))))
+        let column = app.descendants(matching: .any).matching(identifier: "board.column." + title).firstMatch
+        XCTAssertTrue(column.waitForExistence(timeout: 40), "the plan opened on the Board without navigation")
+        step("plan on board")
+
+        // 2. Voice-edit a middle card.
+        let mics = column.buttons.matching(identifier: "card.mic")
+        XCTAssertGreaterThanOrEqual(mics.count, 4)
+        mics.element(boundBy: 1).tap()
+        let save = app.buttons["card.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        let edited = "Implement TaskStore.add: ids start at 1, refuse blank titles"
+        provide(edited)
+        save.tap()
+        XCTAssertTrue(column.staticTexts.matching(NSPredicate(format: "label == %@", edited)).firstMatch.waitForExistence(timeout: 10),
+                      "the card shows the spoken instruction")
+        step("card edited by voice")
+
+        // 3. Authorize the build: scope sheet, consent, then Face ID.
+        let allow = column.buttons["Allow build…"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "build authorization offered (Mac paired)")
+        allow.tap()
+        UIPasteboard.general.string = project
+        let pasteWorkspace = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Paste into'")).firstMatch
+        XCTAssertTrue(pasteWorkspace.waitForExistence(timeout: 10))
+        pasteWorkspace.tap()
+        allowSystemPaste()
+        app.buttons["Review"].tap()
+        let consent = app.alerts["Allow Claude Code to build?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 10), "scope shown before authorizing")
+        step("build scope")
+        consent.buttons["Allow"].tap()   // the runner matches the simulated Face ID prompt
+        XCTAssertTrue(column.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'BUILD GRANT'")).firstMatch.waitForExistence(timeout: 30),
+                      "build granted after Face ID")
+        step("authorized")
+
+        // 4. Run on its own.
+        let run = column.buttons["Run automatically"]
+        XCTAssertTrue(run.waitForExistence(timeout: 10))
+        run.tap()
+        XCTAssertTrue(column.staticTexts["Running on its own…"].waitForExistence(timeout: 30), "the plan is running")
+        step("running")
+
+        // 5. Multi-Terminal shows the real sessions for this plan.
+        openScreen("Multi-Terminal")
+        let buildPane = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Build · Claude Code'")).firstMatch
+        XCTAssertTrue(buildPane.waitForExistence(timeout: 120), "the Build session is shown in Multi-Terminal")
+        step("multi-terminal")
+
+        // 6. Map: the plan's cards and their states.
+        openScreen("Cyberdeck")
+        app.buttons["Map"].tap()
+        step("map")
+
+        // 7. Stella reports the verified result (real run-store events only).
+        openScreen("Stella")
+        let accepted = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'end condition met'", title)).firstMatch
+        let stopped = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'stopped'", title)).firstMatch
+        let deadline = Date().addingTimeInterval(45 * 60)
+        while Date() < deadline, !accepted.exists, !stopped.exists { sleep(20) }
+        step("run finished")
+        XCTAssertTrue(accepted.exists, "Stella reports: end condition met")
+        if stopped.exists { log.append("stopped: " + stopped.label) }
+
+        // 8. Save the successful workflow as a reusable Quickhack.
+        let (saved, _, _) = ask("Save the \(title) plan as a Quickhack called Task flow \(stamp).", timeout: 300)
+        log.append("save: " + String(saved.prefix(200)))
+        XCTAssertTrue(saved.contains("Task flow \(stamp)") && saved.lowercased().contains("saved"), "the plan is saved as a Quickhack")
+        step("saved as quickhack")
+    }
+
+    private func provide(_ text: String) {
+        UIPasteboard.general.string = text
+        let paste = app.buttons["Paste instruction"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        for _ in 0..<3 {
+            paste.tap()
+            if app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR value == %@", text, text)).firstMatch
+                .waitForExistence(timeout: 3) { return }
+            UIPasteboard.general.string = text
+        }
+        XCTFail("pasted instruction did not appear")
+    }
+
+    /// iOS asks before an app reads the clipboard; that system prompt lives in SpringBoard.
+    private func allowSystemPaste() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow Paste"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+    }
+}

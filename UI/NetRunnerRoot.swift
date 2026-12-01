@@ -241,6 +241,9 @@ struct NetRunnerRoot: View {
                 }
             }
             .onChange(of: boardPlanID) { _, id in if let id { directoryProjectID = id } }
+            // Diagnostics: Board taps that don't stick (runs 24-27).
+            .onChange(of: cyberdeckView) { old, new in NRPerf.mark("nav.cyberdeck_view", "\(old)->\(new)") }
+            .onAppear { NRPerf.mark("nav.root_appear", "mode=\(mode)") }
     }
 
     private var rootBody: some View {

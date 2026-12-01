@@ -31,6 +31,20 @@ final class StellaAppLock: ObservableObject {
         else if !authenticating { message = "" }
     }
 
+    /// A fresh Face ID check for one authorization (e.g. a build grant). Never reuses the
+    /// unlock: reuse duration 0. The test unlock does not apply here.
+    static func confirmWithBiometrics(_ reason: String) async -> Bool {
+        let ctx = LAContext()
+        ctx.localizedFallbackTitle = ""
+        ctx.touchIDAuthenticationAllowableReuseDuration = 0
+        var error: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return false }
+        NRPerf.mark("faceid.authorize.prompt")
+        let ok = (try? await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) ?? false
+        NRPerf.mark("faceid.authorize", "ok=\(ok)", since: "faceid.authorize.prompt")
+        return ok
+    }
+
     func unlock() async {
         guard !unlocked, !authenticating, UIApplication.shared.applicationState == .active else { return }
         #if DEBUG && targetEnvironment(simulator)

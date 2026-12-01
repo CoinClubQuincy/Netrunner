@@ -52,6 +52,13 @@ xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configurati
 STATUS=$?
 xcrun xcresulttool export attachments --path $OUT/result.xcresult --output-path $OUT/attachments >/dev/null 2>&1
 xcrun simctl spawn $UDID cat "$DOCS/nr-perf.log" > $OUT/nr-perf.log 2>/dev/null || cp "$DOCS/nr-perf.log" $OUT/ 2>/dev/null
+# J7 independent verification: the engineering result is checked outside the app.
+if [[ " $* " == *GoldenJourney7* ]]; then
+  J7=${NR_J7_PROJECT:-$HOME/code/netrunner-sandbox/j7-tasklib}
+  ( cd $J7 && git log --oneline -5 && git status --short && swift test ) > $OUT/j7-independent-verify.log 2>&1
+  echo "J7 independent swift test exit: $?" | tee -a $OUT/j7-independent-verify.log
+  rm -rf $J7/.build
+fi
 # Model-lane evidence: golden reports, raw model outputs and the last prompt (debug simulator).
 APPDOCS=$(ls -td "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Containers/Data/Application/"*/Documents 2>/dev/null | head -1)
 [ -n "$APPDOCS" ] && cp "$APPDOCS"/golden-*.json "$APPDOCS/last-outputs.txt" "$APPDOCS/last-prompt.txt" $OUT/ 2>/dev/null
