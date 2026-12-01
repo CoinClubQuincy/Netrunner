@@ -43,5 +43,13 @@ final class GoldenJourney4QuickhackTests: NRJourney {
         XCTAssertTrue(reply.contains("Clock:"), "activation reports each check")
         XCTAssertFalse(reply.contains("{\""), "results are plain words, not JSON")
         step("activated")
+
+        // Activate by voice: the tool path (the owner names the Quickhack in this turn).
+        let (spoken, _, _) = ask("Activate the \(name) Quickhack.", timeout: 240)
+        log.append("  voice activation reply: " + String(spoken.prefix(200)))
+        XCTAssertTrue(spoken.contains("Ran '\(name)' revision 2") || spoken.lowercased().contains("all checks passed"),
+                      "activation by voice runs the Quickhack")
+        XCTAssertFalse(spoken.contains("Nothing was run"), "no unbacked claim")
+        step("activated by voice")
     }
 }

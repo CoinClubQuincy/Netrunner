@@ -69,7 +69,7 @@ How to run
 | 4.04 | Real results, plain words, receipt per check | PASS 11-30 (storage, network, clock) | NOT RUN | sim 20261130-1637 |
 | 4.05 | Create by voice (saves, runs nothing) | PASS 11-30 (pasted text) | NOT RUN | sim 20261130-1637 |
 | 4.06 | Modify by voice → new revision, old kept | PASS 11-30 (revision 2) | NOT RUN | sim 20261130-1637 |
-| 4.07 | Activate by voice (tool) | NOT RUN | NOT RUN | |
+| 4.07 | Activate by voice (tool) | PASS 11-30 (tool ran 3 checks) | NOT RUN | sim 20261130-1706 |
 | 4.08 | Restore an earlier revision | NOT RUN (library UI exists) | NOT RUN | |
 | 4.09 | Unsupported check refused (e.g. ARC) | UNIT PASS (rules) | NOT RUN | StellaPlanRulesTests |
 | 4.10–4.12 | Denied (locked), failed, interrupted activation | NOT RUN | NOT RUN | |
@@ -98,3 +98,23 @@ How to run
 - Unbacked-claim guard: a reply that claims an action on a turn where no tool ran gets a
   visible note. Regression 20261130-1657: J1, J3, J4 all PASS; guard fired 0 times on
   ordinary replies. 127 core tests pass.
+
+## Consolidated iPhone session (founder, one sitting, ~30 min)
+
+Only what the simulator cannot certify. Phone unlocked and connected to this Mac; Claude
+installs the build, collects `Documents/nr-perf.log` and screenshots, and records results.
+
+1. Cold launch → Face ID → Stella (1.01; launch < 2 s, Face ID → Stella < 1 s).
+2. Tap the mic and say: "What can you do, and what is happening right now?" — live words
+   appear while speaking (1.02, 1.03), transcript waits for review, Send (1.04), reply streams
+   and is spoken from the first sentence (1.05). Measures mic < 150 ms, live words < 500 ms,
+   final transcript < 1 s, first token < 2 s warm (1.11).
+3. Say "My project is called Eden", then "What did I just call my project?" (1.07).
+4. Ask for a long story; tap the mic mid-reply — speech stops at once (1.09).
+5. Force-quit, reopen, ask "What is my project called?" (1.10).
+6. Say the Cyberdeck plan request (3.01) and look at the Map and Board (3.02, 3.04).
+7. Say "Create a Quickhack called Morning check that checks free storage and the network",
+   then activate it from the hexagon library and by voice (4.01–4.07).
+8. Settings › Agent › Run golden requests (24 cases, tools dry-run) — Claude reads the JSON.
+9. Pairing pop-up for the Mac gateway: founder approves (never Claude) — unblocks Journey 2
+   (Multi-Terminal) and the phone-driven Cyberdeck run (3.05, 3.06, 3.11).
