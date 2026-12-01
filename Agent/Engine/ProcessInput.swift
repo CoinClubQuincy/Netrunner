@@ -40,7 +40,7 @@ extension AgentEngine {
         }
         // Hybrid routing: an unambiguous Quickhack command runs through the app directly;
         // natural or ambiguous requests still go to the model.
-        if audio == nil, images.isEmpty, !replyWithoutTools,
+        if audio == nil, images.isEmpty, !replyWithoutTools, !GoldenProbe.active,
            UserDefaults.standard.bool(forKey: "netrunner.quickhack.enabled"),
            let session = try? StellaAppLock.sessionTicket(),
            let saved = try? await StellaPlanStore.shared.listQuickhacks(session: session),

@@ -71,6 +71,7 @@ How to run
 | 4.06 | Modify by voice → new revision, old kept | PASS 11-30 (revision 2) | NOT RUN | sim 20261130-1637 |
 | 4.07 | Activate by voice (tool) | PASS 11-30 (tool ran 3 checks) | NOT RUN | sim 20261130-1706 |
 | 4.08 | Restore an earlier revision (by voice) | NOT RUN (restore action added 11-30) | NOT RUN | |
+| 4.14 | One-item library: the lone hex tile reports the whole List row as its frame (VoiceOver focus/tap centre is empty space) | DEFECT 11-30 (J4 runs 15, 22) | NOT RUN | |
 | 4.13 | Create / Edit controls in the library (open Stella with the request) | NOT BUILT | NOT RUN | |
 | 4.09 | Unsupported check refused (e.g. ARC) | UNIT PASS (rules) | NOT RUN | StellaPlanRulesTests |
 | 4.10–4.12 | Denied (locked), failed, interrupted activation | NOT RUN | NOT RUN | |

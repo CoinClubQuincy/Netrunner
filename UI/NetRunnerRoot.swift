@@ -205,6 +205,11 @@ struct NetRunnerRoot: View {
     }
 
     var body: some View {
+        rootBody
+            .overlay(alignment: .bottom) { NRGoldenStatus() }
+    }
+
+    private var rootBody: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 700
             VStack(spacing: 0) {

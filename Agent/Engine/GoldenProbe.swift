@@ -15,8 +15,13 @@ enum GoldenProbe {
     static func routed(_ skills: [String]) { if active { turn.routedSkills = skills } }
     static func loaded(_ skill: String) { if active, !skill.isEmpty { turn.loadedSkills.append(skill) } }
 
-    static func dryRun(_ name: String, valid: Bool) -> String {
-        turn.tools.append(GoldenToolCall(name: name, argumentsValid: valid))
+    static func dryRun(_ name: String, valid: Bool, arguments: [String: Any] = [:]) -> String {
+        let text = arguments.mapValues { v -> String in
+            if let s = v as? String { return s }
+            if let a = v as? [Any] { return a.map { "\($0)" }.joined(separator: ",") }
+            return "\(v)"
+        }
+        turn.tools.append(GoldenToolCall(name: name, argumentsValid: valid, arguments: text))
         return successPayload(result: "Golden test dry run: \(name) was not executed. Tell the owner what you would have done.")
     }
 }

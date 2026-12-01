@@ -51,6 +51,7 @@
 		45B7FEC6C4D055F44A87BFAA /* LiveLaunchRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD9808FE93325C3CE4CFAA1 /* LiveLaunchRouting.swift */; };
 		45B7FEC6C4D055F44A87BFAB /* LiveLandShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD9808FE93325C3CE4CFAA2 /* LiveLandShortcuts.swift */; };
 		4A99F468A0CDF3F577738F6C /* BuildFile in Sources */ = {isa = PBXBuildFile; };
+		4B33BAAB1603A45EC9B7E331 /* ModelLaneGoldenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */; };
 		4C01A62B1E57D91C45FFEEA8 /* LiveTurnProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BCB3AA5590B964AC46945D5 /* LiveTurnProcessor.swift */; };
 		4D3617319B381E32A6B02798 /* NetRunnerQuickhackHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51FE67F1F0ACC5A7F1ED79AC /* NetRunnerQuickhackHex.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E01 /* NetRunnerLockTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E02 /* NetRunnerLockTerminal.swift */; };
@@ -378,6 +379,7 @@
 		83C5B0E5FD420CCB6BD8D1A4 /* LiveModeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveModeEngine.swift; path = Live/Core/LiveModeEngine.swift; sourceTree = SOURCE_ROOT; };
 		83C97FEEC133F40BDEFBD9AE /* LiveSkillCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveSkillCall.swift; path = Live/Turn/Types/LiveSkillCall.swift; sourceTree = SOURCE_ROOT; };
 		840B21562E52B6B93D4410D0 /* LiveModeUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveModeUI.swift; path = Live/UI/LiveModeUI.swift; sourceTree = SOURCE_ROOT; };
+		84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ModelLaneGoldenTests.swift; sourceTree = "<group>"; };
 		8A4D5E6F7182940CD2345678 /* ImageFollowUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageFollowUp.swift; sourceTree = "<group>"; };
 		8A5F58AC37EA816ED739551D /* ASRBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ASRBackend.swift; path = Shared/Audio/ASRBackend.swift; sourceTree = SOURCE_ROOT; };
 		9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerGraphExecutor.swift; path = Tools/NetRunnerGraphExecutor.swift; sourceTree = SOURCE_ROOT; };
@@ -784,6 +786,7 @@
 				4CCE6393E85BDB5E9408E766 /* GoldenJourney3CyberdeckTests.swift */,
 				77BAE3DC341EE4F7049145E4 /* DiagnosticAskTests.swift */,
 				3F01E455652D33C8B14715CD /* GoldenJourney4QuickhackTests.swift */,
+				84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */,
 			);
 			name = UITests;
 			path = UITests;
@@ -1563,6 +1566,7 @@
 				DD5786A378A203132BB8A675 /* GoldenJourney3CyberdeckTests.swift in Sources */,
 				FC038287268E7C0C96E78E01 /* DiagnosticAskTests.swift in Sources */,
 				4520FCCF19856E7E3FBF0B86 /* GoldenJourney4QuickhackTests.swift in Sources */,
+				4B33BAAB1603A45EC9B7E331 /* ModelLaneGoldenTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

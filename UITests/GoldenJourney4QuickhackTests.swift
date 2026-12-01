@@ -26,7 +26,11 @@ final class GoldenJourney4QuickhackTests: NRJourney {
         let hex = app.buttons[name]
         XCTAssertTrue(hex.waitForExistence(timeout: 10), "the Quickhack is in the hexagon library")
         step("library")
-        hex.tap()
+        // A lone tile in a List row reports the whole row as its frame (SwiftUI), so its
+        // centre is empty space; tap the tile itself (leading 96-pt hexagon). Ledger: VoiceOver
+        // defect for the one-item library.
+        if hex.isHittable { hex.tap() }
+        else { hex.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 85, dy: hex.frame.height / 2)).tap() }
         let activate = app.buttons["quickhack.activate"]
         XCTAssertTrue(activate.waitForExistence(timeout: 5), "inspect sheet")
         XCTAssertTrue(app.staticTexts["Clock and time zone"].exists, "inspect shows the modified checks")

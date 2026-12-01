@@ -184,3 +184,22 @@ struct GoldenHarnessRow: View {
         }
     }
 }
+
+
+/// Shown only when launched with -NRGolden: progress and the final summary, so the model-lane
+/// simulator test (and the owner on the phone) can see when the run is done.
+struct NRGoldenStatus: View {
+    @ObservedObject private var harness = GoldenHarness.shared
+    var body: some View {
+        if UserDefaults.standard.bool(forKey: "NRGolden") {
+            let text = harness.lastSummary ?? (harness.running ? "Golden \(harness.progress)" : "Golden: waiting for the model")
+            Text(text)
+                .font(.caption2.monospaced())
+                .padding(6)
+                .background(.black.opacity(0.7))
+                .foregroundStyle(.white)
+                .accessibilityIdentifier(harness.lastSummary == nil ? "golden.progress" : "golden.summary")
+                .padding(.bottom, 4)
+        }
+    }
+}

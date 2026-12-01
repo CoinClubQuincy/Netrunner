@@ -10,6 +10,81 @@ import sys
 import tempfile
 
 
+# Registered but not yet exposed by any skill (known gap, Local Authority lane; ledger).
+KNOWN_UNEXPOSED = {"stella-authority-context", "stella-authority-record-decision",
+                   "stella-authority-propose-correction", "stella-governed-email"}
+
+
+def tool_registrations(root):
+    """(file, head-of-call text, literal name) for every RegisteredTool(...) call."""
+    out = []
+    for f in sorted(list((root / "Tools").rglob("*.swift")) + list((root / "Agent").rglob("*.swift"))):
+        s = f.read_text()
+        for m in re.finditer(r"RegisteredTool\(", s):
+            i, depth, j = m.end(), 1, m.end()
+            while depth and j < len(s):
+                c = s[j]
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                elif c == '"':
+                    k = j + 1
+                    while k < len(s) and s[k] != '"':
+                        k += 2 if s[k] == "\\" else 1
+                    j = k
+                j += 1
+            head = s[i:j - 1].split("execute:")[0]
+            name = re.search(r'name:\s*"([^"]+)"(?!\s*\+)', head)
+            out.append((f.name, head, name.group(1) if name else None))
+    return out
+
+
+def tool_contract_failures(root):
+    """Discovery, arguments and exposure for every tool; cheap, no build."""
+    failures = []
+    exposed = set()
+    for sk in (root / "Skills/Library").glob("*/SKILL.md"):
+        m = re.search(r"allowed-tools:\s*\n((?:\s*-\s*.+\n)+)", sk.read_text())
+        if m:
+            exposed |= {l.strip().lstrip("-").strip().strip('"') for l in m.group(1).splitlines() if l.strip()}
+    for fname, head, name in tool_registrations(root):
+        if name is None:
+            continue  # computed names (ARC catalog, Quickhack constant) are checked by their own tests
+        if not re.search(r'description:\s*(tr\(|"[^"]{20,})', head):
+            failures.append(f"{name}: description missing or too short ({fname})")
+        required = re.findall(r'"([^"]+)"', (re.search(r"requiredParameters:\s*(\[[^\]]*\])", head) or [None, "[]"])[1])
+        params = re.search(r"parameters:\s*(.*)", head, re.S)
+        params_text = params.group(1) if params else ""
+        for key in required:
+            if key not in params_text:
+                failures.append(f"{name}: required '{key}' not described in parameters ({fname})")
+        if name not in exposed and name not in KNOWN_UNEXPOSED:
+            failures.append(f"{name}: registered but exposed by no skill ({fname})")
+    return failures
+
+
+def test_unlock_failures(root):
+    """The simulator test unlock must only exist inside DEBUG && simulator code."""
+    failures = []
+    for f in list((root / "Tools").rglob("*.swift")) + list((root / "App").rglob("*.swift")) + list((root / "UI").rglob("*.swift")) + list((root / "Agent").rglob("*.swift")):
+        lines = f.read_text().splitlines()
+        for n, line in enumerate(lines):
+            if "NRTestUnlock" not in line:
+                continue
+            guard = None
+            for back in range(n - 1, -1, -1):
+                l = lines[back].strip()
+                if l.startswith("#endif"):
+                    break
+                if l.startswith("#if"):
+                    guard = l
+                    break
+            if guard is None or "DEBUG" not in guard or "targetEnvironment(simulator)" not in guard:
+                failures.append(f"NRTestUnlock outside #if DEBUG && targetEnvironment(simulator): {f.name}:{n + 1}")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
@@ -20,6 +95,8 @@ def main():
     registry = (root / "Tools/ToolRegistry.swift").read_text()
     skills = (root / "Skills/SkillRegistry.swift").read_text()
     failures = []
+    failures += tool_contract_failures(root)
+    failures += test_unlock_failures(root)
     for filename, registration in (
         ("ArcBridge.swift", "ArcBridge.register(into: self)"),
         ("NetRunnerWorkspace.swift", "NetRunnerNativeTools.register(into: self)"),

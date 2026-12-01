@@ -94,7 +94,8 @@ extension AgentEngine {
     func handleToolExecution(toolName: String, args: [String: Any]) async throws -> String {
         if GoldenProbe.active {
             return GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
-                                      valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false)
+                                      valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false,
+                                      arguments: args)
         }
         let registry = toolRegistry
         // Validation before execution, for every tool: a call missing required inputs is
@@ -115,7 +116,8 @@ extension AgentEngine {
     ) async throws -> CanonicalToolResult {
         if GoldenProbe.active {
             let payload = GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
-                                             valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false)
+                                             valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false,
+                                      arguments: args)
             return canonicalToolResult(toolName: toolName, toolResult: payload)
         }
         let registry = toolRegistry

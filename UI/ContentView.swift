@@ -1247,7 +1247,10 @@ struct ContentView: View {
             // `devicectl … process launch … -NRGolden YES` runs the golden requests once.
             if UserDefaults.standard.bool(forKey: "NRGolden"), !GoldenHarness.shared.running, !goldenLaunchRan {
                 goldenLaunchRan = true
-                Task { await GoldenHarness.shared.run(engine: engine) }
+                // -NRGoldenOnly "Q01-quickhack-create,T08-cyberdeck-plan" runs a subset (fast loop).
+                let only = UserDefaults.standard.string(forKey: "NRGoldenOnly")
+                    .map { Set($0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }) }
+                Task { await GoldenHarness.shared.run(engine: engine, only: only) }
             }
             if pendingLiveLandEntryAfterModelLoad {
                 pendingLiveLandEntryAfterModelLoad = false

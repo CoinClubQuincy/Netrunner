@@ -52,6 +52,10 @@ xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configurati
 STATUS=$?
 xcrun xcresulttool export attachments --path $OUT/result.xcresult --output-path $OUT/attachments >/dev/null 2>&1
 xcrun simctl spawn $UDID cat "$DOCS/nr-perf.log" > $OUT/nr-perf.log 2>/dev/null || cp "$DOCS/nr-perf.log" $OUT/ 2>/dev/null
+# Model-lane evidence: golden reports, raw model outputs and the last prompt (debug simulator).
+APPDOCS=$(ls -td "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Containers/Data/Application/"*/Documents 2>/dev/null | head -1)
+[ -n "$APPDOCS" ] && cp "$APPDOCS"/golden-*.json "$APPDOCS/last-outputs.txt" "$APPDOCS/last-prompt.txt" $OUT/ 2>/dev/null
+[ -n "$APPDOCS" ] && rm -f "$APPDOCS"/golden-*.json
 grep -E "Test Case .*(passed|failed)|error:|XCTAssert" $OUT/test.log | tail -30 > $OUT/SUMMARY.txt
 cat $OUT/SUMMARY.txt
 # Disk is tight: the module cache is rebuildable and regrows to ~0.9 GB per build.

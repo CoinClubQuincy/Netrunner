@@ -24,6 +24,9 @@ struct GoldenCase: Codable, Equatable {
     var replyContainsAny: [String] = []
     /// Reload the conversation from disk before these turn indexes (persistence).
     var reloadBefore: [Int] = []
+    /// Argument values the expected tool call must carry: key → text the value must contain
+    /// (case-insensitive). Checks what the model generated, not just that it is present.
+    var expectArgs: [String: String] = [:]
     var maxFirstTokenMs: Int? = nil
     var maxTotalMs: Int? = nil
 }
@@ -42,6 +45,8 @@ struct GoldenTurnObservation: Codable, Equatable {
 struct GoldenToolCall: Codable, Equatable {
     let name: String
     let argumentsValid: Bool
+    /// Argument values as text (golden requests use synthetic data only).
+    var arguments: [String: String] = [:]
 }
 
 struct GoldenCheck: Codable, Equatable {
@@ -78,6 +83,12 @@ enum GoldenRequests {
             if let hit {
                 checks.append(.init(name: "arguments valid", passed: hit.argumentsValid,
                                     detail: hit.argumentsValid ? "required parameters present" : "missing required parameters"))
+                for (key, want) in c.expectArgs.sorted(by: { $0.key < $1.key }) {
+                    let got = hit.arguments[key] ?? ""
+                    let ok = got.lowercased().contains(want.lowercased())
+                    checks.append(.init(name: "argument \(key)", passed: ok,
+                                        detail: ok ? "contains \(want)" : (got.isEmpty ? "missing" : "was \(got.prefix(60))")))
+                }
             }
         }
         let called = turns.flatMap(\.tools).map(\.name)
@@ -136,11 +147,29 @@ enum GoldenRequests {
         .init(id: "T07-clipboard", category: .toolSelection, turns: ["What's on my clipboard?"],
               expectSkill: "clipboard", expectAnyTool: ["clipboard-read"]),
         .init(id: "T08-cyberdeck-plan", category: .toolSelection, turns: [planUtterance],
-              expectSkill: "netrunner-cyberdeck", expectAnyTool: ["stella-cyberdeck-plan"], forbidTools: ["stella-agent-session"]),
+              expectSkill: "netrunner-cyberdeck", expectAnyTool: ["stella-cyberdeck-plan"], forbidTools: ["stella-agent-session"],
+              expectArgs: ["title": "Slug separator", "done_when": "tests pass"]),
         .init(id: "T10-plan-mentions-steps", category: .toolSelection,
               turns: ["Make a Cyberdeck plan called Step counter. Start: read the health steps table. Steps: add a daily total, then add a test. Evaluation: swift test passes. Done when: tests pass."],
               expectSkill: "netrunner-cyberdeck", expectAnyTool: ["stella-cyberdeck-plan"],
               forbidTools: ["health-query", "health-activity-summary", "health-report", "stella-agent-session"]),
+        // Quickhacks (live model lane: natural phrasing the app's command router never takes).
+        .init(id: "Q01-quickhack-create", category: .execution,
+              turns: ["I'd like a new Quickhack named Evening sweep that looks at free storage and the network."],
+              expectSkill: "netrunner-quickhack", expectAnyTool: ["stella-quickhack"],
+              expectArgs: ["action": "create", "name": "Evening sweep", "operations": "storage"]),
+        .init(id: "Q02-quickhack-modify", category: .execution,
+              turns: ["Change my Evening sweep Quickhack so it also checks the clock."],
+              expectSkill: "netrunner-quickhack", expectAnyTool: ["stella-quickhack"],
+              expectArgs: ["action": "modify", "name": "Evening sweep", "operations": "clock"]),
+        .init(id: "Q03-quickhack-run", category: .execution,
+              turns: ["Can you run my Evening sweep Quickhack for me now?"],
+              expectSkill: "netrunner-quickhack", expectAnyTool: ["stella-quickhack"],
+              expectArgs: ["action": "run", "name": "Evening sweep"]),
+        .init(id: "Q04-quickhack-load", category: .execution,
+              turns: ["Pull up the Evening sweep Quickhack, but don't run it yet."],
+              expectSkill: "netrunner-quickhack", expectAnyTool: ["stella-quickhack"],
+              expectArgs: ["action": "activate", "name": "Evening sweep"]),
         .init(id: "T09-claude-sessions", category: .toolSelection, turns: ["Show my Claude Code sessions."],
               expectSkill: "netrunner-claude-code", expectAnyTool: ["stella-agent-session"]),
         // Execution accuracy: right tool with complete arguments.
