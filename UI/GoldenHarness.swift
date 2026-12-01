@@ -122,6 +122,15 @@ final class GoldenHarness: ObservableObject {
 
     /// Sends one message and waits for the turn to finish, timing the first visible token.
     private func runTurn(engine: AgentEngine, text: String) async -> (GoldenTurnObservation, String) {
+        // Like the app's send: after a Stop the model may still be finishing a pass, and the
+        // engine refuses new turns until it has. Wait for that instead of failing every later
+        // case with an instant rejection (run 63: one timeout took down 20 cases).
+        let waitStart = Date()
+        while engine.stopRequested || engine.isProcessing, Date().timeIntervalSince(waitStart) < 300 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let waitedMs = Int(Date().timeIntervalSince(waitStart) * 1000)
+        if waitedMs > 200 { NRPerf.mark("golden.stop_wait", "ms=\(waitedMs)") }
         GoldenProbe.resetTurn()
         let base = engine.messages.count
         let t0 = Date()
