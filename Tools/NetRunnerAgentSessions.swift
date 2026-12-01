@@ -12,6 +12,8 @@ struct NetRunnerAgentTurn: Codable, Equatable, Sendable {
     var role: Role
     var text: String
     var at: Date
+    /// Gateway mode requested for an owner turn ("plan", "build", "evaluate"); nil in older saves.
+    var mode: String? = nil
 }
 
 struct NetRunnerAgentSession: Codable, Identifiable, Equatable, Sendable {
@@ -26,6 +28,29 @@ struct NetRunnerAgentSession: Codable, Identifiable, Equatable, Sendable {
     /// Cyberdeck plan this session works for (nil for sessions started from Stella directly).
     /// Lets Multi-Terminal group a run's executor and evaluator under their project.
     var projectID: UUID? = nil
+    /// Which side of a Cyberdeck run this session is. Saved explicitly from now on; older
+    /// sessions fall back to the " · evaluator" title suffix (titles are cut at 60 characters,
+    /// so the suffix alone is not reliable for long plan names).
+    enum RunRole: String, Codable, Sendable { case executor, evaluator }
+    var role: RunRole? = nil
+
+    var runRole: RunRole? {
+        if let role { return role }
+        guard projectID != nil else { return nil }
+        return title.hasSuffix(" · evaluator") ? .evaluator : .executor
+    }
+    /// Plain label for Multi-Terminal: "Build" for the executor, "Evaluation" for the evaluator.
+    var roleLabel: String? {
+        switch runRole {
+        case .executor: return "Build"
+        case .evaluator: return "Evaluation"
+        case nil: return nil
+        }
+    }
+    /// The plan name without the evaluator suffix (fallback when the plan itself is not loaded).
+    var planTitleFallback: String {
+        title.hasSuffix(" · evaluator") ? String(title.dropLast(" · evaluator".count)) : title
+    }
 }
 
 enum NetRunnerSSE {
@@ -47,6 +72,9 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     @Published private(set) var sessions: [NetRunnerAgentSession] = []
     @Published private(set) var running: Set<UUID> = []
     private var tasks: [UUID: Task<Void, Never>] = [:]
+    /// The live stream of each running session, whoever started it (Stella or a Cyberdeck run),
+    /// so Stop on one pane cancels exactly that session and nothing else.
+    private var streams: [UUID: Task<String, Error>] = [:]
 
     private static func url() throws -> URL {
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -75,11 +103,12 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         return nil
     }
 
-    func create(title: String, workdir: String?, projectID: UUID? = nil) throws -> NetRunnerAgentSession {
+    func create(title: String, workdir: String?, projectID: UUID? = nil,
+                role: NetRunnerAgentSession.RunRole? = nil) throws -> NetRunnerAgentSession {
         guard let mac = Self.pairedMac() else { throw StellaDeviceError.unavailable }
         let s = NetRunnerAgentSession(id: UUID(), provider: "claude-code", macID: mac.binding.macID, macName: mac.binding.name,
                                       title: String(title.prefix(60)), workdir: workdir, turns: [], createdAt: Date(),
-                                      projectID: projectID)
+                                      projectID: projectID, role: role)
         sessions.insert(s, at: 0)
         if sessions.count > 12 { sessions.removeLast(sessions.count - 12) }
         save()
@@ -87,9 +116,11 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     }
 
     /// Attach an older session (saved before projectID existed) to its Cyberdeck plan.
-    func tag(_ id: UUID, projectID: UUID) {
-        guard let i = sessions.firstIndex(where: { $0.id == id }), sessions[i].projectID != projectID else { return }
+    func tag(_ id: UUID, projectID: UUID, role: NetRunnerAgentSession.RunRole? = nil) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }),
+              sessions[i].projectID != projectID || (role != nil && sessions[i].role != role) else { return }
         sessions[i].projectID = projectID
+        if let role { sessions[i].role = role }
         save()
     }
 
@@ -127,39 +158,60 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         body["netrunner_mode"] = mode
         if !operations.isEmpty { body["netrunner_operations"] = operations }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let request = req
 
-        append(sessionID, .init(role: .owner, text: prompt, at: Date()))
+        append(sessionID, .init(role: .owner, text: prompt, at: Date(), mode: mode))
         append(sessionID, .init(role: .agent, text: "", at: Date()))
         running.insert(sessionID)
         defer { running.remove(sessionID); save() }
-        var reply = ""
-        do {
-            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+        // The stream runs in its own task so `stop(_:)` can cancel this session alone, even when
+        // the caller is a Cyberdeck run rather than `dispatch`.
+        let stream = Task<String, Error> { [weak self] in
+            var reply = ""
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else {
                 if code == 401 || code == 403 {
-                    extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                    self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
                     throw StellaDeviceError.unavailable
                 }
-                extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
+                self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
                 throw StellaDeviceError.unavailable
             }
             for try await line in bytes.lines {
                 try Task.checkCancellation()
-                if let d = NetRunnerSSE.delta(line) { reply += d; extendLast(sessionID, d) }
+                if let d = NetRunnerSSE.delta(line) { reply += d; self?.extendLast(sessionID, d) }
             }
+            return reply
+        }
+        streams[sessionID] = stream
+        defer { streams[sessionID] = nil }
+        do {
+            return try await withTaskCancellationHandler { try await stream.value } onCancel: { stream.cancel() }
+        } catch let e as StellaDeviceError {
+            throw e
+        } catch let e as URLError where e.code == .cancelled {
+            extendLast(sessionID, "\n[stopped by owner]")
+            throw StellaDeviceError.cancelled
         } catch is CancellationError {
             extendLast(sessionID, "\n[stopped by owner]")
             throw StellaDeviceError.cancelled
+        } catch {
+            // Never leave an empty reply looking like live output: say what happened.
+            extendLast(sessionID, "\n[connection to the Mac lost: \(error.localizedDescription)]")
+            throw error
         }
-        return reply
     }
 
     func dispatch(_ sessionID: UUID, prompt: String) {
         tasks[sessionID]?.cancel()
         tasks[sessionID] = Task { [weak self] in _ = try? await self?.send(sessionID, prompt: prompt) }
     }
-    func stop(_ sessionID: UUID) { tasks[sessionID]?.cancel() }
+    /// Stops only this session's current request; other sessions keep running.
+    func stop(_ sessionID: UUID) {
+        tasks[sessionID]?.cancel()
+        streams[sessionID]?.cancel()
+    }
 }
 
 enum NetRunnerAgentSessionTools {
@@ -253,9 +305,11 @@ struct NRAgentSessionTranscript: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if let session {
-                        Text("claude-code · \(session.macName) · plan mode").font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
+                        let mode = session.turns.last(where: { $0.role == .owner })?.mode
+                        Text("claude-code · \(session.macName)" + (mode.map { " · \($0) mode" } ?? ""))
+                            .font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
                         if session.turns.isEmpty {
-                            Text("Session ready. Ask Stella to send it a task.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)
+                            Text("Empty session: nothing has been sent to it yet.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)
                         }
                         ForEach(Array(session.turns.enumerated()), id: \.offset) { i, t in
                             Text((t.role == .owner ? "> " : "") + t.text)
@@ -265,12 +319,9 @@ struct NRAgentSessionTranscript: View {
                                 .textSelection(.enabled)
                                 .id(i)
                         }
+                        // Stop lives in the pane's status strip (one per pane).
                         if store.running.contains(sessionID) {
-                            HStack {
-                                Text("running…").font(Theme.mono(11)).foregroundStyle(Theme.cyan)
-                                Spacer()
-                                Button("Stop") { store.stop(sessionID) }.font(Theme.mono(11))
-                            }
+                            Text("running…").font(Theme.mono(11)).foregroundStyle(Theme.cyan)
                         }
                     } else {
                         Text("Session removed.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)

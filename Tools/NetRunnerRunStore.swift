@@ -38,6 +38,26 @@ final class NetRunnerRunStore: ObservableObject {
         return r
     }
 
+    /// Run for a plan id alone (Multi-Terminal panes know only a session's projectID). Uses the
+    /// loaded run, else the saved plan from graphs.json; nil if the plan or its run log is gone.
+    func run(forPlanID id: UUID) -> NetRunnerGraphRun? {
+        if let r = runs[id] { return r }
+        guard let url = try? NRWorkspaceModel.storeURL(), let data = try? Data(contentsOf: url), data.count <= 8 * 1024 * 1024,
+              let graph = (try? JSONDecoder().decode([NetRunnerGoalGraph].self, from: data))?.first(where: { $0.id == id })
+        else { return nil }
+        return run(for: graph)
+    }
+
+    // MARK: Run reports for Stella (C3)
+
+    private var reports: NetRunnerRunReports { .shared }
+    private func reportLog(_ graph: NetRunnerGoalGraph) {
+        if let r = run(for: graph) { reports.sync(graph: r.graph, run: r) }
+    }
+    private func reportOutcome(_ graph: NetRunnerGoalGraph, _ kind: NetRunnerRunReport.Kind, card: String? = nil, _ detail: String) {
+        if let r = run(for: graph) { reports.outcome(graph: r.graph, run: r, kind: kind, card: card, detail: detail) }
+    }
+
     /// Last refusal (Local Authority or storage), shown on the Board.
     @Published private(set) var notice: [UUID: String] = [:]
 
@@ -56,11 +76,13 @@ final class NetRunnerRunStore: ObservableObject {
         guard let url = try? Self.logURL(graph.id), let r = try? NetRunnerGraphRun(graph: graph, logURL: url) else { return }
         runs[graph.id] = r
         _ = try? r.beginNextAttempt()
+        reports.runStarted(graph: r.graph, run: r)
         revision += 1
     }
 
     func next(_ graph: NetRunnerGoalGraph) {
         _ = try? run(for: graph)?.beginNextAttempt()
+        reportLog(graph)
         revision += 1
     }
 
@@ -69,6 +91,7 @@ final class NetRunnerRunStore: ObservableObject {
         guard let r = run(for: graph), r.state.pendingAttempt != nil else { return }
         try? r.reconcile(.init(outcome: passed ? .success : .failure, evidence: passed ? "owner: passed" : "owner: failed"))
         if r.state.status == .running { _ = try? r.beginNextAttempt() }
+        reportLog(graph)
         revision += 1
     }
 
@@ -82,10 +105,11 @@ final class NetRunnerRunStore: ObservableObject {
         let agents = NetRunnerAgentSessionStore.shared
         let key = "netrunner.run.session.\(graph.id.uuidString).\(evaluator ? "evaluator" : "executor")"
         if let id = UserDefaults.standard.string(forKey: key), let existing = agents.find(id) {
-            agents.tag(existing.id, projectID: graph.id)
+            agents.tag(existing.id, projectID: graph.id, role: evaluator ? .evaluator : .executor)
             return existing
         }
-        let created = try agents.create(title: graph.title + (evaluator ? " · evaluator" : ""), workdir: nil, projectID: graph.id)
+        let created = try agents.create(title: graph.title + (evaluator ? " · evaluator" : ""), workdir: nil, projectID: graph.id,
+                                        role: evaluator ? .evaluator : .executor)
         UserDefaults.standard.set(created.id.uuidString, forKey: key)
         return created
     }
@@ -143,12 +167,17 @@ final class NetRunnerRunStore: ObservableObject {
               let node = r.graph.nodes.first(where: { $0.id == pending }), !dispatching.contains(pending) else { return .notSent }
         if r.state.pendingDispatched && !resendUnknown {
             notice[graph.id] = "This card was already sent and its result was lost. Check the Mac session in Multi-Terminal, then choose Passed or Failed, or Resend."
+            if automatic { reportOutcome(graph, .needsOwner, card: node.title, "its earlier result was lost; check Multi-Terminal, then choose Passed, Failed or Resend.") }
             return .needsOwner
         }
         guard !NetRunnerNetworkPolicy.isolated else {
             notice[graph.id] = "Network isolation is on; the Mac session is an Extended environment. Nothing was sent."; return .notSent
         }
-        guard macAvailable else { notice[graph.id] = "No paired Mac with a gateway token. Pair one in Settings."; return .notSent }
+        guard macAvailable else {
+            notice[graph.id] = "No paired Mac with a gateway token. Pair one in Settings."
+            if automatic { reportOutcome(graph, .macUnreachable, card: node.title, "No paired Mac with a gateway token; nothing was sent.") }
+            return .notSent
+        }
         guard let authority = AuthorityRuntime.shared() else { notice[graph.id] = "Local Authority unavailable; nothing was sent."; return .notSent }
         do {
             if let block = try authority.gateway.checkLocal(capability: "plan.dispatch.claude-code", scope: graph.title + " / " + node.title, actor: "owner") {
@@ -178,6 +207,7 @@ final class NetRunnerRunStore: ObservableObject {
             mode = wantedMode; workdir = grant.workspace; operations = grant.operations
         } else if automatic {
             notice[graph.id] = "This card is not covered by the build permission (\(wantedMode)). Nothing was sent; send it yourself or renew the permission."
+            reportOutcome(graph, .needsOwner, card: node.title, "the build permission does not cover this card (\(wantedMode)); approve the send on the Board or renew the permission.")
             return .needsOwner
         } else {
             // Full payload review; approval bound to this exact text by its hash in the audit log.
@@ -202,13 +232,33 @@ final class NetRunnerRunStore: ObservableObject {
                 try r.reconcile(result)
                 notice[graph.id] = nil
                 if r.state.status == .running { _ = try r.beginNextAttempt() }
+                reportLog(graph)
                 return .advanced
             } else {
                 notice[graph.id] = "Claude's reply did not end with RESULT: PASS or FAIL. Read the transcript and decide with Passed or Failed."
+                reportOutcome(graph, .needsOwner, card: node.title, "Claude's reply did not end with RESULT: PASS or FAIL; read the transcript and choose Passed or Failed.")
                 return .needsOwner
             }
         } catch {
             notice[graph.id] = "Outcome unknown (\(error)). Check the transcript, then decide with Passed or Failed."
+            // A reconcile/begin write may have landed before the error: report the log first.
+            reportLog(graph)
+            if r.state.pendingAttempt == pending {
+                let kind: NetRunnerRunReport.Kind
+                if let d = error as? StellaDeviceError {
+                    kind = d == .cancelled ? .stopped : (d == .unavailable || d == .timeout) ? .macUnreachable : .needsOwner
+                } else {
+                    kind = NetRunnerRunReportText.classify(error) ?? .needsOwner
+                }
+                switch kind {
+                case .stopped:
+                    reportOutcome(graph, .stopped, card: node.title, "You stopped the \(evaluator ? "Evaluation" : "Build") session; the card's result is unknown — check Multi-Terminal, then choose Passed, Failed or Resend.")
+                case .macUnreachable:
+                    reportOutcome(graph, .macUnreachable, card: node.title, "The card's result is unknown — check Multi-Terminal when the Mac is back, then choose Passed, Failed or Resend.")
+                default:
+                    reportOutcome(graph, .needsOwner, card: node.title, "the outcome is unknown; check the transcript, then choose Passed or Failed.")
+                }
+            }
             return .needsOwner
         }
     }
@@ -245,10 +295,20 @@ final class NetRunnerRunStore: ObservableObject {
                                               sends: sends, maxSends: r.budget.maxVisits,
                                               stopRequested: autoStopRequested.contains(graph.id))
             switch step {
-            case .done: notice[graph.id] = "Done: the end conditions passed."; return
-            case .stop(let reason): notice[graph.id] = reason; return
+            case .done: notice[graph.id] = "Done: the end conditions passed."; reportLog(graph); return
+            case .stop(let reason):
+                notice[graph.id] = reason
+                if autoStopRequested.contains(graph.id) {
+                    reportOutcome(graph, .stopped, "Automatic run stopped at your request; resume it from the Board.")
+                } else if st.status == .running || st.status == .reconcileRequired {
+                    reportOutcome(graph, .needsOwner, reason)
+                } else {
+                    reportLog(graph)   // terminal state: the log's finished event says why
+                }
+                return
             case .beginNext:
-                guard (try? r.beginNextAttempt()) != nil else { return }
+                guard (try? r.beginNextAttempt()) != nil else { reportLog(graph); return }
+                reportLog(graph)
                 revision += 1
             case .send:
                 let outcome = await dispatchToClaude(graph, automatic: true)

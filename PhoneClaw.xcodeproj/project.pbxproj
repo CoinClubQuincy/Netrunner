@@ -51,6 +51,7 @@
 		45B7FEC6C4D055F44A87BFA9 /* PhoneClawApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD9808FE93325C3CE4CFA00 /* PhoneClawApp.swift */; };
 		45B7FEC6C4D055F44A87BFAA /* LiveLaunchRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD9808FE93325C3CE4CFAA1 /* LiveLaunchRouting.swift */; };
 		45B7FEC6C4D055F44A87BFAB /* LiveLandShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD9808FE93325C3CE4CFAA2 /* LiveLandShortcuts.swift */; };
+		474BDA41510A314F022BCB6E /* NetRunnerRunReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F36212D86CBCD9B14BF1348 /* NetRunnerRunReports.swift */; };
 		4A99F468A0CDF3F577738F6C /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		4B33BAAB1603A45EC9B7E331 /* ModelLaneGoldenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84F592DA0F60D4883A5938E2 /* ModelLaneGoldenTests.swift */; };
 		4C01A62B1E57D91C45FFEEA8 /* LiveTurnProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BCB3AA5590B964AC46945D5 /* LiveTurnProcessor.swift */; };
@@ -364,6 +365,7 @@
 		4E7A1C0D2B3F4A5E6C7D8E06 /* NetRunnerRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerRoot.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerQuickhack.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSpokenField.swift; sourceTree = "<group>"; };
+		4F36212D86CBCD9B14BF1348 /* NetRunnerRunReports.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NetRunnerRunReports.swift; path = Tools/NetRunnerRunReports.swift; sourceTree = SOURCE_ROOT; };
 		4F40AD3BB7E241D697407DB3 /* StellaReplySpeaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaReplySpeaker.swift; path = Shared/Audio/StellaReplySpeaker.swift; sourceTree = SOURCE_ROOT; };
 		4F4ACB3F4531FF61E0AADA07 /* libPods-PhoneClaw.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-PhoneClaw.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		51FE67F1F0ACC5A7F1ED79AC /* NetRunnerQuickhackHex.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NetRunnerQuickhackHex.swift; sourceTree = "<group>"; };
@@ -1043,6 +1045,7 @@
 				4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */,
 				51FE67F1F0ACC5A7F1ED79AC /* NetRunnerQuickhackHex.swift */,
 				43A4F25B3371B58979453F0F /* NetRunnerGreeting.swift */,
+				4F36212D86CBCD9B14BF1348 /* NetRunnerRunReports.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -1554,6 +1557,7 @@
 				4D3617319B381E32A6B02798 /* NetRunnerQuickhackHex.swift in Sources */,
 				247CDCA10F73F40BA5153EC2 /* StellaQuickhackTools.swift in Sources */,
 				445D2504D12966973ECF066F /* NetRunnerGreeting.swift in Sources */,
+				474BDA41510A314F022BCB6E /* NetRunnerRunReports.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
