@@ -4,6 +4,7 @@
 # Evidence: ~/reports/netrunner-device/evidence/<ts>-sim-journeys/ (screenshots, logs, xcresult)
 set -u
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+setopt null_glob   # optional evidence files (golden-*.json) may be absent
 ROOT=${0:A:h:h}
 SIM=${NR_SIM:-NR-ProMax}
 DD=${NR_DERIVED:-$HOME/code/netrunner-device-build}
