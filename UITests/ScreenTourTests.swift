@@ -16,6 +16,10 @@ final class ScreenTourTests: NRJourney {
         sleep(1); step("board")
         app.buttons["Map"].tap()
         sleep(2); step("map")
+        app.buttons["Observation runs"].firstMatch.tap()
+        sleep(2); step("runs")
+        app.buttons["Done"].firstMatch.tap()
+        sleep(1)
 
         drawer("Settings")
         sleep(1); step("settings")

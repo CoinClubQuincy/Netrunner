@@ -562,7 +562,8 @@ struct StellaPlanSettings: View {
             }
             Button("Refresh plans") { Task { await refresh() } }
             ForEach(displayedPlans) { plan in
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 8) {
+                    runHeader(plan)
                     if showsExecutionGraph {
                         Button(mappedPlan == plan.id ? "Hide map" : "Show run map") {
                             mappedPlan = mappedPlan == plan.id ? nil : plan.id
@@ -588,28 +589,24 @@ struct StellaPlanSettings: View {
                             Button("Open in Multi-Terminal") { openConsole(plan.id) }.disabled(running)
                         }
                     }
-                    Text(plan.id.uuidString).font(.caption2).textSelection(.enabled)
-                    if plan.quickhackID != nil {
-                        Text("Quickhack revision \(plan.quickhackRevision ?? 1)").font(.caption2)
-                    }
-                    if let source = plan.recheckOf { Text("Recheck of " + source.uuidString).font(.caption2) }
                     ForEach(plan.records, id: \.step.id) { record in
-                        Text(record.step.id + " · " + record.step.reviewDescription + " · " + record.state.rawValue).font(.caption)
-                        if let output = record.output {
-                            DisclosureGroup("Evidence for " + record.step.id) {
-                                Text(output).font(.caption2).textSelection(.enabled)
-                            }
-                        }
+                        stepRow(record)
                     }
-                    HStack {
-                        Button("Run next step") { startSingle(plan, retry: false) }.disabled(running || StellaPlanRules.next(plan.records, retry: false) == nil)
-                        Button("Retry interrupted / failed") { startSingle(plan, retry: true) }.disabled(running || StellaPlanRules.next(plan.records, retry: true) == nil)
+                    // Only the actions that apply now; the rest appear when they do.
+                    if StellaPlanRules.next(plan.records, retry: false) != nil {
+                        Button("Run next step") { startSingle(plan, retry: false) }.disabled(running)
                     }
-                    Button("Review and run remaining observations") {
-                        startBatch(plan)
-                    }.disabled(running || (StellaPlanRules.batch(plan.records)?.isEmpty ?? true))
-                    Button("Review and reassess local goals") { startReassessment(plan) }
-                        .disabled(running || !StellaPlanRules.canReassess(plan.records))
+                    if StellaPlanRules.next(plan.records, retry: true) != nil,
+                       plan.records.contains(where: { $0.state == .failed || $0.state == .interrupted }) {
+                        Button("Retry interrupted / failed") { startSingle(plan, retry: true) }.disabled(running)
+                    }
+                    if !(StellaPlanRules.batch(plan.records)?.isEmpty ?? true) {
+                        Button("Review and run remaining observations") { startBatch(plan) }.disabled(running)
+                    }
+                    if StellaPlanRules.canReassess(plan.records) {
+                        Button("Review and reassess local goals") { startReassessment(plan) }.disabled(running)
+                    }
+                    Menu("More") {
                     Button("Draft fresh recheck") {
                         Task {
                             do {
@@ -619,7 +616,6 @@ struct StellaPlanSettings: View {
                             } catch { message = error.localizedDescription }
                         }
                     }.disabled(running)
-                    HStack {
                         Button("Save evidence report") {
                             Task {
                                 do { message = "Saved " + (try await StellaPlanStore.shared.report(plan.id)) }
@@ -643,7 +639,17 @@ struct StellaPlanSettings: View {
                             }.disabled(running)
                         }
                     }
-                }.padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let source = plan.recheckOf { Text("Recheck of " + source.uuidString) }
+                        Text(plan.id.uuidString)
+                    }
+                    .font(.caption2).foregroundStyle(Theme.textTertiary).textSelection(.enabled)
+                }
+                .font(.subheadline)   // action links; header and steps set their own sizes
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
             }
             if batchTask != nil { Button("Stop observations", role: .cancel) { batchTask?.cancel() } }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
@@ -681,6 +687,46 @@ struct StellaPlanSettings: View {
                     }
                 }
             }
+    }
+
+    private func runHeader(_ plan: StellaPlan) -> some View {
+        let passed = plan.records.filter { $0.state == .succeeded }.count
+        let kind = plan.quickhackID != nil ? "Quickhack run · revision \(plan.quickhackRevision ?? 1)"
+            : plan.recheckOf != nil ? "Recheck" : "Observation run"
+        return HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(kind).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                Text(plan.updated.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            Text("\(passed)/\(plan.records.count) passed").font(Theme.mono(11)).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func stepRow(_ record: StellaPlanRecord) -> some View {
+        let (symbol, tint): (String, Color) = switch record.state {
+        case .succeeded: ("checkmark.circle.fill", Theme.accentGreen)
+        case .failed: ("xmark.circle.fill", Theme.warning)
+        case .interrupted: ("exclamationmark.circle", Theme.warning)
+        case .running: ("circle.dotted", Theme.cyan)
+        case .ready: ("circle", Theme.textTertiary)
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.caption).foregroundStyle(tint)
+                Text(record.step.reviewDescription).font(.caption).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Text(record.state.title).font(Theme.mono(10)).foregroundStyle(tint)
+            }
+            .accessibilityElement(children: .combine)
+            if let output = record.output {
+                DisclosureGroup("Evidence") {
+                    Text(output).font(.caption2).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+                }
+                .font(.caption)
+                .padding(.leading, 20)
+            }
+        }
     }
 
     private func saveQuickhack(from runID: UUID) {
