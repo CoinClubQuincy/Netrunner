@@ -147,8 +147,11 @@ engine's set-up invalidated the lock root again. Fixed in df24332 (engine create
 unlock): idle renders ~0; J6 passes in 36 s (failed in runs 24-46), J3b 132 s (was 188 s).
 Second defect found by J4 (run 47): plan run records were capped at 24 with no cleanup, so
 after 24 runs every Quickhack run failed "library is full"; retention added in 2a488a4.
-Remaining measured stalls: 0.7-1.7 s `main.hang` marks during model load (debug hang watch);
-next polish target.
+Startup after unlock (debug simulator, standalone): engine construction 290 ms
+(`engine.init`), every `setup()` step under 50 ms (`setup.step` marks only log ≥50 ms), then
+one ~0.8 s stall for the first render of the main screen. Model load itself runs off the main
+thread. The first-render figure is for the debug build on a CPU-only simulator; the device
+release build is measured in the performance certification (E-gates).
 
 ## Navigation audit (code, 11-30, cohesion gate)
 

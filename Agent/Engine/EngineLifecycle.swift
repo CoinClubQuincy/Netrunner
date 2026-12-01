@@ -158,14 +158,22 @@ extension AgentEngine {
         guard !didSetup else { return }
         didSetup = true
 
-        refreshConfiguredModels()
-        installer.refreshInstallStates()
+        // Step timings on the main actor (startup stalls, debug hang watch).
+        var t = CFAbsoluteTimeGetCurrent()
+        func lap(_ name: String) {
+            let now = CFAbsoluteTimeGetCurrent()
+            let ms = Int((now - t) * 1000)
+            if ms >= 50 { NRPerf.mark("setup.step", "\(name) ms=\(ms)") }
+            t = now
+        }
+        refreshConfiguredModels(); lap("configuredModels")
+        installer.refreshInstallStates(); lap("installStates")
         reconcileSelectedModelIfUnavailable()
-        applyModelSelection()
-        loadSystemPrompt()       // 从 SYSPROMPT.md 注入 system prompt
-        appendStellaCapabilities()
+        applyModelSelection(); lap("modelSelection")
+        loadSystemPrompt(); lap("systemPrompt")       // 从 SYSPROMPT.md 注入 system prompt
+        appendStellaCapabilities(); lap("capabilities")
         resetPromptPipelineState()
-        messages = sessionStore.loadPersistedSessions()
+        messages = sessionStore.loadPersistedSessions(); lap("sessions")
         applySamplingConfig()
         // MTP 偏好需要在 coordinator.load() 之前同步 — coordinator 内部不管 MTP,
         // 但 inference.load() 读取这个设置来构造 engine.

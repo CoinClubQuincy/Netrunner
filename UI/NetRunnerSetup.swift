@@ -348,7 +348,12 @@ struct NetRunnerUnlockedRoot: View {
                 Theme.bg.ignoresSafeArea()
             }
         }
-        .task { if engine == nil { engine = AgentEngine() } }
+        .task {
+            guard engine == nil else { return }
+            NRPerf.mark("engine.init.start")
+            engine = AgentEngine()
+            NRPerf.mark("engine.init", since: "engine.init.start")
+        }
     }
 }
 
