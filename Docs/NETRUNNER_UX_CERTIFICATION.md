@@ -299,3 +299,6 @@ Tour evidence: `~/reports/netrunner-device/evidence/20261201-0206-sim-journeys` 
 - BY DESIGN: the Quickhacks sheet's "Close" also stops running tools, so it is worded differently from Settings' "Done".
 - FIXED Settings › Accounts & Integrations (round 4): the screen had three headers (Settings back, its own "Skills" bar, a bottom Done bar). It now has one, titled to match. Run 61 PASS.
 - FIXED Settings › Operations Journal (round 4): a narrow raw column, now in the grouped style with tiered text. All eight Settings sub-screens are toured (`testSettingsTour`, evidence `20261201-0427-sim-journeys`).
+
+## Regression after polish (12-01, run 62, commit 3692fb2)
+J1, J3, J3b, J4 and J6 PASS. ScreenTour testTour and testSettingsTour PASS. Evidence: `~/reports/netrunner-device/evidence/20261201-0459-sim-journeys`. Simulator only, not device certification.
