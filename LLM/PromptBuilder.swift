@@ -455,7 +455,8 @@ struct PromptBuilder {
             }
             if let contentInputBlock = structuredContentInputBlock(
                 userMessage: userMessage,
-                preloadedSkills: preloadedSkills
+                preloadedSkills: preloadedSkills,
+                history: history
             ) {
                 prompt += contentInputBlock
             }
@@ -539,7 +540,8 @@ struct PromptBuilder {
         )
         let contentInputSuffix = structuredContentInputUserSuffix(
             userMessage: userMessage,
-            preloadedSkills: preloadedSkills
+            preloadedSkills: preloadedSkills,
+            history: history
         )
         prompt += "<|turn>user\n\(currentUserContent)\(contentInputSuffix)\(imagePromptSuffix(count: currentImageCount))<turn|>\n"
         prompt += "<|turn>model\n"
@@ -557,14 +559,16 @@ struct PromptBuilder {
 
     private static func structuredContentInputBlock(
         userMessage: String,
-        preloadedSkills: [PreloadedSkill]
+        preloadedSkills: [PreloadedSkill],
+        history: [ChatMessage] = []
     ) -> String? {
         let contentSkills = preloadedSkills.filter { $0.type == .content }
         guard contentSkills.count == 1,
-              let sourceText = explicitSourceText(from: userMessage) else {
+              let sourceText = contentSourceText(userMessage: userMessage, history: history) else {
             return nil
         }
         let unitsBlock = structuredSourceUnitsBlock(sourceText)
+        let target = targetLanguageLine(userMessage)
 
         return tr(
             """
@@ -586,7 +590,7 @@ struct PromptBuilder {
             \"\"\"
             \(sourceText)
             \"\"\"
-            \(unitsBlock.en)
+            \(unitsBlock.en)\(target)
 
             """,
             """
@@ -605,14 +609,16 @@ struct PromptBuilder {
 
     private static func structuredContentInputUserSuffix(
         userMessage: String,
-        preloadedSkills: [PreloadedSkill]
+        preloadedSkills: [PreloadedSkill],
+        history: [ChatMessage] = []
     ) -> String {
         let contentSkills = preloadedSkills.filter { $0.type == .content }
         guard contentSkills.count == 1,
-              let sourceText = explicitSourceText(from: userMessage) else {
+              let sourceText = contentSourceText(userMessage: userMessage, history: history) else {
             return ""
         }
         let unitsBlock = structuredSourceUnitsBlock(sourceText)
+        let target = targetLanguageLine(userMessage)
 
         return tr(
             """
@@ -629,7 +635,7 @@ struct PromptBuilder {
             Structured input for this request:
             source_text = \"\"\"\(sourceText)\"\"\"
             \(unitsBlock.en)
-            Treat the whole source_text as the object of this content-type Skill; if source_units are present, every unit must be represented in the result.
+            Treat the whole source_text as the object of this content-type Skill; if source_units are present, every unit must be represented in the result.\(target)
             """,
             """
 
@@ -659,6 +665,39 @@ struct PromptBuilder {
             en: "source_units:\n\(lines)",
             ja: "source_units:\n\(lines)"
         )
+    }
+
+    /// The text a content skill works on: quoted/after-colon text in the message, else — when
+    /// the message points back ("translate them", "summarize that") — the last real assistant
+    /// reply. Run 25: "Translate them into Spanish" translated an unrelated plan title.
+    static func contentSourceText(userMessage: String, history: [ChatMessage]) -> String? {
+        if let explicit = explicitSourceText(from: userMessage) { return explicit }
+        let words = Set(userMessage.lowercased().split { !$0.isLetter }.map(String.init))
+        let pointsBack = !words.isDisjoint(with: ["them", "that", "this", "it", "those", "these", "above", "previous", "last"])
+            || ["刚才", "上面", "这段", "那段", "前面"].contains { userMessage.contains($0) }
+        guard pointsBack else { return nil }
+        return history.last(where: { msg in
+            msg.role == .assistant && !msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !PromptLocale.isEmptyReplyNotice(msg.content.trimmingCharacters(in: .whitespacesAndNewlines))
+        })?.content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "… into French" / "to Spanish" / "in German" → an explicit target line (run 25: the
+    /// model echoed "good morning" back because only the source was structured).
+    static func targetLanguage(_ userMessage: String) -> String? {
+        let languages = ["English", "French", "Spanish", "German", "Italian", "Portuguese", "Japanese", "Chinese",
+                         "Mandarin", "Korean", "Russian", "Arabic", "Hindi", "Dutch", "Swedish", "Turkish", "Vietnamese"]
+        let lower = userMessage.lowercased()
+        for lang in languages {
+            let l = lang.lowercased()
+            if [" into \(l)", " to \(l)", " in \(l)"].contains(where: { lower.contains($0) }) { return lang }
+        }
+        return nil
+    }
+
+    private static func targetLanguageLine(_ userMessage: String) -> String {
+        guard let lang = targetLanguage(userMessage) else { return "" }
+        return "\ntarget_language = \(lang). Output only the result, written in \(lang)."
     }
 
     private static func explicitSourceText(from userMessage: String) -> String? {

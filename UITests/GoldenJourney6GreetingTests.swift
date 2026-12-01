@@ -40,14 +40,10 @@ final class GoldenJourney6GreetingTests: NRJourney {
         log.append("items: board=\(boardTitle ?? "-") terminal=\(terminalTitle ?? "-") quickhacks=\(quickhackItem.exists)")
 
         // Cross-check the count against the Board itself: one "Edit" per plan column.
-        openScreen("Cyberdeck")
-        let boardTab = app.buttons["Board"]
-        XCTAssertTrue(boardTab.waitForExistence(timeout: 10))
-        boardTab.tap()
+        openBoard()
         let empty = app.staticTexts["No saved plans"]
-        let edits = app.buttons.matching(NSPredicate(format: "label == %@", "Edit"))
-        _ = empty.waitForExistence(timeout: 3)
-        let shown = empty.exists ? 0 : edits.count
+        let columns = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'board.column.'"))
+        let shown = empty.exists ? 0 : columns.count
         log.append("board plan columns: \(shown)")
         XCTAssertEqual(claimed ?? 0, shown, "greeting plan count matches the Board")
         step("board count")

@@ -925,7 +925,8 @@ extension AgentEngine {
             return SideEffectGateBlock(reply: destructiveConfirmationPrompt(
                 displayName: displayName,
                 toolName: toolName,
-                arguments: arguments
+                arguments: arguments,
+                destructive: policy.level == .destructive
             ))
         }
 
@@ -1049,11 +1050,20 @@ extension AgentEngine {
     private func destructiveConfirmationPrompt(
         displayName: String,
         toolName: String,
-        arguments: [String: Any]
+        arguments: [String: Any],
+        destructive: Bool = true
     ) -> String {
         let summary = sideEffectArgumentSummary(arguments)
-        _ = displayName
         _ = toolName
+        // Only deletions are described as deletions (run 25: an email draft was called
+        // "this delete action").
+        guard destructive else {
+            return tr(
+                "请确认：\(displayName) — \(summary)。回复“确认”继续。",
+                "Please confirm: \(displayName) — \(summary). Say yes to go ahead.",
+                "確認してください：\(displayName) — \(summary)。続行するには「はい」と答えてください。"
+            )
+        }
         return tr(
             "请确认是否执行这个删除操作：\(summary)。确认后请明确回复要删除的对象。",
             "Please confirm this delete action: \(summary). To proceed, reply with explicit confirmation and the item to delete.",
@@ -1062,7 +1072,7 @@ extension AgentEngine {
     }
 
     private func sideEffectArgumentSummary(_ arguments: [String: Any]) -> String {
-        let preferredKeys = ["title", "name", "phone", "email", "identifier", "query", "due", "start", "text"]
+        let preferredKeys = ["title", "name", "to", "recipient", "phone", "email", "subject", "identifier", "query", "due", "start", "text", "body"]
         let parts = preferredKeys.compactMap { key -> String? in
             guard let value = arguments[key] else { return nil }
             let text = "\(value)".trimmingCharacters(in: .whitespacesAndNewlines)
