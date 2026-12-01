@@ -274,11 +274,15 @@ struct NetRunnerOperationsSettings: View {
             }
             Text("Operations Journal").font(.subheadline)
             ForEach(journal.suffix(15).reversed()) { row in
-                VStack(alignment: .leading) {
-                    Text(row.capability).font(.caption)
-                    Text(row.outcome + " · " + row.date.formatted()).font(.caption2)
-                    if let receipt = row.receipt { Text(receipt).font(.caption2).textSelection(.enabled) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.capability).font(.subheadline).foregroundStyle(Theme.textPrimary)
+                    Text(row.outcome + " · " + row.date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                    if let receipt = row.receipt {
+                        Text(receipt).font(.caption2).foregroundStyle(Theme.textTertiary).textSelection(.enabled)
+                    }
                 }
+                .padding(.vertical, 4)
             }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
         }

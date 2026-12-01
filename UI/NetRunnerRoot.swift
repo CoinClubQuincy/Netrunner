@@ -2304,7 +2304,7 @@ struct NRSettingsView: View {
                 }
                 Section {
                     NavigationLink("Model & ARC Setup") { NetRunnerSetupView(engine: engine) }
-                    NavigationLink("Accounts & Integrations") { SkillsManagerView(engine: engine) }
+                    NavigationLink("Accounts & Integrations") { SkillsManagerView(engine: engine, embedded: true) }
                     NavigationLink("Devices & Hardware") { NRDevicesSettings() }
                 } header: {
                     Text("Connections")
@@ -2312,8 +2312,9 @@ struct NRSettingsView: View {
                 Section {
                     NavigationLink("Privacy & Security") { NRPrivacySettings(close: { dismiss() }) }
                     NavigationLink("Operations Journal") {
-                        ScrollView { NetRunnerOperationsSettings().padding() }
-                            .background(Theme.bg)
+                        // Same grouped list as the other Settings screens.
+                        List { Section { NetRunnerOperationsSettings().padding(.vertical, 6) } }
+                            .scrollContentBackground(.hidden).background(Theme.bg)
                             .navigationTitle("Operations Journal")
                     }
                     Toggle("Quickhack Mode", isOn: Binding(get: { quickhackEnabled }, set: setQuickhack))

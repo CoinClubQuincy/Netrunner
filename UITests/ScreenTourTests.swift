@@ -36,6 +36,24 @@ final class ScreenTourTests: NRJourney {
         sleep(1); step("history")
     }
 
+    func testSettingsTour() {
+        launch(["-netrunner.quickhack.enabled", "YES", "-NRNewConversation", "YES"])
+        unlock()
+        XCTAssertTrue(app.staticTexts["stella.greeting"].waitForExistence(timeout: 20))
+        openScreen("Multi-Terminal")
+        drawer("Settings")
+        for row in ["Intelligence & Models", "Memory & Knowledge", "Voice & Accessibility", "Model & ARC Setup",
+                    "Accounts & Integrations", "Devices & Hardware", "Privacy & Security", "Operations Journal"] {
+            let item = app.buttons[row].firstMatch
+            guard item.waitForExistence(timeout: 5) else { XCTFail("settings row \(row)"); continue }
+            item.tap()
+            sleep(2); step("settings-" + row)
+            let back = app.navigationBars.buttons.element(boundBy: 0)
+            if back.exists { back.tap() }
+            sleep(1)
+        }
+    }
+
     private func drawer(_ row: String) {
         let nav = app.buttons["Open navigation"].firstMatch
         XCTAssertTrue(nav.waitForExistence(timeout: 10), "navigation button for \(row)")
