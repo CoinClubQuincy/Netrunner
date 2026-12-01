@@ -295,3 +295,5 @@ Tour evidence: `~/reports/netrunner-device/evidence/20261201-0206-sim-journeys` 
 - FIXED card editor (round 2): two paste controls side by side. Only the system Paste button remains (it needs no clipboard prompt). Run 55: J3b PASS.
 - FIXED Runs sheet (round 2): an undivided wall of links with raw IDs. It is now one card per run with a status header, step icons, only the actions that currently apply, and a More menu. Runs 56–57: ScreenTour, J4 PASS (evidence `20261201-0305-sim-journeys`).
 - OPEN (content): Quickhack results in Multi-Terminal/Stella print raw network fields ("constrained no; dns no; …"). The tool's summary wording needs a plain-language pass.
+- FIXED Quickhack results (round 3): raw network fields and byte counts replaced by plain words. The raw output remains as evidence. Run 59: J4 PASS with the new "GB free" assertion. Run 58: J1 and ScreenTour PASS.
+- BY DESIGN: the Quickhacks sheet's "Close" also stops running tools, so it is worded differently from Settings' "Done".
