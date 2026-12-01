@@ -33,6 +33,17 @@ final class StellaAppLock: ObservableObject {
 
     func unlock() async {
         guard !unlocked, !authenticating, UIApplication.shared.applicationState == .active else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        // Test-only unlock for simulator journeys that don't certify Face ID (launch argument
+        // -NRTestUnlock YES). Compiled out of every release and device build. Journey 1 keeps
+        // the real (simulated) Face ID path, which is its own checkpoint.
+        if UserDefaults.standard.bool(forKey: "NRTestUnlock") {
+            unlocked = true
+            session = UUID()
+            NRPerf.mark("faceid.test_unlock")
+            return
+        }
+        #endif
         let ctx = LAContext()
         ctx.localizedFallbackTitle = ""
         ctx.touchIDAuthenticationAllowableReuseDuration = 0

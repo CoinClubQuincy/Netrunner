@@ -5,7 +5,7 @@ import XCTest
 /// interruption, then quit and relaunch and continue the same conversation.
 final class GoldenJourney1StellaTests: NRJourney {
     func testStellaJourney() {
-        launch(["-NRMicFixture", "j1-what-can-you-do.wav"])
+        launch(["-NRMicFixture", "j1-what-can-you-do.wav"], realFaceID: true)
         unlock()
         waitIdle(420)   // model load on first launch (simulator CPU/GPU is slow)
         if app.buttons["Not now"].exists { app.buttons["Not now"].tap() }
@@ -71,7 +71,7 @@ final class GoldenJourney1StellaTests: NRJourney {
 
         // Quit and relaunch: same conversation, same context.
         app.terminate()
-        launch(["-NRMicFixture", "j1-what-can-you-do.wav"])
+        launch(["-NRMicFixture", "j1-what-can-you-do.wav"], realFaceID: true)
         unlock()
         waitIdle(420)
         let edenBubble = app.descendants(matching: .any).matching(identifier: "stella.user")

@@ -108,6 +108,21 @@ never confused with app-routed ones.
 | Status | Stella's situation line reported the preferred backend (GPU) after CPU fallback | FIXED in source (active backend) |
 | Rendering | Empty result shown as "(No reply)" | FIXED: plain "please say it again" notice |
 
+## Tool contract audit (11-30, all 80 registered tools)
+
+Four requirements per tool: discovery (description), arguments (named inputs in the prompt),
+validation (refused before execution when required inputs are missing), results (success or
+failure payload returned to the conversation).
+
+| Requirement | Finding | State |
+|---|---|---|
+| Arguments | Prompt listed tool names only, never their arguments; the model guessed or sent `{}` | FIXED (2ef7be1): each tool line carries its parameters and required fields |
+| Validation | Required inputs were checked only in the golden dry run; real calls ran with missing inputs and fell back to defaults (empty Quickhack call listed instead of creating) | FIXED in source: both execution paths refuse with "Not run: <tool> needs <inputs>" |
+| Discovery | `stella-quickhack` description still said activate "runs its checks now" | FIXED in source |
+| Discovery | `stella-authority-context`, `-record-decision`, `-propose-correction`, `stella-governed-email` registered but exposed by no skill — Stella cannot reach them | OPEN (needs a skill; Local Authority lane) |
+| Results | All 80 tools return success/failure payloads | OK |
+| Arguments | Phone handler tools (calendar, contacts, health, reminders, clipboard, web) use localized descriptions and parameters | OK (audit script false positives) |
+
 ## Cohesion audit (code, 11-30)
 
 | # | Transition | Shared today | Defect | State |

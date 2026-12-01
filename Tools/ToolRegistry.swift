@@ -101,6 +101,18 @@ struct RegisteredTool {
         #endif
     }
 
+    /// Required inputs the call is missing (empty when the call can run). Parameterless tools
+    /// never block on stray arguments.
+    func missingInputs(_ arguments: [String: Any]) -> [String] {
+        if isParameterless { return [] }
+        var missing = requiredParameters.filter { !Self.hasMeaningfulValue(arguments[$0]) }
+        if !requiredAnyOfParameters.isEmpty,
+           !requiredAnyOfParameters.contains(where: { Self.hasMeaningfulValue(arguments[$0]) }) {
+            missing.append(requiredAnyOfParameters.joined(separator: " or "))
+        }
+        return missing
+    }
+
     func validates(arguments: [String: Any]) -> Bool {
         if isParameterless {
             return arguments.isEmpty

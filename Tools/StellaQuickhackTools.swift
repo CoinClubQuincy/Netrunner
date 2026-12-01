@@ -13,7 +13,7 @@ enum StellaQuickhackTools {
         let ops = StellaPlanOperation.allCases.filter(StellaQuickhack.supportsOperation).map(\.rawValue)
         registry.register(RegisteredTool(
             name: toolName,
-            description: "Saved Quickhacks (reusable local iPhone checks): list them, create or modify one (saves a new revision, runs nothing), or activate one by name (runs its read-only checks now).",
+            description: "Saved Quickhacks (reusable local iPhone checks): list them; create, modify or restore one (saves a revision, runs nothing); activate one (loads it into the conversation, runs nothing); or run one (runs its read-only checks now).",
             parameters: "action: list | create | modify | restore | activate (load into the conversation, runs nothing) | run (execute now); revision: earlier revision number (restore); name: Quickhack name (create, modify, activate); new_name: optional rename (modify); operations: comma-separated, in order, from " + ops.joined(separator: ", ") + " (create; optional for modify)",
             requiredParameters: ["action"],
             skipFollowUp: true,

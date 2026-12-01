@@ -13,8 +13,11 @@ class NRJourney: XCTestCase {
         t0 = Date()
     }
 
-    func launch(_ extra: [String] = []) {
-        app.launchArguments = extra
+    /// Journeys that don't certify Face ID use the debug-simulator test unlock, so an
+    /// intermittent simulated Face ID can't fail an unrelated journey. Journey 1 passes
+    /// realFaceID: true.
+    func launch(_ extra: [String] = [], realFaceID: Bool = false) {
+        app.launchArguments = extra + (realFaceID ? [] : ["-NRTestUnlock", "YES"])
         app.launch()
         step("launched")
     }

@@ -82,12 +82,24 @@ extension AgentEngine {
         "\(toolName) did not finish within \(Int(toolTimeoutSeconds)) seconds. Its result is unknown; check before trying again."
     }
 
+    /// Failure payload when a call is missing required inputs; nil when it may run.
+    func invalidCallRefusal(toolName: String, args: [String: Any]) -> String? {
+        guard let tool = toolRegistry.find(name: toolName) else { return nil }
+        let missing = tool.missingInputs(args)
+        guard !missing.isEmpty else { return nil }
+        NRPerf.mark("tool.invalid", "name=\(toolName) missing=\(missing.joined(separator: ","))")
+        return failurePayload(error: "Not run: \(toolName) needs \(missing.joined(separator: ", ")).")
+    }
+
     func handleToolExecution(toolName: String, args: [String: Any]) async throws -> String {
         if GoldenProbe.active {
             return GoldenProbe.dryRun(toolRegistry.canonicalName(for: toolName) ?? toolName,
                                       valid: toolRegistry.find(name: toolName)?.validates(arguments: args) ?? false)
         }
         let registry = toolRegistry
+        // Validation before execution, for every tool: a call missing required inputs is
+        // refused with a plain reason instead of running with defaults (J4 run 19).
+        if let refusal = invalidCallRefusal(toolName: toolName, args: args) { return refusal }
         let box = ToolArgsBox(args)
         NRPerf.mark("tool.start", "name=\(toolName)")
         let result = try await ToolTimeout.run(seconds: Self.toolTimeoutSeconds) {
@@ -107,6 +119,9 @@ extension AgentEngine {
             return canonicalToolResult(toolName: toolName, toolResult: payload)
         }
         let registry = toolRegistry
+        if let refusal = invalidCallRefusal(toolName: toolName, args: args) {
+            return canonicalToolResult(toolName: toolName, toolResult: refusal)
+        }
         let box = ToolArgsBox(args)
         NRPerf.mark("tool.start", "name=\(toolName)")
         let result = try await ToolTimeout.run(seconds: Self.toolTimeoutSeconds) {
