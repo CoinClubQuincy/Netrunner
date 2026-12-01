@@ -134,7 +134,11 @@ final class NRWorkspaceModel: ObservableObject {
         if mode == .map {
             return [.device] + graphs.prefix(count - 1).map(NRPaneSource.graph)
         }
-        var available = agents.map(NRPaneSource.agent) + sessions.map(NRPaneSource.session) + graphs.map(NRPaneSource.graph) + [.device]
+        // The selected project's own Claude Code sessions (executor, evaluator) come first, so a
+        // Cyberdeck run opened in Multi-Terminal shows its real terminals, not unrelated ones.
+        let projectAgents = agents.filter { preferredProject != nil && $0.projectID == preferredProject }
+        let otherAgents = agents.filter { !(preferredProject != nil && $0.projectID == preferredProject) }
+        var available = (projectAgents + otherAgents).map(NRPaneSource.agent) + sessions.map(NRPaneSource.session) + graphs.map(NRPaneSource.graph) + [.device]
         if includesARC { available.insert(.arc, at: min(1, sessions.count)) }
         var out = Array(available.prefix(count))
         if mode == .multi, let project = graphs.first(where: { $0.id == preferredProject }) {
@@ -270,8 +274,21 @@ struct NetRunnerRoot: View {
             if phase == .active { refreshSavedModels() }
         }
         .onChange(of: mode) { _, _ in Task { await workspace.reload() } }
-        .onReceive(NotificationCenter.default.publisher(for: .nrSavedGraphs)) { _ in
-            Task { await workspace.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .nrSavedGraphs)) { note in
+            Task {
+                await workspace.reload()
+                // A plan Stella just created (C1): once her reply has finished, open it on the
+                // Board so the objective carries straight into Cyberdeck.
+                guard let id = note.object as? UUID, workspace.graphs.contains(where: { $0.id == id }) else { return }
+                NRPerf.mark("cohesion.plan_open.wait")
+                while engine.isProcessing { try? await Task.sleep(nanoseconds: 200_000_000) }
+                try? await Task.sleep(nanoseconds: 1_200_000_000)   // let the confirmation be read
+                setMode(.map)
+                cyberdeckView = .board
+                directoryProjectID = id
+                boardPlanID = id
+                NRPerf.mark("cohesion.plan_opened")
+            }
         }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .nrObservationRunsChanged) {

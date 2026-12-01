@@ -23,6 +23,9 @@ struct NetRunnerAgentSession: Codable, Identifiable, Equatable, Sendable {
     var workdir: String?
     var turns: [NetRunnerAgentTurn]
     var createdAt: Date
+    /// Cyberdeck plan this session works for (nil for sessions started from Stella directly).
+    /// Lets Multi-Terminal group a run's executor and evaluator under their project.
+    var projectID: UUID? = nil
 }
 
 enum NetRunnerSSE {
@@ -72,14 +75,22 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         return nil
     }
 
-    func create(title: String, workdir: String?) throws -> NetRunnerAgentSession {
+    func create(title: String, workdir: String?, projectID: UUID? = nil) throws -> NetRunnerAgentSession {
         guard let mac = Self.pairedMac() else { throw StellaDeviceError.unavailable }
         let s = NetRunnerAgentSession(id: UUID(), provider: "claude-code", macID: mac.binding.macID, macName: mac.binding.name,
-                                      title: String(title.prefix(60)), workdir: workdir, turns: [], createdAt: Date())
+                                      title: String(title.prefix(60)), workdir: workdir, turns: [], createdAt: Date(),
+                                      projectID: projectID)
         sessions.insert(s, at: 0)
         if sessions.count > 12 { sessions.removeLast(sessions.count - 12) }
         save()
         return s
+    }
+
+    /// Attach an older session (saved before projectID existed) to its Cyberdeck plan.
+    func tag(_ id: UUID, projectID: UUID) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }), sessions[i].projectID != projectID else { return }
+        sessions[i].projectID = projectID
+        save()
     }
 
     func find(_ ref: String) -> NetRunnerAgentSession? {
@@ -195,9 +206,10 @@ enum NetRunnerAgentSessionTools {
         stored.append(graph)
         try StellaAppLock.validateTicket(ticket)
         try JSONEncoder().encode(stored).write(to: url, options: [.atomic, .completeFileProtection])
-        NotificationCenter.default.post(name: .nrSavedGraphs, object: nil)
+        // The plan's id lets the root open it in Cyberdeck once Stella's reply is done (C1).
+        NotificationCenter.default.post(name: .nrSavedGraphs, object: graph.id)
         let cards = graph.nodes.filter { $0.kind == .middle && $0.role == .executor }.map(\.title)
-        return successPayload(result: "Saved plan '\(graph.title)' with \(cards.count) step(s): \(cards.joined(separator: "; ")). Independent evaluation and the end condition are protected. Open Cyberdeck › Board to start it.")
+        return successPayload(result: "Saved plan '\(graph.title)' with \(cards.count) step(s): \(cards.joined(separator: "; ")). Independent evaluation and the end condition are protected. Opening it on the Board.")
     }
 
     @MainActor

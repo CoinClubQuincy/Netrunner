@@ -86,8 +86,13 @@ class NRJourney: XCTestCase {
         UIPasteboard.general.string = text
         let paste = app.buttons["Paste message"]
         XCTAssertTrue(paste.waitForExistence(timeout: 10))
-        paste.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["stella.reviewDraft"].waitForExistence(timeout: 5), "pasted text in review")
+        let draft = app.descendants(matching: .any)["stella.reviewDraft"]
+        for _ in 0..<3 where !draft.exists {
+            paste.tap()
+            if draft.waitForExistence(timeout: 5) { break }
+            UIPasteboard.general.string = text
+        }
+        XCTAssertTrue(draft.exists, "pasted text in review")
     }
 
     func send() {

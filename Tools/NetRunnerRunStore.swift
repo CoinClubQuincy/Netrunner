@@ -81,8 +81,11 @@ final class NetRunnerRunStore: ObservableObject {
     private func session(for graph: NetRunnerGoalGraph, evaluator: Bool) throws -> NetRunnerAgentSession {
         let agents = NetRunnerAgentSessionStore.shared
         let key = "netrunner.run.session.\(graph.id.uuidString).\(evaluator ? "evaluator" : "executor")"
-        if let id = UserDefaults.standard.string(forKey: key), let existing = agents.find(id) { return existing }
-        let created = try agents.create(title: graph.title + (evaluator ? " · evaluator" : ""), workdir: nil)
+        if let id = UserDefaults.standard.string(forKey: key), let existing = agents.find(id) {
+            agents.tag(existing.id, projectID: graph.id)
+            return existing
+        }
+        let created = try agents.create(title: graph.title + (evaluator ? " · evaluator" : ""), workdir: nil, projectID: graph.id)
         UserDefaults.standard.set(created.id.uuidString, forKey: key)
         return created
     }

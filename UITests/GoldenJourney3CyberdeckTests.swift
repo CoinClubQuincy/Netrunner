@@ -15,27 +15,16 @@ final class GoldenJourney3CyberdeckTests: NRJourney {
         XCTAssertTrue(reply.lowercased().contains("board") || reply.contains(title) || reply.lowercased().contains("saved"),
                       "Stella reports the saved plan")
 
-        openScreen("Cyberdeck")
-        step("cyberdeck opened")
-        // Exact title only: the chat message that created the plan also contains it.
+        // C1: Stella opens the new plan on the Board by herself; no navigation by the owner.
         let exact = NSPredicate(format: "label == %@", title)
-        XCTAssertTrue(app.descendants(matching: .any).matching(exact).firstMatch.waitForExistence(timeout: 10),
-                      "the new plan is on the Map")
-        step("plan on map")
-        let board = app.buttons["Board"]
-        XCTAssertTrue(board.waitForExistence(timeout: 5), "Board tab")
-        board.tap()
-        step("board opened")
-        // Columns scroll sideways; swipe until the new plan's column title is on screen.
         let plan = app.staticTexts.matching(exact).firstMatch
-        var onBoard = false
-        for _ in 0..<12 where !onBoard {
-            onBoard = onScreen(plan) && plan.frame.minX >= 0
-            if !onBoard { app.swipeLeft(); usleep(400_000) }
+        var opened = false
+        let openDeadline = Date().addingTimeInterval(20)
+        while Date() < openDeadline, !opened {
+            opened = app.buttons["Board"].exists && onScreen(plan)
+            if !opened { usleep(400_000) }
         }
-        XCTAssertTrue(onBoard, "the new plan is on the Board")
-        step("plan visible")
-        plan.tap()
+        XCTAssertTrue(opened, "Cyberdeck opens the new plan without navigation")
         step("plan opened")
         // On screen only (the chat message off screen also contains this text).
         let endQuery = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'acceptance tests pass'"))

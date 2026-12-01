@@ -37,6 +37,10 @@ fixture j1-what-can-you-do "What can you do, and what is happening right now?"
 MATCHER=$!
 trap "kill $MATCHER 2>/dev/null" EXIT
 
+# Gemma in the simulator swaps this 8 GB Mac; below ~2.5 GB free the swap starves and results
+# are invalid (11-30: 0.4 tok/s, empty replies, ENOSPC). Refuse to start instead.
+FREE_MB=$(df -m / | awk 'NR==2{print $4}')
+if [ "$FREE_MB" -lt 2500 ]; then echo "not enough disk: ${FREE_MB} MB free (need 2500)"; exit 75; fi
 ONLY=()
 for t in "$@"; do ONLY+=(-only-testing:NetRunnerUITests/$t); done
 # No names: every journey (the whole UI test target).

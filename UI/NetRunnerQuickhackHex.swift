@@ -35,9 +35,13 @@ struct NRQuickhackHexLibrary: View {
             } else {
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(saved) { q in
-                        // Borderless: inside a List row, plain buttons merge into one row-wide tap.
-                        Button { selected = q } label: { tile(q) }
-                            .buttonStyle(.borderless)
+                        // Not a Button: inside a List row a lone button takes the whole row's frame
+                        // (one-item library, simulator J4 run 15). The tile is its own element.
+                        tile(q)
+                            .onTapGesture { selected = q }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { selected = q }
                             .accessibilityLabel(q.name)
                             .accessibilityIdentifier("quickhack.hex")
                             .accessibilityHint("Revision \(q.revisionNumber), \(q.steps.count) checks")
@@ -110,7 +114,7 @@ struct NRQuickhackInspectSheet: View {
                 } header: {
                     Text("Revision \(quickhack.revisionNumber) · read-only checks on this iPhone")
                 } footer: {
-                    Text("Activating runs these checks now and keeps a receipt for each. Nothing is sent or changed. To change this Quickhack, ask Stella.")
+                    Text("Activating opens this Quickhack in Stella. Nothing runs until you tell Stella to run it; each check then keeps a receipt. To change it, ask Stella.")
                 }
                 Section {
                     Button {

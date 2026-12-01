@@ -65,14 +65,60 @@ How to run
 |---|---|---|---|---|
 | 4.01 | Hexagon library shows saved Quickhacks | PASS 11-30 | NOT RUN | sim 20261130-1637 |
 | 4.02 | Inspect: checks and revision before anything runs | PASS 11-30 | NOT RUN | sim 20261130-1637 |
-| 4.03 | Activate into the same Stella conversation | PASS 11-30 (owner tap runs it directly) | NOT RUN | sim 20261130-1637 |
+| 4.03 | Activate opens the Quickhack in Stella; runs only after "run it" | REOPENED 11-30 (spec: activation and execution are separate; was run-on-tap) | NOT RUN | sim 20261130-1637 (old behaviour) |
 | 4.04 | Real results, plain words, receipt per check | PASS 11-30 (storage, network, clock) | NOT RUN | sim 20261130-1637 |
 | 4.05 | Create by voice (saves, runs nothing) | PASS 11-30 (pasted text) | NOT RUN | sim 20261130-1637 |
 | 4.06 | Modify by voice → new revision, old kept | PASS 11-30 (revision 2) | NOT RUN | sim 20261130-1637 |
 | 4.07 | Activate by voice (tool) | PASS 11-30 (tool ran 3 checks) | NOT RUN | sim 20261130-1706 |
-| 4.08 | Restore an earlier revision | NOT RUN (library UI exists) | NOT RUN | |
+| 4.08 | Restore an earlier revision (by voice) | NOT RUN (restore action added 11-30) | NOT RUN | |
+| 4.13 | Create / Edit controls in the library (open Stella with the request) | NOT BUILT | NOT RUN | |
 | 4.09 | Unsupported check refused (e.g. ARC) | UNIT PASS (rules) | NOT RUN | StellaPlanRulesTests |
 | 4.10–4.12 | Denied (locked), failed, interrupted activation | NOT RUN | NOT RUN | |
+
+## Three gates
+
+Every journey is judged on three gates; a screen that works is not enough.
+- Intelligence: Stella understands and answers correctly (golden requests, 24 cases).
+- Execution: the real operation happens (journeys 01–05, receipts, real sessions).
+- Cohesion: moving between Stella, Multi-Terminal, Cyberdeck and Quickhacks keeps the same
+  objective, project, sessions, permissions and history, with nothing re-typed or re-explained.
+
+## Three test lanes (all must pass; none substitutes for another)
+
+| Lane | Certifies | Where | Never counts as |
+|---|---|---|---|
+| Deterministic UI integration | Navigation, state, controls, workflow wiring between the four products | Simulator, unambiguous commands handled by the app (no model output involved) | Proof that Stella understands language |
+| Live model acceptance | Comprehension, context, tool choice, arguments | Simulator (CPU, slow) and iPhone golden requests, real Gemma | Performance certification |
+| Physical device | Real inference speed, speech, Face ID, hardware | iPhone, founder session | — |
+
+Hybrid routing (11-30): an unambiguous Quickhack command (clear verb + the exact name of a
+saved Quickhack, or create with only known checks) is carried out by the app on the same code
+path, checks and receipts as the model's tool call. Natural or ambiguous phrasing still goes to
+the model. Router decisions are logged as `route.deterministic`, so live-model results are
+never confused with app-routed ones.
+
+## Stella pipeline findings (11-30)
+
+| Stage | Finding | State |
+|---|---|---|
+| History construction | Skill-load markers replayed as fake tool calls `{"name":"Quickhacks","arguments":{}}`; empty model turns replayed | FIXED in source |
+| History construction | Stored "(No reply)" notices replayed as real answers | FIXED in source |
+| Model output | Create request: main pass 4 tokens, no usable tool call; fallback pass 23 tokens, also unusable | OPEN — raw outputs now dumped (simulator debug) for diagnosis |
+| Inference | Simulator GPU (Metal) init fails → CPU at 0.1–0.8 tok/s | OPEN — simulator limitation suspected; iPhone measured separately |
+| Status | Stella's situation line reported the preferred backend (GPU) after CPU fallback | FIXED in source (active backend) |
+| Rendering | Empty result shown as "(No reply)" | FIXED: plain "please say it again" notice |
+
+## Cohesion audit (code, 11-30)
+
+| # | Transition | Shared today | Defect | State |
+|---|---|---|---|---|
+| C1 | Stella → Cyberdeck plan | One plan store (graphs.json); Board, Map and Stella's situation read it | Reply said "Open Cyberdeck › Board"; no direct open of the new plan | FIXED in source 11-30 (opens the plan on the Board once Stella's reply finishes; J3 asserts no manual navigation), not yet simulator-verified |
+| C2 | Cyberdeck run → Multi-Terminal | Runs dispatch through the same Claude Code session store Multi-Terminal shows | Sessions weren't tied to their plan, so a project's panes could show unrelated sessions | FIXED in source 11-30 (projectID; project's sessions first), not yet simulator-verified |
+| C3 | Run results → Cyberdeck / Stella | Run log per plan; Stella's situation lists run state and build grants | Not verified end to end from the phone UI (needs Mac pairing) | BLOCKED (pairing approval) |
+| C4 | Cyberdeck → Quickhack | — | No way to save a successful plan as a Quickhack; Quickhacks only hold phone checks | OPEN (architecture) |
+| C5 | Quickhack → Stella | Activation loads into the same conversation | Was run-on-tap | FIXED in source 11-30 (load, then "run it") |
+| C6 | Home / return | Conversation and sessions persist across relaunch | No contextual greeting or active-operation summary on open | OPEN |
+| C7 | Board card editing | — | No per-card microphone | OPEN |
 
 ## Journey 05 — ARC
 5.01–5.08: BLOCKED — ARC authorization hold (founder). Fixture-only protocol tests do not count.

@@ -349,6 +349,12 @@ struct NetRunnerUnlockedRoot: View {
         }
         .task {
             guard completed else { return }
+            #if DEBUG && targetEnvironment(simulator)
+            // Live-model simulator journeys (launch argument -NRNewConversation YES) start from a
+            // clean conversation so earlier runs' turns can't steer the model. Old conversations
+            // stay saved in the drawer.
+            if UserDefaults.standard.bool(forKey: "NRNewConversation") { engine.startNewSession() }
+            #endif
             engine.refreshConfiguredModels()
             _ = engine.reconcileSelectedModelIfUnavailable(refreshInstallStates: true)
             finished = engine.selectedModelCanLoad()
