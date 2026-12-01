@@ -361,11 +361,23 @@ final class ChatSessionStore {
 
     // MARK: - Private Helpers
 
+    /// A conversation title from its first message: whole words up to `limit` characters,
+    /// with an ellipsis when cut, so History never shows a word broken off mid-way.
+    static func title(fromText text: String, limit: Int = 32) -> String {
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        guard line.count > limit else { return line }
+        let head = line.prefix(limit)
+        if let space = head.lastIndex(of: " "), head.distance(from: head.startIndex, to: space) >= limit / 2 {
+            return head[..<space].trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
+        }
+        return String(head) + "…"
+    }
+
     private func sessionTitle(from message: ChatMessage?) -> String {
         guard let message else { return tr("新会话", "New Chat", "新しいチャット") }
         let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            return String(trimmed.prefix(24))
+            return Self.title(fromText: trimmed)
         }
         if !message.images.isEmpty && !message.audios.isEmpty {
             return tr("图片与语音会话", "Image & Voice Chat", "画像と音声のチャット")

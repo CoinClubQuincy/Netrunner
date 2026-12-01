@@ -67,5 +67,13 @@ struct ChatSessionContinuityTests {
         precondition(reopened.loadPersistedSessions().first?.id == firstMessage.id)
         precondition(reopened.currentSessionID == first)
         print("PASS: existing saved conversations still restore correctly")
+
+        precondition(ChatSessionStore.title(fromText: "What can you do, and what is NetRunner for?") == "What can you do, and what is…",
+                     "Long titles end at a whole word")
+        precondition(ChatSessionStore.title(fromText: "Run it.") == "Run it.", "Short titles stay as typed")
+        precondition(ChatSessionStore.title(fromText: String(repeating: "x", count: 40)) == String(repeating: "x", count: 32) + "…",
+                     "A title without spaces is cut with an ellipsis")
+        precondition(ChatSessionStore.title(fromText: "First line\nsecond line") == "First line", "Only the first line titles")
+        print("PASS: conversation titles end at whole words")
     }
 }
