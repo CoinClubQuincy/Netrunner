@@ -55,12 +55,36 @@ actor StellaPlanStore {
         NotificationCenter.default.post(name: .nrObservationRunsChanged, object: nil)
     }
     func list() throws -> [StellaPlan] { try read() }
+
+    /// Retention: past runs are history, kept up to the limit. Before a new run, the oldest
+    /// finished runs (no step ready or running) make room; unfinished runs are never dropped.
+    /// Without this, 24 runs in total left every later Quickhack run failing with "library is
+    /// full" (J4, run 47).
+    private func makeRoom(for count: Int, keeping keep: UUID? = nil) throws {
+        var rows = try read()
+        let excess = rows.count + count - limit
+        guard excess > 0 else { return }
+        let removable = rows.enumerated()
+            .filter { _, r in
+                r.id != active && r.id != keep &&
+                !r.records.contains { $0.state == .ready || $0.state == .running }
+            }
+            .sorted { $0.element.updated < $1.element.updated }
+            .prefix(excess)
+            .map(\.element.id)
+        guard !removable.isEmpty else { return }
+        let drop = Set(removable)
+        rows.removeAll { drop.contains($0.id) }
+        try write(rows)
+        NRPerf.mark("plans.retention", "dropped=\(drop.count)")
+    }
     func get(_ id: UUID) throws -> StellaPlan {
         guard let row = try read().first(where: { $0.id == id }) else { throw StellaPlanError.missing }
         return row
     }
     func create(_ steps: [StellaPlanStep], recheckOf: UUID? = nil, quickhack: StellaQuickhack? = nil) throws -> StellaPlan {
         try StellaPlanRules.validate(steps)
+        try makeRoom(for: 1)
         var rows = try read()
         guard rows.count < limit else { throw StellaPlanError.capacity }
         let now = Date()
@@ -442,6 +466,7 @@ actor StellaPlanStore {
         var current = try get(id)
         guard current.records == approved, StellaPlanRules.canReassess(approved),
               let steps = StellaPlanRules.batch(approved), !steps.isEmpty else { throw StellaPlanError.notReady }
+        try makeRoom(for: StellaPlanRules.reassessmentLimit - 1, keeping: id)
         guard try read().count <= limit - (StellaPlanRules.reassessmentLimit - 1) else { throw StellaPlanError.capacity }
         active = id
         defer { endRun() }
