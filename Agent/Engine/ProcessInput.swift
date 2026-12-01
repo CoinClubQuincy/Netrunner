@@ -773,9 +773,16 @@ extension AgentEngine {
                         }
                         return
                     }
+                    // No tool ran on this path: a reply that claims an action was carried out
+                    // gets a visible correction instead of standing as fact.
+                    var finalText = cleaned
+                    if !finalText.isEmpty, QuickDialogueAct.claimsExecution(finalText) {
+                        NRPerf.mark("reply.unbacked_claim", "tools_off=\(replyWithoutTools)")
+                        finalText += "\n\n" + QuickDialogueAct.noToolRanNote
+                    }
                     self.setStreamingMessageContent(
                         at: msgIndex,
-                        content: cleaned.isEmpty ? PromptLocale.current.emptyReplyPlaceholder : cleaned
+                        content: finalText.isEmpty ? PromptLocale.current.emptyReplyPlaceholder : finalText
                     )
                     self.finishTurn(context: turnContext)
                 case .failure(let error):

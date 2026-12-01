@@ -58,4 +58,21 @@ enum QuickDialogueAct {
                        "plan called", "build plan", "make a cyberdeck", "create a cyberdeck"]
         return phrases.contains { t.contains($0) }
     }
+
+    /// A reply that says an action was carried out ("Activated X.", "I've sent the email",
+    /// "The reminder has been created") on a turn where no tool ran. Simulator Journey 4
+    /// (11-30): the model answered "Activated 'Morning check'" with tools off.
+    static func claimsExecution(_ reply: String) -> Bool {
+        let t = reply.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let verbs = "activated|ran|executed|started|sent|created|scheduled|deleted|removed|saved|booked|paid|pushed|deployed|turned on|turned off|added|launched"
+        let patterns = [
+            "^(done[.!,]?\\s+)?(\(verbs))\\s+(the|your|a|an|it|that|this|'|\"|\u{2018}|\u{201C})",
+            "\\bi(?:'ve| have)?\\s+(?:just\\s+|now\\s+|already\\s+|successfully\\s+)?(\(verbs)|run)\\b",
+            "\\b(?:has|have)\\s+been\\s+(?:successfully\\s+)?(\(verbs)|run)\\b",
+            "\\bsuccessfully\\s+(\(verbs))\\b",
+        ]
+        return patterns.contains { t.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    static let noToolRanNote = "(Nothing was run for this reply: no tool was used. Ask again if you want it done.)"
 }

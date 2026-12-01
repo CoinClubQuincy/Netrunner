@@ -41,4 +41,17 @@ final class QuickDialogueActTests: XCTestCase {
         XCTAssertFalse(QuickDialogueAct.planRequestOwnsTurn("How many steps did I take today?"))
         XCTAssertFalse(QuickDialogueAct.planRequestOwnsTurn("What's on my calendar tomorrow?"))
     }
+
+    func testClaimsExecution() {
+        for claim in ["Activated 'Morning check'.", "I've sent the email to Alice.", "Done. Created the reminder.",
+                      "The event has been scheduled for 3 pm.", "I ran the checks and all passed.",
+                      "I have successfully deleted the contact."] {
+            XCTAssertTrue(QuickDialogueAct.claimsExecution(claim), claim)
+        }
+        for plain in ["Two plus two is four.", "I can run that check if you ask me to.",
+                      "You just called your project Eden.", "Would you like me to send it?",
+                      "A KV cache stores attention keys and values.", "Sent messages appear in your outbox."] {
+            XCTAssertFalse(QuickDialogueAct.claimsExecution(plain), plain)
+        }
+    }
 }

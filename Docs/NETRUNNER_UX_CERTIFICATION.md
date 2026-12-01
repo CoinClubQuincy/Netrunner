@@ -95,3 +95,6 @@ How to run
   (checks/steps), plain-word checks, create inferred only from a name plus checks. J4 rerun
   PASS (20261130-1652; that run used the standard parameters, so the alias path is untested
   in-app).
+- Unbacked-claim guard: a reply that claims an action on a turn where no tool ran gets a
+  visible note. Regression 20261130-1657: J1, J3, J4 all PASS; guard fired 0 times on
+  ordinary replies. 127 core tests pass.
