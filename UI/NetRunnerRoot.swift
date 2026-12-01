@@ -96,6 +96,8 @@ final class NRWorkspaceModel: ObservableObject {
     @Published var graphs: [NetRunnerGoalGraph] = []
     @Published var observationRuns: [StellaPlan] = []
     @Published var paneView: [String: Bool] = [:]
+    /// Set when graphs.json exists but couldn't be read; the last good list stays shown.
+    @Published var loadError: String?
 
     static func storeURL() throws -> URL {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -106,15 +108,17 @@ final class NRWorkspaceModel: ObservableObject {
         do {
             let ticket = try StellaAppLock.sessionTicket()
             let file = try Self.storeURL()
-            guard FileManager.default.fileExists(atPath: file.path) else { graphs = []; return }
+            guard FileManager.default.fileExists(atPath: file.path) else { graphs = []; loadError = nil; return }
             let data = try Data(contentsOf: file)
-            guard data.count <= 8 * 1024 * 1024 else { return }
+            guard data.count <= 8 * 1024 * 1024 else { loadError = "Saved plans are too large to open."; return }
             let stored = try JSONDecoder().decode([NetRunnerGoalGraph].self, from: data)
             try stored.forEach { try $0.validate() }
             try StellaAppLock.validateTicket(ticket)
             graphs = Array(stored.prefix(24))
+            loadError = nil
         } catch {
-            graphs = []
+            // Locked or unreadable: never present that as "no saved plans" (nav audit 9).
+            if StellaAppLock.shared.unlocked { loadError = "Saved plans couldn’t be read." } else { graphs = [] }
         }
     }
 
@@ -132,7 +136,8 @@ final class NRWorkspaceModel: ObservableObject {
     func sources(count: Int, mode: NRMode, sessions: [ChatSessionSummary], agents: [NetRunnerAgentSession] = [],
                  includesARC: Bool = false, preferredProject: UUID? = nil) -> [NRPaneSource] {
         if mode == .map {
-            return [.device] + graphs.prefix(count - 1).map(NRPaneSource.graph)
+            let ordered = graphs.filter { $0.id == preferredProject } + graphs.filter { $0.id != preferredProject }
+            return [.device] + ordered.prefix(count - 1).map(NRPaneSource.graph)
         }
         // The selected project's own Claude Code sessions (executor, evaluator) come first, so a
         // Cyberdeck run opened in Multi-Terminal shows its real terminals, not unrelated ones.
@@ -207,6 +212,35 @@ struct NetRunnerRoot: View {
     var body: some View {
         rootBody
             .overlay(alignment: .bottom) { NRGoldenStatus() }
+            // Greeting items (C6): open one plan in the exact place.
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenPlanPlace)) { note in
+                guard StellaAppLock.shared.unlocked, let id = note.userInfo?["planID"] as? UUID,
+                      let place = (note.userInfo?["place"] as? String).flatMap(NRGreetingPlace.init(rawValue:)) else { return }
+                Task {
+                    await workspace.reload()
+                    guard workspace.graphs.contains(where: { $0.id == id }) else { return }
+                    switch place {
+                    case .board:
+                        setMode(.map); cyberdeckView = .board; boardPlanID = id; directoryProjectID = id
+                    case .terminal:
+                        setMode(.multi); directoryProjectID = id; phonePage = 1
+                    case .quickhacks: break
+                    }
+                }
+            }
+            // Run progress (C3): one plain line in Stella's conversation per real run-store
+            // event, after her current reply; the report id keeps it from repeating.
+            .onReceive(NotificationCenter.default.publisher(for: .nrRunReport)) { note in
+                guard let id = note.userInfo?["id"] as? UUID, let text = note.userInfo?["text"] as? String,
+                      !text.isEmpty else { return }
+                Task {
+                    while engine.isProcessing { try? await Task.sleep(nanoseconds: 300_000_000) }
+                    guard !engine.messages.contains(where: { $0.id == id }) else { return }
+                    engine.messages.append(ChatMessage(id: id, role: .assistant, content: text))
+                    NRPerf.mark("cohesion.run_report", "final=\(note.userInfo?["final"] as? Bool ?? false)")
+                }
+            }
+            .onChange(of: boardPlanID) { _, id in if let id { directoryProjectID = id } }
     }
 
     private var rootBody: some View {
@@ -311,34 +345,6 @@ struct NetRunnerRoot: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in if quickhackEnabled { showQuickhack = true } }
         .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
-        // Greeting items (C6): open one plan in the exact place.
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenPlanPlace)) { note in
-            guard StellaAppLock.shared.unlocked, let id = note.userInfo?["planID"] as? UUID,
-                  let place = (note.userInfo?["place"] as? String).flatMap(NRGreetingPlace.init(rawValue:)) else { return }
-            Task {
-                await workspace.reload()
-                guard workspace.graphs.contains(where: { $0.id == id }) else { return }
-                switch place {
-                case .board:
-                    setMode(.map); cyberdeckView = .board; boardPlanID = id; directoryProjectID = id
-                case .terminal:
-                    setMode(.multi); directoryProjectID = id; phonePage = 1
-                case .quickhacks: break
-                }
-            }
-        }
-        // Run progress (C3): one plain line in Stella's conversation per real run-store
-        // event, after her current reply; the report id keeps it from repeating.
-        .onReceive(NotificationCenter.default.publisher(for: .nrRunReport)) { note in
-            guard let id = note.userInfo?["id"] as? UUID, let text = note.userInfo?["text"] as? String,
-                  !text.isEmpty else { return }
-            Task {
-                while engine.isProcessing { try? await Task.sleep(nanoseconds: 300_000_000) }
-                guard !engine.messages.contains(where: { $0.id == id }) else { return }
-                engine.messages.append(ChatMessage(id: id, role: .assistant, content: text))
-                NRPerf.mark("cohesion.run_report", "final=\(note.userInfo?["final"] as? Bool ?? false)")
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in
             guard StellaAppLock.shared.unlocked, let id = note.userInfo?["id"] as? UUID else { return }
@@ -369,6 +375,27 @@ struct NetRunnerRoot: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
+            Menu {
+                ForEach(NRMode.allCases) { m in
+                    Button { setMode(m) } label: {
+                        Label(m.title, systemImage: m == mode ? "checkmark" : "")
+                    }
+                }
+                if quickhackEnabled {
+                    Button { showQuickhack = true } label: { Label("Quickhacks", systemImage: "hexagon") }
+                }
+                if mode != .stella, !wide, workspace.graphs.count > 1 {
+                    Picker("Project", selection: $directoryProjectID) {
+                        ForEach(workspace.graphs) { Text($0.title).tag(Optional($0.id)) }
+                    }
+                }
+            } label: {
+                Image(systemName: "rectangle.3.group")
+                    .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Switch screen")
+            .accessibilityIdentifier("nav.switch")
             if !wide {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { phonePage = phonePage == 0 ? 1 : 0 }
@@ -447,6 +474,10 @@ struct NetRunnerRoot: View {
                         }
                         .padding(.horizontal, 14)
                         if cyberdeckView == .board {
+                            if let err = workspace.loadError {
+                                Text(err).font(.footnote).foregroundStyle(Theme.accent)
+                                    .accessibilityIdentifier("board.loadError")
+                            }
                             NRPlanBoard(graphs: boardGraphs, selection: $boardPlanID,
                                         editPlans: openPlanStudio,
                                         openNode: openBoardNode)
@@ -566,6 +597,7 @@ struct NetRunnerRoot: View {
         setMode(.map)
         expanded = id.uuidString
         boardPlanID = id
+        directoryProjectID = id
     }
 
     private func openBoardNode(planID: UUID, nodeID: UUID) {
@@ -585,12 +617,12 @@ struct NetRunnerRoot: View {
     }
 
     private func setMode(_ m: NRMode) {
+        if m != mode {
+            expanded = nil
+            mapNodeID = nil
+        }
         mode = m
-        expanded = nil
-        mapNodeID = nil
-        cyberdeckView = .map
-        phonePage = m == .map ? 1 : 0
-        workspace.paneView.removeAll()
+        phonePage = m == .stella ? 0 : 1
     }
 
     private func stopActiveWork() {

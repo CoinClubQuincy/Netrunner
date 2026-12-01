@@ -138,6 +138,15 @@ failure payload returned to the conversation).
 
 ## Navigation audit (code, 11-30, cohesion gate)
 
+Status 11-30 evening (consolidated build, compiles; not yet simulator-verified):
+1 FIXED (Switch screen menu on every work screen: Stella, Multi-Terminal, Cyberdeck, Quickhacks);
+2 FIXED (Multi-Terminal opens on the terminals); 3 FIXED (changing screens keeps Cyberdeck's
+view and pane choices); 4 FIXED (project picker in the Switch menu on phones);
+5 FIXED (opening a plan or selecting it on the Board selects that project);
+6 FIXED (Map lists the selected project first); 7 OPEN; 8 OPEN;
+9 FIXED (greeting → .nrOpenPlanPlace); Board shows "Saved plans couldn't be read" instead of
+"No saved plans" when the file exists but fails to load.
+
 Read from source at 683ff7a; nothing here is simulator-verified. Root state lives in
 `NetRunnerRoot` (`mode`, `cyberdeckView`, `boardPlanID`, `directoryProjectID`, `expanded`,
 `phonePage`); one `ContentView` (Stella's conversation) is kept for the whole session, so the
