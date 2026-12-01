@@ -172,6 +172,82 @@ enum StellaPlanRuleTests {
         catch { print("PASS: empty Quickhack name rejected") }
         do { _ = try StellaQuickhack(definedName: "Nothing", operations: []); require(false, "Quickhack without checks rejected") }
         catch { print("PASS: Quickhack without checks rejected") }
+        // Workflow Quickhacks (C4): a saved Cyberdeck plan template.
+        typealias WNode = StellaWorkflowTemplate.Node
+        typealias WEdge = StellaWorkflowTemplate.Edge
+        func wnode(_ kind: String, _ title: String, role: String, plan: String = "", acceptance: String = "", parent: Int? = nil) -> WNode {
+            WNode(kind: kind, title: title, plan: plan, acceptance: acceptance, role: role, parent: parent)
+        }
+        let shapeNodes = [wnode("start", "Starting conditions", role: "planner", plan: "Repo is clean"),
+                          wnode("middle", "Write the fix", role: "executor"),
+                          wnode("middle", "Independent evaluation", role: "evaluator", acceptance: "Tests pass"),
+                          wnode("end", "End conditions", role: "owner", acceptance: "Fix merged")]
+        let shapeEdges = [WEdge(from: 0, to: 1, condition: "advance"), WEdge(from: 1, to: 2, condition: "advance"),
+                          WEdge(from: 2, to: 3, condition: "success"), WEdge(from: 2, to: 1, condition: "failure"),
+                          WEdge(from: 3, to: 0, condition: "reassess")]
+        let template = StellaWorkflowTemplate(sourceTitle: "Fix the build", nodes: shapeNodes, edges: shapeEdges)
+        try template.validate()
+        require(template.stepTitles == ["Write the fix"] && template.startConditions == "Repo is clean"
+                && template.evaluation == "Tests pass" && template.endCondition == "Fix merged", "template reads start, steps, check and end")
+        require(template.summary.contains("Write the fix") && template.summary.contains("Done when: Fix merged"), "template summary for Stella")
+        func rejectsTemplate(_ t: StellaWorkflowTemplate, _ name: String) {
+            do { try t.validate(); require(false, name) } catch { print("PASS: " + name) }
+        }
+        rejectsTemplate(.init(sourceTitle: "x", nodes: shapeNodes + [wnode("start", "Second start", role: "planner")], edges: shapeEdges), "template needs one start")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: Array(shapeNodes.prefix(3)), edges: []), "template needs one end")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: [shapeNodes[0], wnode("middle", "Bad", role: "root"), shapeNodes[3]], edges: []), "unknown role rejected")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: shapeNodes, edges: [WEdge(from: 0, to: 9, condition: "advance")]), "link out of range rejected")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: shapeNodes, edges: [WEdge(from: 0, to: 1, condition: "teleport")]), "unknown link condition rejected")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: shapeNodes, edges: [shapeEdges[0], shapeEdges[0]]), "duplicate link rejected")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: [shapeNodes[0], wnode("middle", "A", role: "executor", parent: 2),
+                                                         wnode("middle", "B", role: "executor", parent: 1), shapeNodes[3]], edges: []), "parent cycle rejected")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: [wnode("start", "S", role: "planner", parent: 1), wnode("middle", "M", role: "executor"),
+                                                         shapeNodes[3]], edges: []), "only middle cards nest")
+        rejectsTemplate(.init(sourceTitle: "x", nodes: [shapeNodes[0], wnode("middle", "Big", role: "executor", plan: String(repeating: "a", count: 8000),
+                                                                             acceptance: String(repeating: "b", count: 8000)),
+                                                         wnode("middle", "Big 2", role: "executor", plan: String(repeating: "c", count: 2000)),
+                                                         shapeNodes[3]], edges: []), "oversized template rejected")
+        rejectsTemplate(.init(sourceTitle: "  ", nodes: shapeNodes, edges: shapeEdges), "template needs a title")
+        let stamp = Date(timeIntervalSince1970: 1_796_000_000)   // 2026-11-30 00:53 UTC
+        let utc = TimeZone(identifier: "UTC")!
+        require(StellaWorkflowTemplate.instanceTitle(name: "Fix flow", date: stamp, timeZone: utc) == "Fix flow · Nov 30, 00:53",
+                "instance title is name and date")
+        require(StellaWorkflowTemplate.instanceTitle(name: String(repeating: "n", count: 200), date: stamp, timeZone: utc).count <= 120,
+                "instance title fits the plan title limit")
+        let workflowQH = try StellaQuickhack(name: " Fix flow ", workflow: template)
+        require(workflowQH.isWorkflow && workflowQH.steps.isEmpty && workflowQH.name == "Fix flow"
+                && workflowQH.revisionNumber == 1 && workflowQH.itemCount == 1, "workflow Quickhack holds a template, no checks")
+        let workflowRoundtrip = try JSONDecoder().decode(StellaQuickhack.self, from: JSONEncoder().encode(workflowQH))
+        try workflowRoundtrip.validate()
+        require(workflowRoundtrip == workflowQH, "workflow Quickhack survives storage")
+        let checksJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(defined)) as! [String: Any]
+        require(checksJSON["workflow"] == nil, "check Quickhacks are stored without a workflow field")
+        require(try JSONDecoder().decode(StellaQuickhack.self, from: JSONEncoder().encode(defined)).workflow == nil,
+                "existing check Quickhacks decode as checks")
+        let renamedWF = try workflowQH.revised(name: "Fix flow v2", operations: nil)
+        require(renamedWF.revisionNumber == 2 && renamedWF.workflow == template && renamedWF.id == workflowQH.id,
+                "renaming a workflow keeps its template, new revision")
+        do { _ = try workflowQH.revised(name: "x", operations: [.phoneClock]); require(false, "checks cannot replace a workflow") }
+        catch { print("PASS: checks cannot replace a workflow") }
+        do { _ = try workflowQH.revised(name: "x", using: verified); require(false, "observation run cannot replace a workflow") }
+        catch { print("PASS: observation run cannot replace a workflow") }
+        do { _ = try defined.revised(name: "x", workflow: template); require(false, "check Quickhack cannot take a template") }
+        catch { print("PASS: check Quickhack cannot take a template") }
+        let longer = StellaWorkflowTemplate(sourceTitle: "Fix the build", nodes: [shapeNodes[0], shapeNodes[1],
+            wnode("middle", "Ship it", role: "executor"), shapeNodes[2], shapeNodes[3]],
+            edges: [WEdge(from: 0, to: 1, condition: "advance"), WEdge(from: 1, to: 2, condition: "advance"),
+                    WEdge(from: 2, to: 3, condition: "advance"), WEdge(from: 3, to: 4, condition: "success")])
+        let resaved = try renamedWF.revised(name: renamedWF.name, workflow: longer)
+        require(resaved.revisionNumber == 3 && resaved.workflow == longer && !resaved.sameDefinition(as: renamedWF),
+                "saving a newer plan under the name is a new revision")
+        let back = try resaved.restoring(workflowQH)
+        require(back.revisionNumber == 4 && back.workflow == template && back.name == "Fix flow" && back.restoredFromRevision == 1,
+                "restore brings back the earlier template as a new revision")
+        require(back.sameDefinition(as: workflowQH) && !back.sameDefinition(as: resaved), "definition comparison includes the template")
+        do {
+            _ = try StellaQuickhack(name: "Mixed", workflow: StellaWorkflowTemplate(sourceTitle: "x", nodes: [shapeNodes[0]], edges: []))
+            require(false, "invalid template cannot be saved")
+        } catch { print("PASS: invalid template cannot be saved") }
         print("PASS: Stella plan rule checks")
     }
 }

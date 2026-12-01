@@ -1,11 +1,13 @@
 import Foundation
 
 /// Quickhacks through Stella: list, create, modify and activate saved Quickhacks by
-/// conversation. A Quickhack is a named, versioned set of local read-only iPhone
-/// observations (status, storage, network, clock, notifications). Creating or modifying one
-/// saves a new revision and runs nothing. Activating runs the same bounded batch as the
-/// library's Run button: an unlocked session is required, every step leaves a receipt, and
-/// nothing is sent, written or changed outside the app.
+/// conversation. A Quickhack is either a named, versioned set of local read-only iPhone
+/// observations (status, storage, network, clock, notifications) or a workflow: a saved
+/// Cyberdeck plan template (C4). Creating or modifying one saves a new revision and runs
+/// nothing. Activating loads it into Stella and runs nothing. Running a check Quickhack runs
+/// the same bounded batch as the library: an unlocked session is required, every step leaves a
+/// receipt, and nothing is sent, written or changed outside the app. Running a workflow only
+/// puts a new copy of the plan on the Board; the owner starts it there.
 enum StellaQuickhackTools {
     static let toolName = "stella-quickhack"
 
@@ -13,8 +15,8 @@ enum StellaQuickhackTools {
         let ops = StellaPlanOperation.allCases.filter(StellaQuickhack.supportsOperation).map(\.rawValue)
         registry.register(RegisteredTool(
             name: toolName,
-            description: "Saved Quickhacks (reusable local iPhone checks): list them; create, modify or restore one (saves a revision, runs nothing); activate one (loads it into the conversation, runs nothing); or run one (runs its read-only checks now).",
-            parameters: "action: list | create | modify | restore | activate (load into the conversation, runs nothing) | run (execute now); revision: earlier revision number (restore); name: Quickhack name (create, modify, activate); new_name: optional rename (modify); operations: comma-separated, in order, from " + ops.joined(separator: ", ") + " (create; optional for modify)",
+            description: "Saved Quickhacks (reusable local iPhone checks, or saved Cyberdeck plans): list them; create, modify or restore one (saves a revision, runs nothing); save_plan saves a Cyberdeck plan that completed successfully as a reusable Quickhack (runs nothing); activate one (loads it into the conversation, runs nothing); or run one (check Quickhack: runs its read-only checks now; plan Quickhack: puts a new copy of the plan on the Board without starting it).",
+            parameters: "action: list | create | modify | restore | save_plan (save a successful Cyberdeck plan as a Quickhack) | activate (load into the conversation, runs nothing) | run (execute now); revision: earlier revision number (restore); name: Quickhack name (create, modify, restore, save_plan, activate, run); plan: title of the Cyberdeck plan to save (save_plan); new_name: optional rename (modify); operations: comma-separated, in order, from " + ops.joined(separator: ", ") + " (create; optional for modify of a check Quickhack)",
             requiredParameters: ["action"],
             skipFollowUp: true,
             execute: { args in
@@ -79,7 +81,9 @@ enum StellaQuickhackTools {
     private static func execute(_ args: [String: Any]) async throws -> String {
         let session = try await MainActor.run { try StellaAppLock.sessionTicket() }
         let store = StellaPlanStore.shared
-        let action = normalizedAction(args["action"] as? String, hasOperations: checksValue(args) != nil)
+        let normalized = normalizedAction(args["action"] as? String, hasOperations: checksValue(args) != nil)
+        // "create" naming a plan and no checks means save that plan.
+        let action = normalized == "create" && args["plan"] != nil && checksValue(args) == nil ? "save_plan" : normalized
         NRPerf.mark("quickhack.tool", "action=\(action) raw=\((args["action"] as? String ?? "-").prefix(24)) keys=\(args.keys.sorted().joined(separator: ","))")
         let name = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -97,11 +101,17 @@ enum StellaQuickhackTools {
             NotificationCenter.default.post(name: .nrQuickhacksChanged, object: nil)
             return successPayload(result: "Saved Quickhack '\(q.name)' (revision 1) with \(q.steps.count) check(s): \(opsText(q)). Nothing ran.")
 
+        case "save_plan":
+            return try await savePlan(args, name: name, session: session)
+
         case "modify":
             guard !name.isEmpty, let current = try await store.quickhackNamed(name, session: session) else {
                 return failurePayload(error: "No saved Quickhack named '\(name)'.")
             }
             let newName = (args["new_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if current.isWorkflow && checksValue(args) != nil {
+                return failurePayload(error: "'\(current.name)' is a saved Cyberdeck plan, not a set of checks. To change its steps, save an updated plan under this name with action=save_plan.")
+            }
             let ops = try operations(from: checksValue(args))
             let q = try await store.reviseQuickhack(current, name: (newName?.isEmpty == false ? newName! : current.name),
                                                      operations: ops, session: session)
@@ -141,14 +151,52 @@ enum StellaQuickhackTools {
             return successPayload(result: try await activate(name: name, session: session))
 
         default:
-            return failurePayload(error: "Unknown Quickhack action. Use list, create, modify, restore, activate or run.")
+            return failurePayload(error: "Unknown Quickhack action. Use list, create, modify, restore, save_plan, activate or run.")
         }
+    }
+
+    /// action=save_plan: a Cyberdeck plan whose current run passed its end conditions becomes a
+    /// workflow Quickhack (template only: no run state, no session or card ids). Runs nothing.
+    private static func savePlan(_ args: [String: Any], name rawName: String, session: UUID) async throws -> String {
+        let planTitle = ((args["plan"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !planTitle.isEmpty else {
+            return failurePayload(error: "Say which Cyberdeck plan to save, and what to call the Quickhack.")
+        }
+        let name = rawName.isEmpty ? String(planTitle.prefix(64)).trimmingCharacters(in: .whitespacesAndNewlines) : rawName
+        let graph: NetRunnerGoalGraph
+        switch try await StellaWorkflowPlans.successfulPlan(titled: planTitle) {
+        case .missing:
+            return failurePayload(error: "No saved Cyberdeck plan is called '\(planTitle)'.")
+        case .ambiguous(let titles):
+            return failurePayload(error: "Several plans match '\(planTitle)': \(titles.joined(separator: "; ")). Say the full title.")
+        case .notSuccessful(let title, let status):
+            return failurePayload(error: "'\(title)' has not completed successfully" + (status.map { " (its run is: \($0))" } ?? " (it has never been run)")
+                                  + ". Only a plan whose end conditions passed can be saved as a Quickhack.")
+        case .found(let g):
+            graph = g
+        }
+        let template: StellaWorkflowTemplate
+        do { template = try StellaWorkflowTemplate(graph: graph) }
+        catch {
+            return failurePayload(error: "'\(graph.title)' is too large to save as a Quickhack (up to 32 cards and \(StellaWorkflowTemplate.textLimit / 1024) KB of text).")
+        }
+        let store = StellaPlanStore.shared
+        if let existing = try await store.quickhackNamed(name, session: session), !existing.isWorkflow {
+            return failurePayload(error: "'\(existing.name)' is already a Quickhack of phone checks. Choose another name.")
+        }
+        let q = try await store.saveWorkflowQuickhack(name: name, template: template, session: session)
+        NotificationCenter.default.post(name: .nrQuickhacksChanged, object: nil)
+        return successPayload(result: "Saved Quickhack '\(q.name)' (revision \(q.revisionNumber)) from the plan '\(graph.title)': \(template.stepTitles.count) step(s), with its independent check and end condition. Nothing ran. Running it later puts a new copy of the plan on the Board; you start it there.")
     }
 
     /// Small models phrase the action loosely ("create_quickhack", "save", "run it"). Map it to
     /// the actions; with no action, listed checks mean create. Never infer run.
     /// activate = load into the conversation (runs nothing); run = execute now.
     static func loadedText(_ q: StellaQuickhack) -> String {
+        if let workflow = q.workflow {
+            return "\(q.name) is loaded (revision \(q.revisionNumber)): a saved Cyberdeck plan. \(workflow.summary). Running it puts a new copy of this plan on the Board; nothing starts until you start it there. Say \"run it\" to create the plan now, or tell me what to change."
+        }
         let checks = q.steps.map { NRQuickhackInspectSheet.title($0.operation) }.joined(separator: ", ")
         return "\(q.name) is loaded (revision \(q.revisionNumber)): \(checks). These are read-only checks on this iPhone; nothing is sent or changed. Say \"run it\" to run them now, or tell me what to change."
     }
@@ -158,6 +206,10 @@ enum StellaQuickhackTools {
         // No action: listed checks mean create; otherwise list (read-only). Never activate.
         if a.isEmpty { return hasOperations ? "create" : "list" }
         if a.contains("list") || a.contains("show") { return "list" }
+        // "save_plan", "save plan", "create_from_plan", "save_workflow": checked before create.
+        if (a.contains("plan") || a.contains("workflow")) && (a.contains("save") || a.contains("creat") || a.contains("from")) {
+            return "save_plan"
+        }
         if a.contains("creat") || a.contains("save") || a.contains("new") || a.contains("add_quickhack") { return "create" }
         if a.contains("modif") || a.contains("edit") || a.contains("updat") || a.contains("chang") || a.contains("revis") { return "modify" }
         if a.contains("restor") || a.contains("revert") || a.contains("roll") { return "restore" }
@@ -173,6 +225,13 @@ enum StellaQuickhackTools {
         let store = StellaPlanStore.shared
         guard let q = try await store.quickhackNamed(name, session: session) else {
             throw QuickhackLookupError.missing(name)
+        }
+        if let workflow = q.workflow {
+            // Run of a workflow: a new plan from the template, saved and opened on the Board.
+            // It does not start; the owner authorizes runs on the Board.
+            let graph = try await StellaWorkflowPlans.createPlan(from: workflow, name: q.name, session: session)
+            NRPerf.mark("quickhack.workflow.plan", "steps=\(workflow.stepTitles.count) revision=\(q.revisionNumber)")
+            return "Created the plan '\(graph.title)' from '\(q.name)' revision \(q.revisionNumber) with \(workflow.stepTitles.count) step(s). It is on the Board; nothing has started. Start it there when you're ready."
         }
         NRPerf.mark("quickhack.activate", "steps=\(q.steps.count) revision=\(q.revisionNumber)")
         let run = try await store.runQuickhack(q, session: session)
@@ -236,7 +295,10 @@ enum StellaQuickhackTools {
     }
 
     static func opsText(_ q: StellaQuickhack) -> String {
-        q.steps.map(\.operation.rawValue).joined(separator: ", ")
+        if let workflow = q.workflow {
+            return "Cyberdeck plan, steps: " + workflow.stepTitles.joined(separator: "; ")
+        }
+        return q.steps.map(\.operation.rawValue).joined(separator: ", ")
     }
 
     private static func message(for error: Error) -> String {
@@ -257,6 +319,142 @@ extension Notification.Name {
 extension Notification.Name {
     /// userInfo["name"]: the Quickhack the owner tapped Activate on.
     static let nrActivateQuickhack = Notification.Name("netrunner.activateQuickhack")
+    /// userInfo["text"]: a request to put in front of Stella (library Create / Edit, row 4.13).
+    /// Posted after `.nrSelectMode` switches to Stella. Voice-first: no form, the owner finishes
+    /// the request by speaking. The app root handles it (one handler; see NRStellaPrompt).
+    static let nrStellaPrompt = Notification.Name("netrunner.stellaPrompt")
+}
+
+/// Create / Edit from the Quickhack library open Stella with a spoken request, not a form.
+enum NRStellaPrompt {
+    static let createQuickhack = "I want to create a new Quickhack."
+
+    static func edit(_ q: StellaQuickhack) -> String {
+        if let workflow = q.workflow {
+            return "I want to change my Quickhack “\(q.name)”. It is a saved Cyberdeck plan with these steps: "
+                + workflow.stepTitles.joined(separator: "; ") + "."
+        }
+        let checks = q.steps.map { StellaQuickhackTools.checkTitle($0.operation) }.joined(separator: ", ")
+        return "I want to change my Quickhack “\(q.name)”. It checks: \(checks)."
+    }
+
+    /// Switches to Stella, then hands her the request (same timing as library Activate).
+    @MainActor
+    static func open(_ text: String) {
+        NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            NotificationCenter.default.post(name: .nrStellaPrompt, object: nil, userInfo: ["text": text])
+        }
+    }
+}
+
+// MARK: - Workflow Quickhacks (C4): Cyberdeck plan ↔ template
+
+extension StellaWorkflowTemplate {
+    /// The plan's shape only: cards (kind, title, plan, acceptance, role, nesting) and links.
+    /// Card states, run logs, session ids and card ids are not kept.
+    init(graph: NetRunnerGoalGraph) throws {
+        try graph.validate()
+        var index: [UUID: Int] = [:]
+        for (i, node) in graph.nodes.enumerated() { index[node.id] = i }
+        let nodes = graph.nodes.map { n in
+            Node(kind: n.kind.rawValue, title: n.title, plan: n.plan, acceptance: n.acceptance,
+                 role: n.role.rawValue, parent: n.parent.flatMap { index[$0] })
+        }
+        let edges = try graph.edges.map { e -> Edge in
+            guard let from = index[e.from], let to = index[e.to] else { throw StellaPlanError.invalidQuickhack }
+            return Edge(from: from, to: to, condition: e.condition.rawValue)
+        }
+        self.init(sourceTitle: graph.title, nodes: nodes, edges: edges)
+        try validate()
+    }
+
+    /// A new draft plan with fresh ids, titled "<name> · <date>". Every card starts as a draft.
+    func instantiate(name: String, date: Date = Date()) throws -> NetRunnerGoalGraph {
+        try validate()
+        let ids = nodes.map { _ in UUID() }
+        var built: [NetRunnerGraphNode] = []
+        for (i, n) in nodes.enumerated() {
+            guard let kind = NetRunnerGraphKind(rawValue: n.kind), let role = NetRunnerGraphRole(rawValue: n.role)
+            else { throw StellaPlanError.invalidQuickhack }
+            built.append(NetRunnerGraphNode(id: ids[i], kind: kind, title: n.title, plan: n.plan, acceptance: n.acceptance,
+                                            role: role, parent: n.parent.map { ids[$0] }))
+        }
+        let links = try edges.map { e -> NetRunnerGraphEdge in
+            guard let condition = NetRunnerGraphCondition(rawValue: e.condition) else { throw StellaPlanError.invalidQuickhack }
+            return NetRunnerGraphEdge(from: ids[e.from], to: ids[e.to], condition: condition)
+        }
+        let graph = NetRunnerGoalGraph(title: Self.instanceTitle(name: name, date: date), nodes: built, edges: links)
+        try graph.validate()
+        return graph
+    }
+}
+
+/// Reads and adds Cyberdeck plans in the same store the Board uses (graphs.json).
+@MainActor
+enum StellaWorkflowPlans {
+    static let planLimit = 24
+
+    enum Lookup {
+        case found(NetRunnerGoalGraph)
+        case missing
+        case ambiguous([String])
+        /// Title and the current run's status (nil: never run).
+        case notSuccessful(String, String?)
+    }
+
+    enum Failure: LocalizedError {
+        case unreadable, full
+        var errorDescription: String? {
+            switch self {
+            case .unreadable: return "The saved Cyberdeck plans could not be read; nothing was changed."
+            case .full: return "24 saved plans is the limit. Remove one in Plan Studio first."
+            }
+        }
+    }
+
+    static func load() throws -> [NetRunnerGoalGraph] {
+        let url = try NRWorkspaceModel.storeURL()
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let data = try Data(contentsOf: url)
+        guard data.count <= 8 * 1024 * 1024,
+              let graphs = try? JSONDecoder().decode([NetRunnerGoalGraph].self, from: data) else { throw Failure.unreadable }
+        return graphs
+    }
+
+    /// The plan with this title (exact, ignoring case; else a unique partial match) whose current
+    /// run reached Accepted: the end conditions passed. Older archived runs are not consulted.
+    static func successfulPlan(titled title: String) throws -> Lookup {
+        let key = title.lowercased()
+        let graphs = try load()
+        var matches = graphs.filter { $0.title.lowercased() == key }
+        if matches.isEmpty { matches = graphs.filter { $0.title.lowercased().contains(key) } }
+        guard !matches.isEmpty else { return .missing }
+        if Set(matches.map { $0.title.lowercased() }).count > 1 { return .ambiguous(matches.map(\.title)) }
+        // Same title more than once: the most recently added plan that succeeded.
+        if let good = matches.last(where: { NetRunnerRunStore.shared.run(for: $0)?.state.status == .accepted }) {
+            return .found(good)
+        }
+        let last = matches[matches.count - 1]
+        return .notSuccessful(last.title, NetRunnerRunStore.shared.run(for: last)?.state.status.title)
+    }
+
+    /// Saves a new plan built from the template and asks the root to open it on the Board.
+    /// Nothing runs: starting it is the owner's decision on the Board.
+    static func createPlan(from template: StellaWorkflowTemplate, name: String, session: UUID) throws -> NetRunnerGoalGraph {
+        try StellaAppLock.validateTicket(session)
+        var stored = try load()
+        guard stored.count < planLimit else { throw Failure.full }
+        let graph = try template.instantiate(name: name)
+        stored.append(graph)
+        let url = try NRWorkspaceModel.storeURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try StellaAppLock.validateTicket(session)
+        try JSONEncoder().encode(stored).write(to: url, options: [.atomic, .completeFileProtection])
+        // The root reloads and, once Stella's reply is done, opens this plan on the Board.
+        NotificationCenter.default.post(name: .nrSavedGraphs, object: graph.id)
+        return graph
+    }
 }
 
 extension AgentEngine {

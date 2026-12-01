@@ -202,7 +202,9 @@ struct NRQuickhackView: View {
         NavigationStack {
             List {
                 Section {
-                    NRQuickhackHexLibrary { q in
+                    // One row with several elements (tiles + Create tile), so each tile keeps its
+                    // own accessibility frame (4.14).
+                    NRQuickhackHexLibrary(onActivate: { q in
                         stopAll()
                         dismiss()
                         NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
@@ -210,7 +212,12 @@ struct NRQuickhackView: View {
                             NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
                                                             userInfo: ["name": q.name])
                         }
-                    }
+                    }, onPrompt: { text in
+                        // Create / Edit: Stella with a spoken request, no form (4.13).
+                        stopAll()
+                        dismiss()
+                        NRStellaPrompt.open(text)
+                    })
                     .listRowBackground(Color.clear)
                     NavigationLink("Edit, history and export") { StellaQuickhackLibrary() }
                 } header: { Text("Your Quickhacks") }
