@@ -35,7 +35,11 @@ final class GoldenJourney7EngineeringTests: NRJourney {
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         let edited = "Implement TaskStore.add: ids start at 1, refuse blank titles"
         provide(edited)
+        // The pasted text reaches the draft asynchronously; tap Save once it is enabled (run 4).
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: save)
+        wait(for: [enabled], timeout: 5)
         save.tap()
+        step("card save tapped")   // evidence if the sheet stays open (run 4, 12-02)
         XCTAssertTrue(column.staticTexts.matching(NSPredicate(format: "label == %@", edited)).firstMatch.waitForExistence(timeout: 10),
                       "the card shows the spoken instruction")
         step("card edited by voice")
@@ -43,10 +47,16 @@ final class GoldenJourney7EngineeringTests: NRJourney {
         // 3. Authorize the build: scope sheet, consent, then Face ID.
         let allow = column.buttons["Allow build…"]
         XCTAssertTrue(allow.waitForExistence(timeout: 20), "build authorization offered (Mac paired)")
-        allow.tap()
         UIPasteboard.general.string = project
         let pasteWorkspace = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Paste into'")).firstMatch
-        XCTAssertTrue(pasteWorkspace.waitForExistence(timeout: 10))
+        // A sheet requested while the card sheet is still closing is dropped by SwiftUI (run 5);
+        // retry the tap until the scope sheet is up.
+        var scopeShown = false
+        for _ in 0..<3 {
+            allow.tap()
+            if pasteWorkspace.waitForExistence(timeout: 5) { scopeShown = true; break }
+        }
+        XCTAssertTrue(scopeShown, "build scope sheet opened")
         pasteWorkspace.tap()
         allowSystemPaste()
         app.buttons["Review"].tap()
