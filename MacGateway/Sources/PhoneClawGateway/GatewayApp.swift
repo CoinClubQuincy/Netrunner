@@ -691,6 +691,15 @@ final class GatewayModel {
         selectRuntimeSource(kind)
     }
 
+    /// Claude Code workspace lines as the owner typed them (saved on Apply settings).
+    var claudeCodeWorkspaces: String {
+        get { providerConfigs.first(where: { $0.kind == .claudeCodeCLI })?.modelsText ?? "" }
+        set {
+            guard let index = providerConfigs.firstIndex(where: { $0.kind == .claudeCodeCLI }) else { return }
+            providerConfigs[index].modelsText = newValue
+        }
+    }
+
     func selectRuntimeSource(_ kind: ProviderKind, applyNow: Bool = true) {
         guard kind.canSelectAsRuntimeSource else { return }
         if !providerConfigs.contains(where: { $0.kind == kind }) {
@@ -794,6 +803,10 @@ final class GatewayModel {
         }
         providerConfigs = normalized
         GatewayModel.saveConfigs(normalized)
+        if let claude = normalized.first(where: { $0.kind == .claudeCodeCLI }) {
+            let lines = GatewayModel.configuredModels(from: claude.modelsText)
+            recordEvent("Settings applied · Claude Code workspaces: \(lines.count) (\(lines.filter { $0.hasPrefix("build:/") }.count) build)")
+        }
         if running { stop() }
         start()
     }
@@ -853,7 +866,7 @@ final class GatewayModel {
         return normalized
     }
 
-    private static func configuredModels(from text: String) -> [String] {
+    static func configuredModels(from text: String) -> [String] {
         text
             .split { $0 == "," || $0 == "\n" || $0 == ";" }
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1313,6 +1326,7 @@ struct RuntimeSourceWorkspaceView: View {
                 if let binding = currentConfigBinding {
                     WorkspaceProviderConfigPanel(
                         config: binding,
+                        model: model,
                         providerStatus: selectedProviderStatus,
                         testResult: model.providerTestResults[binding.wrappedValue.uuid],
                         onScan: { Task { await model.scanProvider(binding.wrappedValue) } },
@@ -1510,7 +1524,11 @@ struct WorkspaceSourceRow: View {
 /// "build:/path" (also build), "allow:<command>". Saved with Apply settings. Build access
 /// exists only for lines the owner types here.
 struct ClaudeCodeWorkspacesEditor: View {
-    @Binding var text: String
+    let model: GatewayModel
+    /// Local draft so typing survives parent re-renders (the config binding is rebuilt on
+    /// every model change); every edit is written straight back to the config.
+    @State private var draft = ""
+    @State private var loaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1520,9 +1538,7 @@ struct ClaudeCodeWorkspacesEditor: View {
             Text("One per line: /path to plan and evaluate, build:/path to also build")
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .foregroundStyle(GatewayTheme.textTertiary)
-            TextEditor(text: Binding(
-                get: { text.replacingOccurrences(of: ", ", with: "\n") },
-                set: { text = $0 }))
+            TextEditor(text: $draft)
                 .font(.system(size: 12, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 90)
@@ -1532,11 +1548,20 @@ struct ClaudeCodeWorkspacesEditor: View {
                 .accessibilityIdentifier("gateway.claudeCode.workspaces")
         }
         .padding(.top, 14)
+        .onAppear {
+            guard !loaded else { return }
+            draft = model.claudeCodeWorkspaces.replacingOccurrences(of: ", ", with: "\n")
+            loaded = true
+        }
+        .onChange(of: draft) { _, new in
+            if model.claudeCodeWorkspaces != new { model.claudeCodeWorkspaces = new }
+        }
     }
 }
 
 struct WorkspaceProviderConfigPanel: View {
     @Binding var config: ProviderConfig
+    var model: GatewayModel? = nil
     let providerStatus: ProviderStatus?
     let testResult: String?
     let onScan: () -> Void
@@ -1567,8 +1592,8 @@ struct WorkspaceProviderConfigPanel: View {
                 .frame(height: 1)
                 .padding(.vertical, 24)
 
-            if config.kind == .claudeCodeCLI {
-                ClaudeCodeWorkspacesEditor(text: $config.modelsText)
+            if config.kind == .claudeCodeCLI, let model {
+                ClaudeCodeWorkspacesEditor(model: model)
             }
 
             if shouldShowModelSelector {
