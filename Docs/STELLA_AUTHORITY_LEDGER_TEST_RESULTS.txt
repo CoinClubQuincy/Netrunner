@@ -1,0 +1,28 @@
+PASS: repeated planning is idempotent
+PASS: wrong account rejected within same intent
+PASS: draft cannot execute
+PASS: revision invalidates approval
+PASS: old approved payload cannot execute
+PASS: authenticated principal must match
+PASS: approval consumed exactly once
+PASS: another connector cannot replay equivalent payload under new intent
+PASS: handler success not verified success
+PASS: unrelated effect cannot verify action
+PASS: independent evidence verifies exact action
+PASS: same receipt from two tools deduplicated
+PASS: contradictory evidence blocks certainty
+PASS: relaunch restores interrupted action as unknown
+PASS: unknown effect blocks automatic duplicate
+PASS: superseded preference cannot be applied
+PASS: owner-confirmed policy persists with version history
+PASS: historical and current counts are separate
+PASS: different metric scopes are separate
+PASS: same-scope conflicting fact surfaced
+PASS: cross-account fact isolation
+PASS: policy survives restart
+PASS: externally observed execution invalidates pending approval
+PASS: same business intent with new ID and edited text rejected
+PASS: external receipts deduplicate across adapters
+PASS: previously reported updates suppressed after relaunch
+PASS: other account cannot see scoped updates
+All standalone authority ledger checks passed.
