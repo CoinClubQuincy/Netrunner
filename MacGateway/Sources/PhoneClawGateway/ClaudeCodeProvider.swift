@@ -232,7 +232,12 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
                 } else { state.markEmitted(); emit(text + "\n") }
             }
         }
+        // One reader at a time: the handler holds `gate` while it reads and emits, so the final
+        // drain below waits for a handler that already took the last chunk (J7 run 3: the reply
+        // was emitted after [DONE] and the phone never saw it).
+        let gate = NSLock()
         out.fileHandleForReading.readabilityHandler = { handle in
+            gate.lock(); defer { gate.unlock() }
             let chunk = handle.availableData
             guard !chunk.isEmpty else { return }
             consume(state.feed(chunk))
@@ -249,7 +254,9 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         // when the process exits; read them before closing the stream (J7 12-02: a Build card's
         // whole reply was dropped this way and the run stopped as "needs you").
         out.fileHandleForReading.readabilityHandler = nil
+        gate.lock()
         consume(state.feed(out.fileHandleForReading.readDataToEndOfFile()) + state.flush())
+        gate.unlock()
         if process.terminationStatus == 0, let s = request.session { Self.remember(s) }
         if process.terminationStatus != 0 && !state.emittedAny {
             emit("[Claude Code exited with status \(process.terminationStatus)]")

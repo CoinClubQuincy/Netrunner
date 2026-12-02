@@ -127,17 +127,23 @@ final class ClaudeCodeProviderTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let script = dir.appendingPathComponent("fake-claude")
-        let long = String(repeating: "x", count: 48_000)   // a real Build summary fills the pipe
+        let long = String(repeating: "x", count: 300_000)   // longer than the pipe buffer: read in several chunks
         let assistant = #"{"type":"assistant","message":{"content":[{"type":"text","text":"add now works "# + long + #""}]}}"#
         let result = #"{"type":"result","result":"add now works\nRESULT: PASS"}"#
-        try "#!/bin/sh\nprintf '%s\\n%s' '\(assistant)' '\(result)'\n".write(to: script, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\nprintf '%s\\n%s' '\(assistant)' '\(result)'; sleep 0.05\n".write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         let provider = ClaudeCodeSessionProvider(id: "claude", command: script.path)
-        for _ in 0..<25 {
+        for _ in 0..<10 {
             let box = Box()
-            try await provider.chat(model: "claude-code", body: body("go")) { box.append($0) }
-            XCTAssertTrue(box.text.contains("add now works"), box.text)
-            XCTAssertTrue(box.text.contains("[DONE]"))
+            // A slow send of the reply (as on a busy connection) must still land before [DONE].
+            try await provider.chat(model: "claude-code", body: body("go")) { line in
+                if line.contains("add now works") { usleep(300_000) }
+                box.append(line)
+            }
+            // The connection closes at [DONE]: anything after it never reaches the phone.
+            let text = box.text
+            guard let done = text.range(of: "[DONE]") else { return XCTFail("no [DONE]") }
+            XCTAssertTrue(text[..<done.lowerBound].contains("add now works"), "reply arrived after [DONE] or not at all")
         }
     }
 
