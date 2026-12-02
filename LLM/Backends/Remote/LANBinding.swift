@@ -195,6 +195,45 @@ final class LANConnectionManager {
         return root.appendingPathComponent("v1")
     }
 
+    /// Root (http://host:port) that answers for this binding now. The saved address is checked
+    /// first; when it no longer answers (new network, new DHCP lease) the same Mac is found by
+    /// macID over Bonjour, adopted only after it accepts this phone's token, and saved.
+    @MainActor
+    func liveRoot(for binding: MacBinding, browse: TimeInterval = 5) async -> URL? {
+        let token = binding.secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let out = await MacEndpointHealing.resolve(
+            stored: binding.endpoint.flatMap { URL(string: $0) },
+            check: { root in
+                switch await Self.check(root: root, token: token) {
+                case .verified: return .verified
+                case .rejected: return .rejected
+                case .unreachable: return .unreachable
+                }
+            },
+            candidates: { await self.discoveredRoots(macID: binding.macID, within: browse) })
+        if let healed = out.healed {
+            var moved = binding
+            moved.endpoint = healed.absoluteString
+            bindings.save(moved)
+        }
+        return out.root
+    }
+
+    @MainActor
+    private func discoveredRoots(macID: String, within seconds: TimeInterval) async -> [URL] {
+        discovery.start()
+        defer { discovery.stop() }
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            let matches = discovery.discovered.filter { $0.macID == macID || $0.id == macID }
+            var roots: [URL] = []
+            for mac in matches { if let root = await resolveRoot(mac.endpoint) { roots.append(root) } }
+            if !roots.isEmpty { return roots }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return []
+    }
+
     // MARK: 远程模型 ↔ 绑定
 
     /// modelID "remote::<macID>::<modelName>" → (endpoint /v1, token, 模型名)。给 RemoteInferenceService 的 resolver。

@@ -145,7 +145,10 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         guard let session = sessions.first(where: { $0.id == sessionID }) else { throw StellaDeviceError.invalid }
         guard !running.contains(sessionID) else { throw StellaDeviceError.busy }
         guard let mac = Self.pairedMac(), mac.binding.macID == session.macID else { throw StellaDeviceError.unavailable }
-        var req = URLRequest(url: mac.base.appendingPathComponent("chat/completions"))
+        // The paired address may be stale after a network change; find the Mac again first.
+        let base = await LANConnectionManager().liveRoot(for: mac.binding)?.appendingPathComponent("v1") ?? mac.base
+        guard !running.contains(sessionID) else { throw StellaDeviceError.busy }
+        var req = URLRequest(url: base.appendingPathComponent("chat/completions"))
         req.httpMethod = "POST"
         req.timeoutInterval = 900
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
