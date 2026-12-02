@@ -82,11 +82,15 @@ final class GoldenJourney7EngineeringTests: NRJourney {
             .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'end condition met'", title)).firstMatch
         let stopped = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'stopped'", title)).firstMatch
+        // Outcomes outside the run log also end the wait (Mac unreachable, owner needed).
+        let blocked = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ AND (label CONTAINS 'could not be reached' OR label CONTAINS 'needs you')", title)).firstMatch
         let deadline = Date().addingTimeInterval(45 * 60)
-        while Date() < deadline, !accepted.exists, !stopped.exists { sleep(20) }
+        while Date() < deadline, !accepted.exists, !stopped.exists, !blocked.exists { sleep(20) }
         step("run finished")
-        XCTAssertTrue(accepted.exists, "Stella reports: end condition met")
         if stopped.exists { log.append("stopped: " + stopped.label) }
+        if blocked.exists { log.append("blocked: " + blocked.label) }
+        XCTAssertTrue(accepted.exists, "Stella reports: end condition met")
 
         // 8. Save the successful workflow as a reusable Quickhack.
         let (saved, _, _) = ask("Save the \(title) plan as a Quickhack called Task flow \(stamp).", timeout: 300)
