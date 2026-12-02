@@ -1506,6 +1506,35 @@ struct WorkspaceSourceRow: View {
     }
 }
 
+/// Owner-entered Claude Code workspaces, one per line: "/path" (plan and evaluate),
+/// "build:/path" (also build), "allow:<command>". Saved with Apply settings. Build access
+/// exists only for lines the owner types here.
+struct ClaudeCodeWorkspacesEditor: View {
+    @Binding var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Workspaces")
+                .font(.system(size: 13, weight: .regular, design: .rounded))
+                .foregroundStyle(GatewayTheme.textPrimary)
+            Text("One per line: /path to plan and evaluate, build:/path to also build")
+                .font(.system(size: 12, weight: .regular, design: .rounded))
+                .foregroundStyle(GatewayTheme.textTertiary)
+            TextEditor(text: Binding(
+                get: { text.replacingOccurrences(of: ", ", with: "\n") },
+                set: { text = $0 }))
+                .font(.system(size: 12, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 90)
+                .padding(6)
+                .background(GatewayTheme.bgElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(GatewayTheme.borderSubtle, lineWidth: 1))
+                .accessibilityIdentifier("gateway.claudeCode.workspaces")
+        }
+        .padding(.top, 14)
+    }
+}
+
 struct WorkspaceProviderConfigPanel: View {
     @Binding var config: ProviderConfig
     let providerStatus: ProviderStatus?
@@ -1537,6 +1566,10 @@ struct WorkspaceProviderConfigPanel: View {
                 .fill(GatewayTheme.borderSubtle)
                 .frame(height: 1)
                 .padding(.vertical, 24)
+
+            if config.kind == .claudeCodeCLI {
+                ClaudeCodeWorkspacesEditor(text: $config.modelsText)
+            }
 
             if shouldShowModelSelector {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1676,6 +1709,7 @@ struct WorkspaceProviderConfigPanel: View {
     }
 
     private var shouldShowModelSelector: Bool {
+        if config.kind == .claudeCodeCLI { return false } // no model list; workspaces editor instead
         if providerStatus?.reachable == true { return true }
         return config.kind == .codexCLI && localScan?.isInstalled == true
     }
