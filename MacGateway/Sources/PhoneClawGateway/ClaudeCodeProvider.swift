@@ -223,16 +223,19 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
                 yield("data: " + s + "\n"); yield("\n")
             }
         }
-        out.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            for line in state.feed(chunk) {
+        @Sendable func consume(_ lines: [String]) {
+            for line in lines {
                 guard let (text, final) = Self.text(fromStreamLine: line) else { continue }
                 if final {
                     // Only emit the final result if no assistant text streamed (avoids duplicates).
                     if !state.emittedAny { emit(text) }
                 } else { state.markEmitted(); emit(text + "\n") }
             }
+        }
+        out.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            guard !chunk.isEmpty else { return }
+            consume(state.feed(chunk))
         }
         try await withTaskCancellationHandler {
             try process.run()
@@ -242,7 +245,11 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         } onCancel: {
             if process.isRunning { process.terminate() }
         }
+        // The last lines (often the only reply text, plus the result) can still be in the pipe
+        // when the process exits; read them before closing the stream (J7 12-02: a Build card's
+        // whole reply was dropped this way and the run stopped as "needs you").
         out.fileHandleForReading.readabilityHandler = nil
+        consume(state.feed(out.fileHandleForReading.readDataToEndOfFile()) + state.flush())
         if process.terminationStatus == 0, let s = request.session { Self.remember(s) }
         if process.terminationStatus != 0 && !state.emittedAny {
             emit("[Claude Code exited with status \(process.terminationStatus)]")
@@ -265,5 +272,12 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
             return lines
         }
         func markEmitted() { lock.lock(); emittedAny = true; lock.unlock() }
+        /// A final line without a trailing newline.
+        func flush() -> [String] {
+            lock.lock(); defer { lock.unlock() }
+            guard !buffer.isEmpty else { return [] }
+            defer { buffer.removeAll() }
+            return [String(decoding: buffer, as: UTF8.self)]
+        }
     }
 }

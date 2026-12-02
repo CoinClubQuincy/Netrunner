@@ -119,4 +119,31 @@ final class ClaudeCodeProviderTests: XCTestCase {
         XCTAssertEqual(ClaudeCodeSessionProvider.childEnvironment(["DEVELOPER_DIR": "/mine"], xcode: "/X", exists: { _ in true })["DEVELOPER_DIR"], "/mine")
         XCTAssertNil(ClaudeCodeSessionProvider.childEnvironment([:], xcode: "/X", exists: { _ in false })["DEVELOPER_DIR"])
     }
+
+    /// J7 12-02: a reply written just before exit was dropped (handler cleared before the pipe
+    /// was drained). A fake CLI prints its whole reply and exits at once, last line unterminated.
+    func testReplyWrittenRightBeforeExitIsNeverDropped() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cc-drain-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let script = dir.appendingPathComponent("fake-claude")
+        let long = String(repeating: "x", count: 48_000)   // a real Build summary fills the pipe
+        let assistant = #"{"type":"assistant","message":{"content":[{"type":"text","text":"add now works "# + long + #""}]}}"#
+        let result = #"{"type":"result","result":"add now works\nRESULT: PASS"}"#
+        try "#!/bin/sh\nprintf '%s\\n%s' '\(assistant)' '\(result)'\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let provider = ClaudeCodeSessionProvider(id: "claude", command: script.path)
+        for _ in 0..<25 {
+            let box = Box()
+            try await provider.chat(model: "claude-code", body: body("go")) { box.append($0) }
+            XCTAssertTrue(box.text.contains("add now works"), box.text)
+            XCTAssertTrue(box.text.contains("[DONE]"))
+        }
+    }
+
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock(); private var parts: [String] = []
+        func append(_ s: String) { lock.lock(); parts.append(s); lock.unlock() }
+        var text: String { lock.lock(); defer { lock.unlock() }; return parts.joined() }
+    }
 }
