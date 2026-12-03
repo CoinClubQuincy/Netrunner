@@ -171,9 +171,30 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
             args += ["--permission-mode", "acceptEdits", "--allowedTools"] + readOnly + ["Edit", "Write"] + commands
             args += ["--disallowedTools", "NotebookEdit"] + neverHere
         }
+        if request.mode != .plan { args += ["--settings", Self.toolchainSandboxSettings()] }
         if let s = request.session { args += resume ? ["--resume", s] : ["--session-id", s] }
         args += ["--", request.prompt]
         return args
+    }
+
+    /// Claude Code (2.1.3xx) runs Bash in its OS sandbox by default. Swift builds and tests also
+    /// write SwiftPM's caches and clang's per-user module cache outside the workspace, so without
+    /// these paths `swift test` cannot compile and a build card can never be verified (J7, 12-02).
+    /// The sandbox stays on; only these toolchain cache folders are added, and commands may not
+    /// retry outside the sandbox.
+    static func toolchainSandboxSettings(home: String = NSHomeDirectory(), userCacheDir: String? = darwinUserCacheDir()) -> String {
+        var writable = [home + "/Library/Caches/org.swift.swiftpm", home + "/Library/org.swift.swiftpm"]
+        if let c = userCacheDir { writable.append((c.hasSuffix("/") ? c : c + "/") + "clang/ModuleCache") }
+        let settings: [String: Any] = ["sandbox": ["filesystem": ["allowWrite": writable],
+                                                   "allowUnsandboxedCommands": false]]
+        let data = (try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func darwinUserCacheDir() -> String? {
+        var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buf, buf.count) > 0 else { return nil }
+        return String(cString: buf)
     }
     /// Extracts assistant text from one stream-json line; returns (text, isFinalResult).
     static func text(fromStreamLine line: String) -> (String, Bool)? {

@@ -31,6 +31,16 @@ xcrun simctl get_app_container $UDID $BUNDLE data >/dev/null 2>&1 || xcrun simct
 # Audio fixtures: synthetic speech generated on this Mac, copied into the app's Documents.
 DOCS=$(xcrun simctl get_app_container $UDID $BUNDLE data)/Documents
 mkdir -p $DOCS
+# Journeys create synthetic plans ("Task Library 12345", "Card Voice 12345"); the Board holds 24.
+# Remove only those test-named plans (and untitled drafts) so runs don't hit the limit.
+GRAPHS="${DOCS:h}/Library/Application Support/NetRunnerGraphs/graphs.json"
+[ -f "$GRAPHS" ] && python3 - "$GRAPHS" <<'PY'
+import json, re, sys
+p = sys.argv[1]; g = json.load(open(p))
+keep = [x for x in g if not re.fullmatch(r"(Task Library|Card Voice|TextStats|Text Stats) \d+|New goal graph", x.get("title", ""))]
+if len(keep) != len(g):
+    json.dump(keep, open(p, "w")); print(f"pruned {len(g) - len(keep)} test plans ({len(keep)} kept)")
+PY
 fixture() { say -v Samantha -o $OUT/$1.aiff "$2" && afconvert -f WAVE -d LEI16@16000 -c 1 $OUT/$1.aiff $DOCS/$1.wav && rm $OUT/$1.aiff; }
 fixture j1-what-can-you-do "What can you do, and what is happening right now?"
 

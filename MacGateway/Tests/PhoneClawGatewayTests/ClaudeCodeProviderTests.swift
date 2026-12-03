@@ -92,6 +92,28 @@ final class ClaudeCodeProviderTests: XCTestCase {
         XCTAssertNil(ClaudeCodeSessionProvider.parseRequest(body("x"))?.mode == .build ? 1 : nil, "mode defaults to plan")
     }
 
+    func testBuildAndEvaluateKeepSandboxWithToolchainCaches() throws {
+        let roots = tempRoots(); defer { roots.cleanup() }
+        let p = ClaudeCodeSessionProvider(id: "c", command: "claude", allowedRoots: [roots.plan], buildRoots: [roots.build])
+        for (mode, dir) in [(ClaudeWorkMode.build, roots.build), (.evaluate, roots.plan)] {
+            let r = ClaudeCodeSessionProvider.Request(prompt: "x", session: nil, workdir: dir, mode: mode, operations: ["swift test"])
+            let a = p.arguments(for: r, resume: false, operations: try p.authorize(r).operations)
+            let json = try XCTUnwrap(a.firstIndex(of: "--settings").map { a[$0 + 1] })
+            let settings = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            let sandbox = try XCTUnwrap(settings["sandbox"] as? [String: Any])
+            XCTAssertEqual(sandbox["allowUnsandboxedCommands"] as? Bool, false, "no unsandboxed retries")
+            XCTAssertNil(sandbox["enabled"], "the gateway never turns the sandbox off")
+            let writable = try XCTUnwrap((sandbox["filesystem"] as? [String: Any])?["allowWrite"] as? [String])
+            XCTAssertTrue(writable.contains { $0.hasSuffix("/Library/Caches/org.swift.swiftpm") })
+            XCTAssertTrue(writable.contains { $0.hasSuffix("/Library/org.swift.swiftpm") })
+            XCTAssertEqual(Array(a.suffix(2)), ["--", "x"])
+        }
+        let plan = ClaudeCodeSessionProvider.Request(prompt: "x", session: nil, workdir: roots.plan, mode: .plan, operations: [])
+        XCTAssertFalse(p.arguments(for: plan, resume: false).contains("--settings"))
+        XCTAssertEqual(ClaudeCodeSessionProvider.toolchainSandboxSettings(home: "/h", userCacheDir: "/var/c/C"),
+                       #"{"sandbox":{"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["/h/Library/Caches/org.swift.swiftpm","/h/Library/org.swift.swiftpm","/var/c/C/clang/ModuleCache"]}}}"#)
+    }
+
     func testStreamLineParsing() {
         let a = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"},{"type":"tool_use","name":"Read"}]}}"#
         XCTAssertEqual(ClaudeCodeSessionProvider.text(fromStreamLine: a)?.0, "Hello")
