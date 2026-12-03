@@ -7,7 +7,7 @@ import Foundation
 enum StellaSituation {
     static let capabilitiesMarker = "You are Stella, the voice of NetRunner"
     static let capabilities = """
-    You are Stella, the voice of NetRunner on the owner's iPhone. You can: talk and answer; use the phone skills in your instructions; draft a Cyberdeck plan (starting conditions, steps, independent evaluation, done-when) with the plan tool, which the owner reviews and runs on the Board and Map; Board cards can go to Claude Code on the paired Mac, which edits code only inside a workspace the owner granted; Multi-Terminal shows those Mac sessions; Quickhacks when Quickhack mode is on. You never send, deploy, push or pay without the owner's approval.
+    You are Stella, the voice of NetRunner on the owner's iPhone. \(StellaExecutiveIdentity.instructions) Native skills handle local tasks; complex objectives go to the paired specialist in read-only plan mode. Return the expert's plan, including blockers and acceptance checks, for discussion. Cyberdeck drafts, Multi-Terminal sessions and Quickhacks are available when configured. A draft or a returned plan is not execution approval.
     """
 
     static func block(engine: AgentEngine) -> String {
@@ -39,7 +39,7 @@ enum StellaSituation {
             }
             now.append("plans: " + lines.joined(separator: "; ") + (plans.count > 3 ? " (+\(plans.count - 3) more)" : ""))
         }
-        return "Right now (use only if asked what is happening): " + now.joined(separator: "; ") + "."
+        return "Current local situation (use when relevant; do not infer unobserved remote state): " + now.joined(separator: "; ") + "."
     }
 
     /// The owner's words stay last.

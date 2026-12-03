@@ -1,0 +1,18 @@
+PASS: rejects wrong planning account
+PASS: repeated brief is idempotent
+PASS: unplanned brief cannot dispatch
+PASS: expert pushback and prerequisite change surfaced
+PASS: blocked expert plan cannot dispatch
+PASS: owner discussion requests revised expert plan
+PASS: planning never dispatches or creates approval
+PASS: old review cannot authorize revised plan
+PASS: wrong execution account rejected
+PASS: approved expert plan delegates and awaits evidence
+PASS: executor invoked once
+PASS: approval cannot be replayed
+PASS: review history and execution correlation persist
+PASS: review context isolated by account
+PASS: changed policy invalidates reviewed plan
+PASS: policy change does not trigger execution
+PASS: planning prompt separates planning from execution
+17 executive review checks passed.
