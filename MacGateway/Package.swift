@@ -22,6 +22,18 @@ let package = Package(
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // Isolated build worker (MCP stdio tool) the gateway hands to Claude Code build sessions.
+        .executableTarget(
+            name: "NetRunnerBuildWorker",
+            path: "Sources/NetRunnerBuildWorker",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "NetRunnerBuildWorkerTests",
+            dependencies: ["NetRunnerBuildWorker"],
+            path: "Tests/NetRunnerBuildWorkerTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .testTarget(
             name: "PhoneClawGatewayTests",
             dependencies: ["PhoneClawGateway"],

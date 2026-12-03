@@ -25,6 +25,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
 cp ".build/release/PhoneClawGateway" "$APP/Contents/MacOS/PhoneClawGateway"
+cp ".build/release/NetRunnerBuildWorker" "$APP/Contents/MacOS/netrunner-build-worker"
 cp "Info.plist" "$APP/Contents/Info.plist"
 cp "Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 copied_resource_bundle=0

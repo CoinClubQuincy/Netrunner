@@ -156,22 +156,30 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         return env
     }
 
-    func arguments(for request: Request, resume: Bool, operations: [String] = []) -> [String] {
+    func arguments(for request: Request, resume: Bool, operations: [String] = [], workdir: String? = nil) -> [String] {
         var args = ["-p", "--output-format", "stream-json", "--verbose"]
         let readOnly = ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"]
-        let commands = operations.map { "Bash(\($0):*)" }
+        // Granted commands never run in the agent's shell: they go through the isolated build worker.
+        let worker = operations.isEmpty || request.mode == .plan ? [] : ["mcp__netrunner-build__run_granted_command"]
         let neverHere = ["WebFetch", "WebSearch", "Bash(git push:*)"]
         switch request.mode {
         case .plan:
             args += ["--permission-mode", "plan"]
         case .evaluate:
-            args += ["--permission-mode", "dontAsk", "--allowedTools"] + readOnly + commands
+            args += ["--permission-mode", "dontAsk", "--allowedTools"] + readOnly + worker
             args += ["--disallowedTools", "Edit", "Write", "NotebookEdit"] + neverHere
         case .build:
-            args += ["--permission-mode", "acceptEdits", "--allowedTools"] + readOnly + ["Edit", "Write"] + commands
+            args += ["--permission-mode", "acceptEdits", "--allowedTools"] + readOnly + ["Edit", "Write"] + worker
             args += ["--disallowedTools", "NotebookEdit"] + neverHere
         }
-        if request.mode != .plan { args += ["--settings", Self.toolchainSandboxSettings()] }
+        if request.mode != .plan {
+            args += ["--settings", Self.toolchainSandboxSettings()]
+            if !worker.isEmpty, let cwd = workdir ?? request.workdir {
+                args += ["--strict-mcp-config", "--mcp-config", Self.buildWorkerMCPConfig(workspace: cwd, granted: operations,
+                                                                                         session: request.session ?? "adhoc"),
+                         "--append-system-prompt", Self.buildWorkerNote(operations)]
+            }
+        }
         if let s = request.session { args += resume ? ["--resume", s] : ["--session-id", s] }
         args += ["--", request.prompt]
         return args
@@ -189,6 +197,35 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
                                                    "allowUnsandboxedCommands": false]]
         let data = (try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The worker binary ships next to the gateway's executable in the app bundle.
+    static var buildWorkerPath: String {
+        let dir = Bundle.main.executableURL?.deletingLastPathComponent().path ?? "/usr/local/bin"
+        return dir + "/netrunner-build-worker"
+    }
+    static var receiptsRoot: String {
+        NSHomeDirectory() + "/Library/Application Support/NetRunnerGateway/build-receipts"
+    }
+
+    static func buildWorkerMCPConfig(workspace: String, granted: [String], session: String,
+                                     worker: String = buildWorkerPath, receipts: String = receiptsRoot,
+                                     developerDir: String? = ProcessInfo.processInfo.environment["DEVELOPER_DIR"]
+                                        ?? "/Applications/Xcode.app/Contents/Developer") -> String {
+        let safeSession = session.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+        var args = ["--workspace", workspace, "--receipts", receipts + "/" + (safeSession.isEmpty ? "adhoc" : safeSession),
+                    "--timeout", "900"]
+        for g in granted { args += ["--granted", g] }
+        if let d = developerDir { args += ["--developer-dir", d] }
+        let cfg: [String: Any] = ["mcpServers": ["netrunner-build": ["command": worker, "args": args]]]
+        let data = (try? JSONSerialization.data(withJSONObject: cfg, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func buildWorkerNote(_ operations: [String]) -> String {
+        "NetRunner: to build or test, call the run_granted_command tool with exactly one of: "
+            + operations.joined(separator: ", ")
+            + ". It runs in an isolated build worker and returns the exit code and output. Do not run these commands in the shell; the shell sandbox cannot build."
     }
 
     static func darwinUserCacheDir() -> String? {
@@ -228,7 +265,7 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments(for: request, resume: resume, operations: grant.operations)
+        process.arguments = arguments(for: request, resume: resume, operations: grant.operations, workdir: grant.cwd)
         let cwd = grant.cwd ?? NSTemporaryDirectory()
         process.currentDirectoryURL = URL(fileURLWithPath: cwd)
         process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment)
