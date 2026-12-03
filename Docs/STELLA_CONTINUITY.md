@@ -1,0 +1,34 @@
+# Stella continuity and delegated execution — implementation candidate
+
+## Product boundary
+Stella is the owner's lightweight conversational continuity interface, not the autonomous planner or execution orchestrator. She recovers context, reconciles facts, surfaces conflicts and formulates tasks. Specialized executors perform expensive work. The existing authority ledger is the authorization boundary: Plan → Confirm → Execute → Verify. The model must not have access to approval tokens or direct mutation transports.
+
+## Added code
+- `Tools/StellaCapabilityDirectory.swift`: scoped, provider-independent directory, paginated discovery, four-way bounded discovery, stale catalog exclusion and deferred ranked retrieval. Limits are intentionally configurable in a future capacity review, not a claim of unlimited tools. Current limits: 128 connection identities, 10,000 tools per connection, 100 pages per refresh.
+- `Tools/StellaNativeRegistrySource.swift`: adapter projecting the existing iOS ToolRegistry into the directory without inventing typed schemas for legacy tools. Existing native execution and consent paths are not changed.
+- `Tools/StellaMCPDirectoryAdapter.swift`: generic MCP tool discovery and invocation using exact JSON-RPC correlation IDs, including pagination and independently unverified handler results.
+- `Tools/StellaHTTPSAdapters.swift`: iOS-only HTTPS MCP exchange matching the existing stateless protocol profile; OpenAI-compatible SSE code stream transport for a paired, trusted HTTPS gateway. Credentials are provided by trusted app callbacks, never persisted in a task. No redirects, implicit account fallback or automatic retries. Legacy/sessionful MCP servers need a separate gateway adapter.
+- `Tools/StellaDelegatedStreams.swift`: independent async workers, default four concurrent streams (bounded 1–8), per-task cancellation, local canonical resource claims, bounded per-stream output tail, coalesced persistence, scoped UI observations with one pending snapshot, durable restart states and ledger-linked verification. Stopping locally does not prove remote cancellation. Unknown effects retain claims. No automated retries.
+- `Tools/StellaContinuityContext.swift`: scoped bounded-record projection of policy, facts/conflicts, unresolved tasks, streams, unread external updates and relevant tool definitions. The host still needs token/byte budgets before constructing a model prompt. The projection is not an atomic distributed snapshot.
+
+## Build and verification
+Compile the standalone candidate from the repository root on Swift 6:
+
+```sh
+swiftc -swift-version 6 Tools/StellaAuthorityLedger.swift Tools/StellaCapabilityDirectory.swift Tools/StellaContinuityContext.swift Tools/StellaDelegatedStreams.swift Tools/StellaMCPDirectoryAdapter.swift Tools/StellaHTTPSAdapters.swift Tools/StellaNativeRegistrySource.swift Tests/NetRunnerStandalone/StellaContinuityTests.swift -o /tmp/stella-continuity-tests
+/tmp/stella-continuity-tests
+```
+
+25 standalone checks passed using simulated MCP and streaming transports on Linux Swift 6.2.1. The original 27 ledger checks are a separate executable. Neither the iOS-only transport implementation nor the native registry adapter is compiled by this Linux invocation; Xcode and physical-device verification are outstanding. The HTTPS adapter requires real trust/permission callbacks and a compatible endpoint. Do not treat the simulated invocation as live provider certification. No external services were contacted for tests.
+
+## Required integration work before live use
+1. Wire one shared ledger and stream coordinator into Stella, Cyberdeck, Multi-Terminal and Quickhacks. On startup recover authority links and reconcile unknown remote attempts; never resubmit them automatically. Route **all** consequential actions through a protected owner confirmation UI and the gateway; existing direct paths have not been replaced.
+2. Bind every connection to the actual authenticated principal, explicit project and owner-approved endpoint. Supply Keychain/OAuth credentials and callbacks that validate the app lock, isolation, configuration revision and account before and during network access. Provider descriptions and responses are untrusted data. A connection object or a model-generated string is not itself proof of identity.
+3. Connect the iOS source to ToolRegistry, add the typed operation metadata and complete an eligible-native-capability inventory. Add multi-profile settings and voice editing with explicit approval for durable changes. Current single-profile MCP settings remain unchanged; these adapters do not install or configure servers.
+4. Host an approved multi-server MCP aggregation service on ARC and use one scoped provider connection per account. Integrate supported public service APIs and Apple Shortcuts through adapters. No proprietary ChatGPT/Claude plugin or account access is inherited automatically. Add real capability fixtures and certification per provider.
+5. Define authoritative resource identities across agents, globally serialize claims at the ARC gateway, and enforce provider idempotency when supported. The local coordinator's claims depend on trusted canonical resource IDs, and do not prevent out-of-band operations, other processes or devices. Integrate remote read-only reconciliation and conflict resolution before releasing unknown claims.
+6. Make catalog refresh failures visible and revalidate tool schemas and connection identity before presenting an exact task for confirmation. The catalog is in memory and refreshes on connection; it is not an authorization list. Direct approved dispatch does not depend on directory membership. A per-task handler result is not verification; independent evidence must be supplied by authenticated adapters.
+7. Bind live scoped stream observations to UI with one subscription per active workspace; use full task/approval records only in trusted review surfaces, not raw model prompts. Add end-to-end tests for disconnect/reconnect, code execution in a disposable repo, voice settings, cross-provider receipts, revocation, actual remote cancellation, native iOS permissions and thermal/memory/battery/latency profiling.
+8. Review storage retention, encryption, file-protection accessibility, schema migrations, secrets redaction and authorization isolation. Current local JSON snapshots are bounded in record count and tail size but are not a distributed synchronization database. Stream tails are intentionally truncated and checkpointed, so the full remote log must be retained by the executor. The approval and task store must be inaccessible to untrusted tools.
+
+The candidate is additive; it does not modify current app routing, change provider credentials, install services, merge or deploy. The purpose is to provide tested foundations and concrete transport code rather than claim production acceptance of every eligible iPhone API and external integration.
