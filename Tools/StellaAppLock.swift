@@ -114,6 +114,8 @@ final class StellaAppLock: ObservableObject {
         StellaHome.shared.clear()
         StellaNFCReader.shared.clear()
         StellaOAuthSession.shared.cancel()
+        NetRunnerRunStore.shared.stopAllAutomatic()
+        NetRunnerAgentSessionStore.shared.stopAll()
         Task {
             for activity in Activity<LiveLandActivityAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)

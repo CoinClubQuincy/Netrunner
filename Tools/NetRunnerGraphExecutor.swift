@@ -30,7 +30,7 @@ enum NetRunnerRunStatus: String, Codable, Sendable {
 }
 
 struct NetRunnerRunEvent: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case started, attemptStarted, attemptFinished, edge, endCheck, finished, dispatched }
+    enum Kind: String, Codable, Sendable { case started, attemptStarted, attemptFinished, edge, endCheck, finished, dispatched, expertPlan }
     var seq: Int
     var at: Date
     var kind: Kind
@@ -213,6 +213,8 @@ final class NetRunnerGraphRun: @unchecked Sendable {
                     s.totalVisits += 1
                     s.route.append(n)
                 }
+            case .expertPlan:
+                break // a proposal changes neither traversal nor execution state
             case .dispatched:
                 if e.node != nil, e.node == s.pendingAttempt { s.pendingDispatched = true; s.pendingSends += 1 }
             case .attemptFinished:
@@ -251,7 +253,7 @@ final class NetRunnerGraphRun: @unchecked Sendable {
             case .finished:
                 if e.status == .accepted { out[n, default: .init()].status = .accepted }
                 else if e.status != nil, out[n]?.status != .failed { out[n, default: .init()].status = .blocked }
-            case .started, .edge, .dispatched:
+            case .started, .edge, .dispatched, .expertPlan:
                 break
             }
         }
@@ -317,6 +319,56 @@ final class NetRunnerGraphRun: @unchecked Sendable {
         try exclusively {
             guard let pending = state.pendingAttempt else { throw RunError.busy }
             try append(.init(seq: 0, at: clock(), kind: .dispatched, node: pending, note: note))
+        }
+    }
+
+    // Exact whole-graph snapshot used for review binding. The protected end-condition
+    // hash retains its original semantics in traversal; authorization is stricter.
+    static func reviewGraphJSON(_ graph: NetRunnerGoalGraph) throws -> String {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(graph)
+        guard data.count <= 65_536 else { throw StellaWorkspaceError.blocked }
+        return String(decoding: data, as: UTF8.self)
+    }
+    func reviewBinding(sessionID: UUID, macID: String, workspace: String, operations: [String],
+                       grantID: String, policyRevision: Int, objective: String) throws -> StellaCardReviewBinding {
+        guard !journalFailed, !state.pendingDispatched, let node = state.pendingAttempt,
+              let start = events.first, start.kind == .started,
+              let attempt = events.last(where: { $0.kind == .attemptStarted || $0.kind == .endCheck }), attempt.node == node,
+              objective.utf8.count <= 24_576 else { throw StellaWorkspaceError.stale }
+        return .init(graphID: graph.id, nodeID: node, runStartedAt: start.at, attemptSequence: attempt.seq,
+                     graphJSON: try Self.reviewGraphJSON(graph), sessionID: sessionID, macID: macID,
+                     workspace: workspace, operations: operations, grantID: grantID,
+                     policyRevision: policyRevision, objective: objective)
+    }
+    func latestExpertReview() -> StellaCardReview? {
+        guard let node = state.pendingAttempt, !state.pendingDispatched,
+              let attempt = events.last(where: { $0.kind == .attemptStarted || $0.kind == .endCheck }),
+              let proposal = events.last(where: { $0.kind == .expertPlan && $0.node == node && $0.seq > attempt.seq }),
+              let note = proposal.note else { return nil }
+        return try? StellaCardReview.decodeRecord(note)
+    }
+    private func validateReviewBinding(_ b: StellaCardReviewBinding) throws {
+        let current = try reviewBinding(sessionID: b.sessionID, macID: b.macID, workspace: b.workspace,
+                                        operations: b.operations, grantID: b.grantID, policyRevision: b.policyRevision, objective: b.objective)
+        guard current == b else { throw StellaWorkspaceError.stale }
+    }
+    func recordExpertReview(_ proposal: StellaCardReview) throws {
+        try exclusively {
+            try validateReviewBinding(proposal.binding)
+            try append(.init(seq: 0, at: clock(), kind: .expertPlan, node: proposal.binding.nodeID, note: try proposal.encoded()))
+        }
+    }
+    // Only the trusted Board invokes this after displaying the complete proposal and
+    // exact dispatch. Durable marker and approval binding share one journal event.
+    func markReviewedDispatched(_ proposal: StellaCardReview, current: StellaCardReviewBinding) throws -> String {
+        try exclusively {
+            try validateReviewBinding(current)
+            guard latestExpertReview() == proposal else { throw StellaWorkspaceError.stale }
+            let prompt = try proposal.executionPrompt(current: current)
+            try append(.init(seq: 0, at: clock(), kind: .dispatched, node: current.nodeID,
+                             note: "owner-reviewed expert plan for attempt \(current.attemptSequence), grant \(current.grantID)"))
+            return prompt
         }
     }
 

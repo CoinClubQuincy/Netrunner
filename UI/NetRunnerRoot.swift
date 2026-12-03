@@ -658,12 +658,16 @@ struct NetRunnerRoot: View {
                 engine.cancelActiveGeneration()
                 let observation = try await StellaPlanStore.shared.requestStop(session: ticket)
                 try StellaAppLock.validateTicket(ticket)
+                let automatic = NetRunnerRunStore.shared.stopAllAutomatic()
+                let sessions = NetRunnerAgentSessionStore.shared.stopAll()
                 var requested: [String] = []
+                if automatic > 0 { requested.append("\(automatic) Cyberdeck automatic run(s)") }
+                if sessions > 0 { requested.append("\(sessions) local agent stream(s)") }
                 if wasGenerating { requested.append("Stella’s current reply") }
                 if observation != nil { requested.append("the active observation run") }
-                var status = "There’s no active Stella reply or observation run on this iPhone."
+                var status = "No active local Stella reply, observation, automatic run or agent stream was found."
                 if !requested.isEmpty {
-                    status = "Stop requested for " + requested.joined(separator: " and ") + "."
+                    status = "Stop requested for " + requested.joined(separator: " and ") + ". Remote effects must be reconciled independently."
                     do {
                         try await NetRunnerJournal.shared.record("device.stop", outcome: "requested",
                                                                  receipt: observation?.uuidString)
@@ -921,23 +925,18 @@ private struct NRPlanBoard: View {
                     if runs.dispatching.contains(pending) {
                         Label("Claude Code working…", systemImage: "terminal").font(.footnote).foregroundStyle(Theme.cyan)
                     } else if st.pendingDispatched {
-                        Text("Sent earlier; the result was lost. Check the Mac session, then choose Passed or Failed.")
+                        Text("Earlier dispatch unresolved. Independently check its effect before recording Passed or Failed. Repeating requires a new reviewed attempt.")
                             .font(.footnote).foregroundStyle(Theme.warning)
-                        Button { Task { await runs.dispatchToClaude(graph, resendUnknown: true) } } label: {
-                            Label("Resend to Claude Code", systemImage: "arrow.clockwise")
-                        }
-                        .font(.footnote).tint(Theme.warning)
-                        .accessibilityHint("Sends this card again. Only use it if the Mac session shows the earlier request did not run")
                     } else {
                         Button { Task { await runs.dispatchToClaude(graph) } } label: {
-                            Label("Send to Claude Code", systemImage: "terminal")
+                            Label(node.role == .executor && node.kind == .middle ? (run.latestExpertReview() == nil ? "Request expert plan" : "Review expert plan") : "Send to Claude Code", systemImage: "terminal")
                         }
                         .font(.footnote).tint(Theme.cyan)
-                        .accessibilityHint("Sends this card's plan to Claude Code on your Mac; its explicit PASS or FAIL records the result")
+                        .accessibilityHint("Requests a read-only specialist plan for a build, or reviews the returned proposal; no build without exact owner approval")
                     }
                 }
                 HStack(spacing: 8) {
-                    if st.pendingAttempt != nil {
+                    if let pending = st.pendingAttempt, !runs.dispatching.contains(pending) {
                         Button("Failed") { runs.verdict(graph, passed: false) }
                             .tint(Theme.warning)
                             .accessibilityHint("Records that the current card did not meet its plan and follows the failure link")
@@ -979,7 +978,7 @@ private struct NRPlanBoard: View {
                                 Label("Run automatically", systemImage: "play.circle")
                             }
                             .font(.footnote).buttonStyle(.borderedProminent).tint(Theme.cyan)
-                            .accessibilityHint("Sends each card to Claude Code under this build permission until the end conditions pass or you are needed")
+                            .accessibilityHint("Runs eligible read-only cards and pauses before each consequential build for specialist review")
                         }
                     }
                 } else {

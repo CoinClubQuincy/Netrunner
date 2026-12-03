@@ -1,0 +1,27 @@
+PASS: complete specialist proposal eligible for owner review
+PASS: blocked specialist refuses execution
+PASS: impossible specialist refuses execution
+PASS: changed prerequisites require replanning
+PASS: uncertain proposal blocked
+PASS: unresolved conflict blocks
+PASS: unresolved prerequisite blocks
+PASS: independent verification required
+PASS: exact proposal survives journal round trip
+PASS: execution uses reviewed specialist plan
+PASS: changed graph invalidates review
+PASS: changed session invalidates review
+PASS: changed Mac invalidates review
+PASS: changed workspace invalidates review
+PASS: changed operations invalidates review
+PASS: changed grant invalidates review
+PASS: changed policy invalidates review
+PASS: new attempt invalidates review
+PASS: changed objective invalidates review
+PASS: handler verdict cannot substitute for plan
+PASS: partial proposal rejected
+PASS: planning prompt does not authorize build
+PASS: ordinary delta not completion
+PASS: EOF without marker rejected
+PASS: completion marker recognized
+PASS: complete stream accepted
+26 workspace checks passed.

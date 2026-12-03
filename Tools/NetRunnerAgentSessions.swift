@@ -94,8 +94,9 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         try? data.write(to: url, options: [.atomic, .completeFileProtection])
     }
 
-    static func pairedMac() -> (binding: MacBinding, base: URL, token: String)? {
+    static func pairedMac(id: String? = nil) -> (binding: MacBinding, base: URL, token: String)? {
         for b in BindingStore().all() {
+            if let id, b.macID != id { continue }
             let token = b.secret.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let ep = b.endpoint, let root = URL(string: ep), !token.isEmpty, token != "(pending-handshake)" else { continue }
             return (b, root.appendingPathComponent("v1"), token)
@@ -109,8 +110,8 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         let s = NetRunnerAgentSession(id: UUID(), provider: "claude-code", macID: mac.binding.macID, macName: mac.binding.name,
                                       title: String(title.prefix(60)), workdir: workdir, turns: [], createdAt: Date(),
                                       projectID: projectID, role: role)
+        guard sessions.count < 12 else { throw StellaContinuityError.capacity }
         sessions.insert(s, at: 0)
-        if sessions.count > 12 { sessions.removeLast(sessions.count - 12) }
         save()
         return s
     }
@@ -142,12 +143,16 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     /// Sends and streams into the transcript. Returns the agent's full reply.
     func send(_ sessionID: UUID, prompt: String, mode: String = "plan", workdir: String? = nil,
               operations: [String] = []) async throws -> String {
+        let ticket = try StellaAppLock.sessionTicket()
+        guard !NetRunnerNetworkPolicy.isolated else { throw StellaDeviceError.unavailable }
         guard let session = sessions.first(where: { $0.id == sessionID }) else { throw StellaDeviceError.invalid }
-        guard !running.contains(sessionID) else { throw StellaDeviceError.busy }
-        guard let mac = Self.pairedMac(), mac.binding.macID == session.macID else { throw StellaDeviceError.unavailable }
+        guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
+        guard let mac = Self.pairedMac(id: session.macID) else { throw StellaDeviceError.unavailable }
         // The paired address may be stale after a network change; find the Mac again first.
         let base = await LANConnectionManager().liveRoot(for: mac.binding)?.appendingPathComponent("v1") ?? mac.base
-        guard !running.contains(sessionID) else { throw StellaDeviceError.busy }
+        try StellaAppLock.validateTicket(ticket)
+        guard !NetRunnerNetworkPolicy.isolated, Self.pairedMac(id: session.macID)?.token == mac.token else { throw StellaDeviceError.unavailable }
+        guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
         var req = URLRequest(url: base.appendingPathComponent("chat/completions"))
         req.httpMethod = "POST"
         req.timeoutInterval = 900
@@ -167,6 +172,8 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         append(sessionID, .init(role: .agent, text: "", at: Date()))
         running.insert(sessionID)
         defer { running.remove(sessionID); save() }
+        // Persist the requested turn before dispatch; do not claim remote completion.
+        try JSONEncoder().encode(sessions).write(to: Self.url(), options: [.atomic, .completeFileProtection])
         // The stream runs in its own task so `stop(_:)` can cancel this session alone, even when
         // the caller is a Cyberdeck run rather than `dispatch`.
         let stream = Task<String, Error> { [weak self] in
@@ -181,10 +188,29 @@ final class NetRunnerAgentSessionStore: ObservableObject {
                 self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
                 throw StellaDeviceError.unavailable
             }
+            var pending = ""
+            var completion = StellaStreamCompletion()
+            var lastUpdate = ContinuousClock.now
+            var lastCheckpoint = ContinuousClock.now
+            defer { if !pending.isEmpty { self?.extendLast(sessionID, pending) } }
             for try await line in bytes.lines {
                 try Task.checkCancellation()
-                if let d = NetRunnerSSE.delta(line) { reply += d; self?.extendLast(sessionID, d) }
+                try StellaAppLock.validateTicket(ticket)
+                guard !NetRunnerNetworkPolicy.isolated else { throw StellaDeviceError.cancelled }
+                if completion.accept(line) { break }
+                if let d = NetRunnerSSE.delta(line) {
+                    guard reply.utf8.count + d.utf8.count <= 512 * 1024 else { throw StellaContinuityError.capacity }
+                    reply += d; pending += d
+                    let now = ContinuousClock.now
+                    if lastUpdate.duration(to: now) >= .milliseconds(50) || pending.utf8.count >= 8192 {
+                        self?.extendLast(sessionID, pending); pending = ""; lastUpdate = now
+                        if lastCheckpoint.duration(to: now) >= .seconds(2) { self?.save(); lastCheckpoint = now }
+                    }
+                }
             }
+            try Task.checkCancellation()
+            try StellaAppLock.validateTicket(ticket)
+            try completion.requireComplete()
             return reply
         }
         streams[sessionID] = stream
@@ -207,21 +233,30 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     }
 
     func dispatch(_ sessionID: UUID, prompt: String) {
-        tasks[sessionID]?.cancel()
-        tasks[sessionID] = Task { [weak self] in _ = try? await self?.send(sessionID, prompt: prompt) }
+        guard tasks[sessionID] == nil, !running.contains(sessionID) else { return }
+        tasks[sessionID] = Task { [weak self] in
+            guard let self else { return }
+            defer { self.tasks[sessionID] = nil }
+            _ = try? await self.send(sessionID, prompt: prompt)
+        }
     }
     /// Stops only this session's current request; other sessions keep running.
     func stop(_ sessionID: UUID) {
         tasks[sessionID]?.cancel()
         streams[sessionID]?.cancel()
     }
+    @discardableResult func stopAll() -> Int {
+        let ids = Set(tasks.keys).union(streams.keys).union(running)
+        for id in ids { stop(id) }
+        return ids.count
+    }
 }
 
 enum NetRunnerAgentSessionTools {
     static func register(into registry: ToolRegistry) {
         registry.register(RegisteredTool(name: "stella-agent-session",
-            description: "Work with real Claude Code sessions running on the owner's paired Mac. action=start creates a persistent session; action=send gives it a task; action=list shows sessions. The session keeps its own context, so do not repeat history.",
-            parameters: "action: start|send|list; title: session name (start); prompt: task text (send); session: session title or id (send)",
+            description: "Work with persistent Claude Code planning sessions on the paired Mac. action=start creates a session; action=send requests a READ-ONLY expert plan or a revision and returns the proposal for owner discussion, never build; action=list shows sessions. Always identify the exact session; never guess or reuse an unrelated session.",
+            parameters: "action: start|send|list; title: session name (start); prompt: objective and relevant scoped context or owner feedback (send); session: exact session title or full id (required for send)",
             requiredParameters: ["action"], skipFollowUp: true, execute: { args in
                 guard let action = args["action"] as? String else { throw StellaDeviceError.invalid }
                 return try await run(action: action, args: args)
@@ -283,15 +318,22 @@ enum NetRunnerAgentSessionTools {
         case "send":
             guard !NetRunnerNetworkPolicy.isolated else { return failurePayload(error: "Network isolation is on. Nothing was sent.") }
             guard let prompt = args["prompt"] as? String, (1...8000).contains(prompt.count) else { throw StellaDeviceError.invalid }
-            let ref = (args["session"] as? String) ?? store.sessions.first?.id.uuidString ?? ""
-            guard let s = store.find(ref) ?? store.sessions.first else { return failurePayload(error: "No agent session. Start one first.") }
-            try await StellaAppLock.requireUnlocked()
-            guard await StellaNativeConsent.ask(title: "Send to Claude Code on \(s.macName)?",
-                                                detail: "Leaves this phone (Extended).\nSession: \(s.title)\n\n\(prompt.prefix(500))") else {
+            guard let ref = args["session"] as? String, !ref.isEmpty else { return failurePayload(error: "Specify the exact planning session. List sessions first if necessary.") }
+            let matches = store.sessions.filter { $0.id.uuidString.lowercased() == ref.lowercased() || $0.title.lowercased() == ref.lowercased() }
+            guard matches.count == 1, let s = matches.first else { return failurePayload(error: "Planning session missing or ambiguous. No alternative session was contacted.") }
+            let ticket = try StellaAppLock.sessionTicket()
+            let planning = StellaExecutiveIdentity.plannerPrompt(objective: prompt)
+            guard await StellaNativeConsent.ask(title: "Request a read-only expert plan?",
+                                                detail: "Leaves this phone (Extended).\nMac: \(s.macName)\nSession: \(s.title) [\(s.id.uuidString)]\n\n\(planning)") else {
                 return failurePayload(error: "Not sent.")
             }
-            store.dispatch(s.id, prompt: prompt)
-            return successPayload(result: "Sent to '\(s.title)' on \(s.macName). Follow the live transcript in Multi-Terminal.")
+            try StellaAppLock.validateTicket(ticket)
+            guard !NetRunnerNetworkPolicy.isolated, store.sessions.contains(where: { $0.id == s.id && $0.macID == s.macID }) else { return failurePayload(error: "Session or network policy changed. Nothing was sent.") }
+            let proposal = try await store.send(s.id, prompt: planning, mode: "plan")
+            try StellaAppLock.validateTicket(ticket)
+            guard !proposal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return failurePayload(error: "Planner returned no plan. No execution was authorized.") }
+            let preview = String(proposal.prefix(12000))
+            return successPayload(result: "Expert planning response (untrusted proposal, not verified or approved for execution). Discuss feasibility, risks and changes with the owner. Full transcript in Multi-Terminal.\n\n" + preview + (proposal.count > 12000 ? "\n[Preview truncated; review full transcript before approval.]" : ""))
         default:
             throw StellaDeviceError.invalid
         }

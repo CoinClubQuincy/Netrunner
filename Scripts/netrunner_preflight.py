@@ -256,12 +256,36 @@ def main():
             binary = Path(tmp) / "graph-exec-tests"
             result = subprocess.run([swiftc, "-parse-as-library", str(root / "Tools/NetRunnerGoalGraph.swift"),
                                      str(root / "Tools/NetRunnerGraphExecutor.swift"),
+                                     str(root / "Tools/StellaWorkspaceReview.swift"),
                                      str(root / "Tests/NetRunnerStandalone/NetRunnerGraphExecutorTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-workspace-tests-") as tmp:
+            binary = Path(tmp) / "workspace-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6", str(root / "Tools/StellaWorkspaceReview.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaWorkspaceReviewTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        # Executive, continuity and authority contracts have separate executable entry points.
+        with tempfile.TemporaryDirectory(prefix="stella-integration-tests-") as tmp:
+            ledger = ["Tools/StellaAuthorityLedger.swift"]
+            continuity = ledger + ["Tools/StellaCapabilityDirectory.swift", "Tools/StellaContinuityContext.swift", "Tools/StellaDelegatedStreams.swift", "Tools/StellaMCPDirectoryAdapter.swift", "Tools/StellaHTTPSAdapters.swift", "Tools/StellaNativeRegistrySource.swift"]
+            executive = continuity + ["Tools/StellaExecutiveReview.swift"]
+            suites = [("authority-ledger", ledger, "StellaAuthorityLedgerTests.swift"), ("continuity", continuity, "StellaContinuityTests.swift"), ("executive", executive, "StellaExecutiveReviewTests.swift"), ("journal-review", ["Tools/NetRunnerGoalGraph.swift", "Tools/NetRunnerGraphExecutor.swift", "Tools/StellaWorkspaceReview.swift"], "StellaBoardJournalTests.swift")]
+            for label, sources, test in suites:
+                binary = Path(tmp) / label
+                result = subprocess.run([swiftc, "-swift-version", "6", *[str(root / source) for source in sources], str(root / "Tests/NetRunnerStandalone" / test), "-o", str(binary)], cwd=root)
+                if result.returncode:
+                    return result.returncode
+                result = subprocess.run([str(binary)], cwd=root)
+                if result.returncode:
+                    return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-authority-tests-") as tmp:
             binary = Path(tmp) / "authority-tests"
             sources = sorted(str(p) for p in (root / "Authority").glob("*.swift"))
