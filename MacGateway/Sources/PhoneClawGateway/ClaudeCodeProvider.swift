@@ -171,24 +171,35 @@ struct ClaudeCodeSessionProvider: GatewayProvider {
             args += ["--permission-mode", "acceptEdits", "--allowedTools"] + readOnly + ["Edit", "Write"] + commands
             args += ["--disallowedTools", "NotebookEdit"] + neverHere
         }
-        if request.mode != .plan { args += ["--settings", Self.toolchainSandboxSettings()] }
+        if request.mode != .plan {
+            args += ["--settings", Self.toolchainSandboxSettings(granted: operations)]
+            if !operations.isEmpty { args += ["--append-system-prompt", Self.grantedCommandNote(operations)] }
+        }
         if let s = request.session { args += resume ? ["--resume", s] : ["--session-id", s] }
         args += ["--", request.prompt]
         return args
     }
 
-    /// Claude Code (2.1.3xx) runs Bash in its OS sandbox by default. Swift builds and tests also
-    /// write SwiftPM's caches and clang's per-user module cache outside the workspace, so without
-    /// these paths `swift test` cannot compile and a build card can never be verified (J7, 12-02).
-    /// The sandbox stays on; only these toolchain cache folders are added, and commands may not
-    /// retry outside the sandbox.
-    static func toolchainSandboxSettings(home: String = NSHomeDirectory(), userCacheDir: String? = darwinUserCacheDir()) -> String {
+    /// The owner's Claude Code settings run Bash in its OS sandbox. SwiftPM cannot build inside it
+    /// (its own sandbox-exec is refused and llbuild/swift-build writes fail; J7, 12-02), so a build
+    /// card could never be verified. Only the commands the owner granted for this workspace (Face ID
+    /// build grant) run outside the sandbox, still limited by --allowedTools; everything else stays
+    /// sandboxed, the toolchain caches are writable, and no command may retry unsandboxed.
+    static func toolchainSandboxSettings(granted: [String] = [], home: String = NSHomeDirectory(),
+                                         userCacheDir: String? = darwinUserCacheDir()) -> String {
         var writable = [home + "/Library/Caches/org.swift.swiftpm", home + "/Library/org.swift.swiftpm"]
         if let c = userCacheDir { writable.append((c.hasSuffix("/") ? c : c + "/") + "clang/ModuleCache") }
-        let settings: [String: Any] = ["sandbox": ["filesystem": ["allowWrite": writable],
-                                                   "allowUnsandboxedCommands": false]]
-        let data = (try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        var sandbox: [String: Any] = ["filesystem": ["allowWrite": writable], "allowUnsandboxedCommands": false]
+        if !granted.isEmpty { sandbox["excludedCommands"] = granted.flatMap { [$0, $0 + " *"] } }
+        let data = (try? JSONSerialization.data(withJSONObject: ["sandbox": sandbox], options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Exclusions match the command text only; cd, pipes or redirects keep a call sandboxed.
+    static func grantedCommandNote(_ operations: [String]) -> String {
+        "NetRunner: the working directory is already the granted workspace. Run the granted commands ("
+            + operations.joined(separator: ", ")
+            + ") as plain single commands: no cd, no pipes, no redirects, no && chains. Other shell commands run in a sandbox."
     }
 
     static func darwinUserCacheDir() -> String? {

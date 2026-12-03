@@ -107,11 +107,14 @@ final class ClaudeCodeProviderTests: XCTestCase {
             XCTAssertTrue(writable.contains { $0.hasSuffix("/Library/Caches/org.swift.swiftpm") })
             XCTAssertTrue(writable.contains { $0.hasSuffix("/Library/org.swift.swiftpm") })
             XCTAssertEqual(Array(a.suffix(2)), ["--", "x"])
+            XCTAssertEqual(sandbox["excludedCommands"] as? [String], ["swift test", "swift test *"], "only granted commands leave the sandbox")
+            XCTAssertTrue(a.contains("--append-system-prompt"))
         }
         let plan = ClaudeCodeSessionProvider.Request(prompt: "x", session: nil, workdir: roots.plan, mode: .plan, operations: [])
         XCTAssertFalse(p.arguments(for: plan, resume: false).contains("--settings"))
-        XCTAssertEqual(ClaudeCodeSessionProvider.toolchainSandboxSettings(home: "/h", userCacheDir: "/var/c/C"),
-                       #"{"sandbox":{"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["/h/Library/Caches/org.swift.swiftpm","/h/Library/org.swift.swiftpm","/var/c/C/clang/ModuleCache"]}}}"#)
+        XCTAssertEqual(ClaudeCodeSessionProvider.toolchainSandboxSettings(granted: ["swift test"], home: "/h", userCacheDir: "/var/c/C"),
+                       #"{"sandbox":{"allowUnsandboxedCommands":false,"excludedCommands":["swift test","swift test *"],"filesystem":{"allowWrite":["/h/Library/Caches/org.swift.swiftpm","/h/Library/org.swift.swiftpm","/var/c/C/clang/ModuleCache"]}}}"#)
+        XCTAssertFalse(ClaudeCodeSessionProvider.toolchainSandboxSettings(granted: []).contains("excludedCommands"), "nothing granted, nothing unsandboxed")
     }
 
     func testStreamLineParsing() {
