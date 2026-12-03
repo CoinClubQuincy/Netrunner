@@ -925,14 +925,19 @@ private struct NRPlanBoard: View {
                     if runs.dispatching.contains(pending) {
                         Label("Claude Code working…", systemImage: "terminal").font(.footnote).foregroundStyle(Theme.cyan)
                     } else if st.pendingDispatched {
-                        Text("Earlier dispatch unresolved. Independently check its effect before recording Passed or Failed. Repeating requires a new reviewed attempt.")
+                        Text("Sent earlier; no result came back. Check the Mac session, then choose Passed or Failed, or Resend.")
                             .font(.footnote).foregroundStyle(Theme.warning)
+                        Button { Task { await runs.dispatchToClaude(graph, resendUnknown: true) } } label: {
+                            Label("Resend to Claude Code", systemImage: "arrow.clockwise")
+                        }
+                        .font(.footnote).tint(Theme.warning)
+                        .accessibilityHint("First recovers a result the phone already has; sends again only if none is found. Use it only if the Mac session shows the earlier request did not run")
                     } else {
                         Button { Task { await runs.dispatchToClaude(graph) } } label: {
-                            Label(node.role == .executor && node.kind == .middle ? (run.latestExpertReview() == nil ? "Request expert plan" : "Review expert plan") : "Send to Claude Code", systemImage: "terminal")
+                            Label("Send to Claude Code", systemImage: "terminal")
                         }
                         .font(.footnote).tint(Theme.cyan)
-                        .accessibilityHint("Requests a read-only specialist plan for a build, or reviews the returned proposal; no build without exact owner approval")
+                        .accessibilityHint("Sends this card's plan to Claude Code on your Mac; its explicit PASS or FAIL records the result")
                     }
                 }
                 HStack(spacing: 8) {
@@ -978,7 +983,7 @@ private struct NRPlanBoard: View {
                                 Label("Run automatically", systemImage: "play.circle")
                             }
                             .font(.footnote).buttonStyle(.borderedProminent).tint(Theme.cyan)
-                            .accessibilityHint("Runs eligible read-only cards and pauses before each consequential build for specialist review")
+                            .accessibilityHint("Sends each card to Claude Code under this build permission until the end conditions pass or you are needed")
                         }
                     }
                 } else {
