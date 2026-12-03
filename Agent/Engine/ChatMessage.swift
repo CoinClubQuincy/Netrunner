@@ -81,8 +81,10 @@ extension ChatMessage {
     /// unanswered user turn before it) are left out, so Stella never treats her own
     /// "(No reply …)" note as something she said (device finding 12-01). The chat on
     /// screen keeps both.
+    /// `messages` is the history before the current turn (the caller drops the current one).
     static func modelHistory(_ messages: [ChatMessage]) -> [ChatMessage] {
         InterruptedReply.modelHistory(messages, isUser: { $0.role == .user },
-                                      isAssistant: { $0.role == .assistant }, content: { $0.content })
+                                      isAssistant: { $0.role == .assistant }, content: { $0.content },
+                                      priorOnly: true)
     }
 }

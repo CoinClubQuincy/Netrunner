@@ -14,8 +14,13 @@ enum InterruptedReply {
 
     /// Drops each interrupted exchange (the note and the unanswered user turn before it)
     /// from what the model sees. A reply that merely quotes the note is kept.
+    /// A user turn with no reply at all (the app was killed before even a blank reply was
+    /// saved) is dropped too: one followed directly by another user turn, and, when
+    /// `priorOnly` (history before the current turn), one left at the end. Otherwise the
+    /// model answers that old message instead of the new one (J3, 12-03: "Make a Cyberdeck
+    /// plan…" was answered "Understood. Your project is called Eden.").
     static func modelHistory<M>(_ messages: [M], isUser: (M) -> Bool, isAssistant: (M) -> Bool,
-                                content: (M) -> String) -> [M] {
+                                content: (M) -> String, priorOnly: Bool = false) -> [M] {
         var out: [M] = []
         out.reserveCapacity(messages.count)
         for message in messages {
@@ -23,8 +28,10 @@ enum InterruptedReply {
                 if let last = out.last, isUser(last) { out.removeLast() }
                 continue
             }
+            if isUser(message), let last = out.last, isUser(last) { out.removeLast() }
             out.append(message)
         }
+        if priorOnly, let last = out.last, isUser(last) { out.removeLast() }
         return out
     }
 }

@@ -33,6 +33,21 @@ final class InterruptedReplyRepairTests: XCTestCase {
         XCTAssertEqual(seen(history), ["HELLO STELLA", "Hello! How can I help you today?", "What information can you recall"])
     }
 
+    func testUnansweredUserTurnsWithNoReplyAreDropped() {
+        // 12-03 J1 -> J3: the app was killed before any reply to "My project is called Eden."
+        // was saved; the next request was answered as if it were that message.
+        let history: [Turn] = [
+            ("user", "What can you do?"), ("assistant", "I can make Cyberdeck plans."),
+            ("user", "My project is called Eden."),
+            ("user", "Make a Cyberdeck plan called Task Library."),
+        ]
+        XCTAssertEqual(seen(history), ["What can you do?", "I can make Cyberdeck plans.", "Make a Cyberdeck plan called Task Library."])
+        let prior = InterruptedReply.modelHistory(Array(history.prefix(3)), isUser: { $0.role == "user" },
+                                                  isAssistant: { $0.role == "assistant" }, content: { $0.text },
+                                                  priorOnly: true).map(\.text)
+        XCTAssertEqual(prior, ["What can you do?", "I can make Cyberdeck plans."], "a dangling last turn is not prior context")
+    }
+
     func testModelHistoryKeepsRepliesThatMerelyMentionTheNote() {
         let history: [Turn] = [("user", "Recall?"), ("assistant", "The previous response said \(InterruptedReply.note)")]
         XCTAssertEqual(seen(history).count, 2)
