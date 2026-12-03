@@ -48,6 +48,7 @@
 		44E858BC1F79BDD31F923BBC /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		4520FCCF19856E7E3FBF0B86 /* GoldenJourney4QuickhackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F01E455652D33C8B14715CD /* GoldenJourney4QuickhackTests.swift */; };
 		45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */; };
+		BCBE10F865C1124DD1BC8663 /* StellaWorkspaceReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E89C4F40A72F4230B53139 /* StellaWorkspaceReview.swift */; };
 		1081D0905E2118AAA041B157 /* StellaAuthorityLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4691D7A92BA32B3FFDDD2FE /* StellaAuthorityLedger.swift */; };
 		B07DAA40E0E3D63E8EE77A37 /* StellaCapabilityDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E868EF3ADD7A39B0198E3EAE /* StellaCapabilityDirectory.swift */; };
 		B52B2C503B30B326EA7B6218 /* StellaContinuityContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B4E509CBF79C2260705069 /* StellaContinuityContext.swift */; };
@@ -348,6 +349,7 @@
 		094A760C8A6DFD5E317AF5B8 /* LiveMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveMetrics.swift; path = Live/Debug/LiveMetrics.swift; sourceTree = SOURCE_ROOT; };
 		098B30935B91CD0BEF3A5056 /* Pods-PhoneClaw.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PhoneClaw.release.xcconfig"; path = "Target Support Files/Pods-PhoneClaw/Pods-PhoneClaw.release.xcconfig"; sourceTree = "<group>"; };
 		10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaAuthority.swift; path = Tools/StellaAuthority.swift; sourceTree = SOURCE_ROOT; };
+		46E89C4F40A72F4230B53139 /* StellaWorkspaceReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaWorkspaceReview.swift; path = Tools/StellaWorkspaceReview.swift; sourceTree = SOURCE_ROOT; };
 		C4691D7A92BA32B3FFDDD2FE /* StellaAuthorityLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaAuthorityLedger.swift; path = Tools/StellaAuthorityLedger.swift; sourceTree = SOURCE_ROOT; };
 		E868EF3ADD7A39B0198E3EAE /* StellaCapabilityDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaCapabilityDirectory.swift; path = Tools/StellaCapabilityDirectory.swift; sourceTree = SOURCE_ROOT; };
 		23B4E509CBF79C2260705069 /* StellaContinuityContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaContinuityContext.swift; path = Tools/StellaContinuityContext.swift; sourceTree = SOURCE_ROOT; };
@@ -1062,6 +1064,7 @@
 				97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */,
 				9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */,
 				10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */,
+				46E89C4F40A72F4230B53139 /* StellaWorkspaceReview.swift */,
 				C4691D7A92BA32B3FFDDD2FE /* StellaAuthorityLedger.swift */,
 				E868EF3ADD7A39B0198E3EAE /* StellaCapabilityDirectory.swift */,
 				23B4E509CBF79C2260705069 /* StellaContinuityContext.swift */,
@@ -1511,6 +1514,7 @@
 				390FDABC2272732B5908FA09 /* NetRunnerAgentSessions.swift in Sources */,
 				B69C727254AB959B667821BD /* NetRunnerGraphExecutor.swift in Sources */,
 				45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */,
+				BCBE10F865C1124DD1BC8663 /* StellaWorkspaceReview.swift in Sources */,
 				1081D0905E2118AAA041B157 /* StellaAuthorityLedger.swift in Sources */,
 				B07DAA40E0E3D63E8EE77A37 /* StellaCapabilityDirectory.swift in Sources */,
 				B52B2C503B30B326EA7B6218 /* StellaContinuityContext.swift in Sources */,

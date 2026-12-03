@@ -81,7 +81,7 @@ enum NetRunnerRunReportText {
             switch e.kind {
             case .started:
                 if emit { out.append(.init(seq: e.seq, kind: .started, text: "\(title): run started.", final: false)) }
-            case .attemptStarted, .endCheck, .dispatched:
+            case .attemptStarted, .endCheck, .dispatched, .expertPlan:
                 break
             case .attemptFinished:
                 lastFinished = e

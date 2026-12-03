@@ -88,7 +88,7 @@ final class NetRunnerRunStore: ObservableObject {
 
     /// Owner verdict for the card awaiting a result; the run advances along the plan's links.
     func verdict(_ graph: NetRunnerGoalGraph, passed: Bool) {
-        guard let r = run(for: graph), r.state.pendingAttempt != nil else { return }
+        guard let r = run(for: graph), let pending = r.state.pendingAttempt, !dispatching.contains(pending) else { return }
         try? r.reconcile(.init(outcome: passed ? .success : .failure, evidence: passed ? "owner: passed" : "owner: failed"))
         if r.state.status == .running { _ = try? r.beginNextAttempt() }
         reportLog(graph)
@@ -118,11 +118,16 @@ final class NetRunnerRunStore: ObservableObject {
 
     // MARK: Build grants (standing approval for routine Build/Evaluate on one plan)
 
+    private static func grantBinding(_ graph: NetRunnerGoalGraph) -> String? {
+        guard let json = try? NetRunnerGraphRun.reviewGraphJSON(graph) else { return nil }
+        return AuthorityHash.hex(Data(json.utf8))
+    }
     func activeGrant(for graph: NetRunnerGoalGraph) -> AuthorityGrant? {
+        guard let graphHash = Self.grantBinding(graph) else { return nil }
         let now = Date()
         return (try? AuthorityRuntime.shared()?.store.all(AuthorityGrant.self))?
             .filter { $0.subject == graph.id.uuidString && $0.revokedAt == nil && $0.expiresAt > now
-                      && $0.endHash == NetRunnerGraphRun.endHash(graph) }
+                      && $0.endHash == graphHash }
             .max { $0.approvedAt < $1.approvedAt }
     }
 
@@ -133,13 +138,14 @@ final class NetRunnerRunStore: ObservableObject {
             notice[graph.id] = "Workspace must be an absolute path on the Mac and at least one command chosen."; return false
         }
         guard let authority = AuthorityRuntime.shared() else { notice[graph.id] = "Local Authority unavailable."; return false }
+        guard let graphHash = Self.grantBinding(graph) else { notice[graph.id] = "Graph too large for exact review."; return false }
         let grant = AuthorityGrant(id: "grant-" + UUID().uuidString.lowercased(), subject: graph.id.uuidString, title: graph.title,
                                    workspace: path, modes: ["build", "evaluate"], operations: operations,
-                                   endHash: NetRunnerGraphRun.endHash(graph), approvedBy: "owner", approvedAt: Date(),
+                                   endHash: graphHash, approvedBy: "owner", approvedAt: Date(),
                                    expiresAt: Date().addingTimeInterval(hours * 3600), revokedAt: nil)
         do { try await StellaAppLock.requireUnlocked() } catch { return false }
         guard await StellaNativeConsent.ask(title: "Allow Claude Code to build?", detail: grant.scopeSummary
-                + "\n\nCards in this plan may then edit code and run these commands in that workspace without asking each time. The Mac gateway must also list the workspace as build:.") else { return false }
+                + "\n\nThis grant is a workspace and command boundary, not permission to execute a card. Each build requires a returned specialist plan and separate exact owner approval. Any graph revision invalidates this grant. The Mac gateway must also list the workspace as build:.") else { return false }
         // Authorization is Face ID, not just a tap (spec: authorize with Face ID).
         guard await StellaAppLock.confirmWithBiometrics("Authorize Claude Code to build “\(graph.title)”.") else {
             notice[graph.id] = "Build not allowed: Face ID was not confirmed."; return false
@@ -169,11 +175,13 @@ final class NetRunnerRunStore: ObservableObject {
     func dispatchToClaude(_ graph: NetRunnerGoalGraph, resendUnknown: Bool = false, automatic: Bool = false) async -> DispatchOutcome {
         guard let r = run(for: graph), let pending = r.state.pendingAttempt,
               let node = r.graph.nodes.first(where: { $0.id == pending }), !dispatching.contains(pending) else { return .notSent }
-        if r.state.pendingDispatched && !resendUnknown {
-            notice[graph.id] = "This card was already sent and its result was lost. Check the Mac session in Multi-Terminal, then choose Passed or Failed, or Resend."
-            if automatic { reportOutcome(graph, .needsOwner, card: node.title, "its earlier result was lost; check Multi-Terminal, then choose Passed, Failed or Resend.") }
+        if r.state.pendingDispatched || resendUnknown {
+            notice[graph.id] = "This attempt has an unresolved dispatch. Inspect independent evidence in Multi-Terminal and reconcile the outcome; a repeat requires a new reviewed attempt."
+            if automatic { reportOutcome(graph, .needsOwner, card: node.title, "its earlier result was lost; independently reconcile before a new attempt.") }
             return .needsOwner
         }
+        dispatching.insert(pending)
+        defer { dispatching.remove(pending); revision += 1 }
         guard !NetRunnerNetworkPolicy.isolated else {
             notice[graph.id] = "Network isolation is on; the Mac session is an Extended environment. Nothing was sent."; return .notSent
         }
@@ -204,11 +212,73 @@ final class NetRunnerRunStore: ObservableObject {
         let wantedMode = node.role == .executor && node.kind == .middle ? "build" : "evaluate"
         let payloadHash = AuthorityHash.hex(Data(prompt.utf8))
         var mode = "plan", workdir: String? = nil, operations: [String] = []
+        var reviewedBuild: StellaCardReview?
+        var approvedBinding: StellaCardReviewBinding?
         if let grant = activeGrant(for: graph),
            (try? authority.gateway.coveringGrant(subject: graph.id.uuidString, workspace: grant.workspace, mode: wantedMode,
-                                                 operations: grant.operations, endHash: NetRunnerGraphRun.endHash(r.graph),
+                                                 operations: grant.operations, endHash: grant.endHash,
                                                  payloadHash: payloadHash, actor: "stella")) != nil {
             mode = wantedMode; workdir = grant.workspace; operations = grant.operations
+            if mode == "build" {
+                // The automatic traversal can reach a review boundary, never approve one.
+                if automatic {
+                    notice[graph.id] = "Build paused: request and review the expert's plan on the Board."
+                    reportOutcome(graph, .needsOwner, card: node.title, "specialist plan and exact owner approval required")
+                    return .needsOwner
+                }
+                do {
+                    let ticket = try StellaAppLock.sessionTicket()
+                    // Bind to the saved graph as well as the run snapshot. Re-check after every await.
+                    func binding() throws -> StellaCardReviewBinding {
+                        try StellaAppLock.validateTicket(ticket)
+                        guard !NetRunnerNetworkPolicy.isolated,
+                              let saved = try StellaWorkflowPlans.load().first(where: { $0.id == graph.id }), saved == r.graph,
+                              self.activeGrant(for: saved) == grant,
+                              NetRunnerAgentSessionStore.shared.sessions.contains(where: { $0.id == session.id && $0.macID == session.macID }),
+                              NetRunnerAgentSessionStore.pairedMac(id: session.macID)?.binding.macID == session.macID else { throw StellaWorkspaceError.stale }
+                        if try authority.gateway.checkLocal(capability: "plan.dispatch.claude-code", scope: graph.title + " / " + node.title, actor: "owner") != nil { throw StellaWorkspaceError.blocked }
+                        return try r.reviewBinding(sessionID: session.id, macID: session.macID, workspace: grant.workspace,
+                                                   operations: grant.operations, grantID: grant.id,
+                                                   policyRevision: authority.store.policyRevision, objective: prompt)
+                    }
+                    let before = try binding()
+                    if let proposal = r.latestExpertReview(), proposal.binding == before {
+                        guard proposal.executable else {
+                            notice[graph.id] = "Specialist reports \(proposal.plan.feasibility.rawValue). Ask Stella for the workspace review, discuss and revise the card before trying again."
+                            return .needsOwner
+                        }
+                        let exact = try proposal.executionPrompt(current: before)
+                        guard await StellaNativeConsent.ask(title: "Approve this exact reviewed build?", detail:
+                            "Mac: \(session.macName) [\(session.macID)]\nSession: \(session.id)\nWorkspace: \(grant.workspace)\nCommands: \(grant.operations.joined(separator: ", "))\n\n\(exact)") else {
+                            notice[graph.id] = "Build not approved. Discuss or revise the proposal in Stella."; return .needsOwner
+                        }
+                        guard try binding() == before else { throw StellaWorkspaceError.stale }
+                        guard try authority.gateway.coveringGrant(subject: graph.id.uuidString, workspace: grant.workspace, mode: "build",
+                            operations: grant.operations, endHash: grant.endHash, payloadHash: AuthorityHash.hex(Data(exact.utf8)), actor: "stella") != nil else { throw StellaWorkspaceError.blocked }
+                        reviewedBuild = proposal; approvedBinding = before
+                    } else {
+                        let planning = StellaCardReview.planningPrompt(before)
+                        guard await StellaNativeConsent.ask(title: "Request specialist plan (read-only)?", detail:
+                            "Mac: \(session.macName) [\(session.macID)]\nSession: \(session.id)\n\n\(planning)") else {
+                            notice[graph.id] = "Planning request cancelled."; return .needsOwner
+                        }
+                        guard try binding() == before else { throw StellaWorkspaceError.stale }
+                        let answer = try await NetRunnerAgentSessionStore.shared.send(session.id, prompt: planning, mode: "plan", workdir: grant.workspace)
+                        guard try binding() == before else { throw StellaWorkspaceError.stale }
+                        let proposal = StellaCardReview(binding: before, plan: try StellaCardExpertPlan.decode(answer))
+                        try r.recordExpertReview(proposal)
+                        notice[graph.id] = proposal.executable ? "Specialist proposal ready. Discuss it with Stella or read the full transcript; then review the exact build on the Board." : "Specialist reports \(proposal.plan.feasibility.rawValue). Discuss blockers with Stella; revise the card before execution."
+                        reportOutcome(graph, .needsOwner, card: node.title, notice[graph.id] ?? "Expert proposal returned.")
+                        return .needsOwner
+                    }
+                } catch {
+                    notice[graph.id] = "No build dispatched: specialist review unavailable or stale (\(error))."
+                    return .needsOwner
+                }
+            }
+        } else if wantedMode == "build" {
+            notice[graph.id] = "Build requires a current exact-graph workspace grant and specialist review. Read-only planning cannot pass a build card."
+            return .needsOwner
         } else if automatic {
             notice[graph.id] = "This card is not covered by the build permission (\(wantedMode)). Nothing was sent; send it yourself or renew the permission."
             reportOutcome(graph, .needsOwner, card: node.title, "the build permission does not cover this card (\(wantedMode)); approve the send on the Board or renew the permission.")
@@ -222,13 +292,20 @@ final class NetRunnerRunStore: ObservableObject {
             _ = try? authority.store.appendAudit(actor: "owner", subject: "dispatch:" + graph.id.uuidString, decision: "approved-plan", detail: payloadHash)
         }
         // Durable "sent" marker before anything leaves the phone; no marker, no send.
-        do { try r.markDispatched(note: "\(mode) \(payloadHash.prefix(12))\(resendUnknown ? " resend" : "")") }
-        catch { notice[graph.id] = "Run log could not be saved; nothing was sent."; return .notSent }
-        dispatching.insert(pending)
-        notice[graph.id] = "Sent to \(session.title) (\(mode)). Live transcript in Multi-Terminal."
-        defer { dispatching.remove(pending); revision += 1 }
+        let executionPrompt: String
         do {
-            let reply = try await NetRunnerAgentSessionStore.shared.send(session.id, prompt: prompt, mode: mode,
+            guard !r.state.pendingDispatched, r.state.pendingAttempt == pending else { throw StellaWorkspaceError.stale }
+            if mode == "build" {
+                guard let proposal = reviewedBuild, let binding = approvedBinding else { throw StellaWorkspaceError.blocked }
+                executionPrompt = try r.markReviewedDispatched(proposal, current: binding)
+            } else {
+                executionPrompt = prompt
+                try r.markDispatched(note: "\(mode) \(payloadHash.prefix(12))")
+            }
+        } catch { notice[graph.id] = "Run review or journal changed; nothing was sent."; return .notSent }
+        notice[graph.id] = "Dispatch recorded for \(session.title) (\(mode)); waiting for the executor response."
+        do {
+            let reply = try await NetRunnerAgentSessionStore.shared.send(session.id, prompt: executionPrompt, mode: mode,
                                                                           workdir: workdir, operations: operations)
             // Still the same attempt? The owner may have decided while Claude worked.
             guard r.state.pendingAttempt == pending else { notice[graph.id] = "Claude replied after the card was decided; reply kept in the transcript."; return .needsOwner }
@@ -324,6 +401,11 @@ final class NetRunnerRunStore: ObservableObject {
     }
 
     func stopAutomatic(_ graph: NetRunnerGoalGraph) { autoStopRequested.insert(graph.id) }
+    @discardableResult func stopAllAutomatic() -> Int {
+        let count = autoRunning.count
+        autoStopRequested.formUnion(autoRunning)
+        return count
+    }
 
     /// Keeps the old log next to the new one for the record.
     func archive(_ graphID: UUID) {
