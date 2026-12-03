@@ -250,6 +250,23 @@ struct PromptBuilder {
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// What NetRunner holds right now, as Stella's opening greeting read it from local state
+    /// (plans, runs, Mac pairing). Set by the UI; read for casual turns so "what is happening?"
+    /// is answered from real state instead of invented (12-02 J1 regression).
+    nonisolated(unsafe) static var liveStateNote: (text: String, at: Date)?
+
+    static func netRunnerContextTail(now: Date = Date()) -> String {
+        var tail = tr(
+            "\n\n你在 NetRunner 中能做的事: 在 Cyberdeck 看板上制定计划, 在已配对的 Mac 上让 Claude Code 执行 (Multi-Terminal 中可见), 运行和创建 Quickhack, 以及设备、内容和联网工具.",
+            "\n\nWhat you can do in NetRunner: make Cyberdeck plans on the Board, run them with Claude Code on the paired Mac (shown in Multi-Terminal), run and create Quickhacks, plus device, content and network tools.",
+            "\n\nNetRunner でできること: Cyberdeck ボードで計画を作る, ペアリングした Mac の Claude Code で実行する (Multi-Terminal に表示), Quickhack の実行と作成, 端末・コンテンツ・ネットワークのツール.")
+        if let note = liveStateNote {
+            let minutes = max(0, Int(now.timeIntervalSince(note.at) / 60))
+            tail += "\n[NetRunner state, read from this device \(minutes) min ago] " + note.text
+        }
+        return tail
+    }
+
     private static func lightweightTextSystemPrompt(systemPrompt: String?) -> String {
         // 策略: 完整暴露 SYSPROMPT + 强关闭 tool_call 指令尾缀.
         //
@@ -265,7 +282,7 @@ struct PromptBuilder {
         // 这是可接受的 trade-off (safety > persona style), 可通过在 SYSPROMPT.md
         // 第一段加 "禁止自称 Gemma" 进一步缓解.
         let rawBase = (systemPrompt ?? defaultSystemPrompt).trimmingCharacters(in: .whitespacesAndNewlines)
-        return rawBase + tr(
+        return rawBase + netRunnerContextTail() + tr(
             "\n\n【当前模式: 闲聊】本轮严禁输出 <tool_call>, 严禁提及 Skill / load_skill / 工具调用, 也不要复述 DEVICE_SKILLS / CONTENT_SKILLS / NETWORK_SKILLS 这类内部分类名. 上文所有 Skill 调用规则本轮一律不适用. 回答语言跟随用户当轮输入, 默认简洁. 自我介绍或说明能力时, 用自然短段回答, 不要写成 README、编号清单或系统说明书. 除非用户明确要求拼音、发音、翻译或语言学习, 否则不要附加拼音、罗马音、英文发音或括号解释.",
             "\n\n[Current mode: casual chat] This turn: do NOT emit <tool_call>, do NOT mention Skill / load_skill / tool invocation, and do NOT repeat internal category names such as DEVICE_SKILLS, CONTENT_SKILLS, or NETWORK_SKILLS. All Skill invocation rules above do not apply this turn. Reply in the same language the user used this turn, concise by default. When introducing yourself or explaining capabilities, use short natural prose, not a README, numbered list, or system manual. Unless the user explicitly asks for pinyin, pronunciation, translation, or language learning help, do not add pinyin, romanization, pronunciation guides, or parenthetical language notes.",
             "\n\n【現在のモード: 雑談】今回は <tool_call> を絶対に出力せず, Skill / load_skill / ツール呼び出しに言及せず, DEVICE_SKILLS / CONTENT_SKILLS / NETWORK_SKILLS のような内部カテゴリ名も復唱しないでください. 上記の Skill 呼び出しルールは今回いっさい適用されません. 回答はユーザーが今回使った言語に合わせ, 既定では簡潔に. 自己紹介や能力の説明をするときは, README や番号付きリスト, システム仕様書のようにせず, 自然な短い文章で答えてください. ユーザーが明示的にピンイン・発音・翻訳・語学学習を求めていない限り, ピンイン・ローマ字・英語の発音・かっこ書きの注釈を付け足さないでください."

@@ -8,20 +8,44 @@ import XCTest
 ///
 /// Needs: this simulator paired with the NetRunner Gateway (PairMacTests, approved by the owner)
 /// and the disposable project listed as `build:<path>` in the gateway's Claude Code settings.
-/// The project path comes from NR_J7_PROJECT (default ~/code/netrunner-sandbox/j7-tasklib).
+/// The objective comes from NR_J7_OBJECTIVE (tasklib by default, or textstats).
 /// The runner verifies the result independently afterwards (`swift test` in that project).
+/// One engineering objective for J7. Each runs in its own disposable package inside the
+/// founder-authorized build workspace (j7-tasklib), so no new gateway entry is needed.
+struct J7Objective {
+    let name: String, project: String, prompt: (String) -> String, editedCard: String
+    static let root = "/Users/quincyj/code/netrunner-sandbox/j7-tasklib"
+
+    static let tasklib = J7Objective(
+        name: "Task Library", project: root,
+        prompt: { title in "Make a Cyberdeck plan called \(title). Start: the Swift package at \(root) has failing tests. Steps: implement TaskStore add, then implement complete and open. Evaluation: swift test passes in that package. Done when: swift test passes with no failures." },
+        editedCard: "Implement TaskStore.add: ids start at 1, refuse blank titles")
+
+    /// The evaluation card carries a rule the build cards never see (case and punctuation
+    /// ignored): a naive first build should fail evaluation and be corrected on a loop back.
+    static let textstats = J7Objective(
+        name: "Text Stats", project: root + "/objectives/textstats",
+        prompt: { title in "Make a Cyberdeck plan called \(title). Start: the Swift package at \(root)/objectives/textstats has failing tests. Steps: implement wordCount, then implement topWords. Evaluation: swift test passes, and words are compared ignoring case and punctuation, so 'Hello,' and 'hello' are the same word. Done when: the independent evaluation passes." },
+        editedCard: "Implement TextStats.wordCount: split on whitespace, empty text is 0")
+
+    /// TEST_RUNNER_NR_J7_OBJECTIVE on the xcodebuild side arrives here as NR_J7_OBJECTIVE.
+    static var selected: J7Objective {
+        ProcessInfo.processInfo.environment["NR_J7_OBJECTIVE"] == "textstats" ? textstats : tasklib
+    }
+}
+
 final class GoldenJourney7EngineeringTests: NRJourney {
     func testEngineeringJourney() {
-        let project = ProcessInfo.processInfo.environment["NR_J7_PROJECT"]
-            ?? "/Users/quincyj/code/netrunner-sandbox/j7-tasklib"
+        let objective = J7Objective.selected
+        let project = objective.project
         launch(["-NRNewConversation", "YES", "-netrunner.quickhack.enabled", "YES"])
         unlock()
         waitIdle(300)
         let stamp = Int(Date().timeIntervalSince1970) % 100000
-        let title = "Task Library \(stamp)"
+        let title = "\(objective.name) \(stamp)"
 
         // 1. Objective to Stella; the plan opens on the Board by itself.
-        let (reply, _, total) = ask("Make a Cyberdeck plan called \(title). Start: the Swift package at \(project) has failing tests. Steps: implement TaskStore add, then implement complete and open. Evaluation: swift test passes in that package. Done when: swift test passes with no failures.", timeout: 300)
+        let (reply, _, total) = ask(objective.prompt(title), timeout: 300)
         log.append(String(format: "plan turn %.1fs: %@", total, String(reply.prefix(160))))
         let column = app.descendants(matching: .any).matching(identifier: "board.column." + title).firstMatch
         XCTAssertTrue(column.waitForExistence(timeout: 40), "the plan opened on the Board without navigation")
@@ -33,7 +57,7 @@ final class GoldenJourney7EngineeringTests: NRJourney {
         mics.element(boundBy: 1).tap()
         let save = app.buttons["card.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
-        let edited = "Implement TaskStore.add: ids start at 1, refuse blank titles"
+        let edited = objective.editedCard
         provide(edited)
         // The pasted text reaches the draft asynchronously; tap Save once it is enabled (run 4).
         let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: save)

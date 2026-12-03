@@ -237,6 +237,7 @@ struct NRGreetingCard: View {
                                     previousUnlock: previousUnlock, quickhackEnabled: quickhackEnabled)
         guard (try? StellaAppLock.validateTicket(ticket)) != nil else { facts = nil; return }
         facts = next
+        PromptBuilder.liveStateNote = (NRGreeting.sentence(next), Date())
     }
 
     private func itemButton(_ item: NRGreetingItem) -> some View {

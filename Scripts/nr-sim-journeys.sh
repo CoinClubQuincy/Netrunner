@@ -57,6 +57,7 @@ for t in "$@"; do ONLY+=(-only-testing:NetRunnerUITests/$t); done
 # No names: every journey (the whole UI test target).
 [ ${#ONLY[@]} -eq 0 ] && ONLY=(-only-testing:NetRunnerUITests)
 echo "running journeys…"
+[ -n "${NR_J7_OBJECTIVE:-}" ] && export TEST_RUNNER_NR_J7_OBJECTIVE=$NR_J7_OBJECTIVE
 xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
   -destination "id=$UDID" -derivedDataPath $DD -resultBundlePath $OUT/result.xcresult \
   test-without-building ${ONLY[@]} > $OUT/test.log 2>&1
@@ -64,10 +65,22 @@ STATUS=$?
 xcrun xcresulttool export attachments --path $OUT/result.xcresult --output-path $OUT/attachments >/dev/null 2>&1
 xcrun simctl spawn $UDID cat "$DOCS/nr-perf.log" > $OUT/nr-perf.log 2>/dev/null || cp "$DOCS/nr-perf.log" $OUT/ 2>/dev/null
 # J7 independent verification: the engineering result is checked outside the app.
+# NR_J7_OBJECTIVE=textstats selects objective 2 (xcodebuild hands TEST_RUNNER_* to the test).
 if [[ " $* " == *GoldenJourney7* ]]; then
-  J7=${NR_J7_PROJECT:-$HOME/code/netrunner-sandbox/j7-tasklib}
-  ( cd $J7 && git log --oneline -5 && git status --short && swift test ) > $OUT/j7-independent-verify.log 2>&1
+  J7ROOT=$HOME/code/netrunner-sandbox/j7-tasklib
+  J7=$J7ROOT; [ "${NR_J7_OBJECTIVE:-}" = textstats ] && J7=$J7ROOT/objectives/textstats
+  echo "objective: ${NR_J7_OBJECTIVE:-tasklib} ($J7)" > $OUT/j7-independent-verify.log
+  ( cd $J7 && git log --oneline -3 && git status --short . && swift test ) >> $OUT/j7-independent-verify.log 2>&1
   echo "J7 independent swift test exit: $?" | tee -a $OUT/j7-independent-verify.log
+  # Objective 2's evaluation-only rule, checked with a test kept outside the project.
+  HIDDEN=$HOME/code/netrunner-sandbox/j7-hidden/${NR_J7_OBJECTIVE:-none}
+  if [ -d "$HIDDEN" ]; then
+    cp $HIDDEN/*.swift $J7/Tests/*Tests/
+    ( cd $J7 && swift test ) > $OUT/j7-hidden-rule.log 2>&1
+    echo "J7 hidden rule test exit: $?" | tee -a $OUT/j7-independent-verify.log
+    for f in $HIDDEN/*.swift; do rm -f $J7/Tests/*Tests/$(basename $f); done
+  fi
+  ( cd $J7 && git diff . > $OUT/j7-claude-edit.diff )
   rm -rf $J7/.build
 fi
 # Model-lane evidence: golden reports, raw model outputs and the last prompt (debug simulator).

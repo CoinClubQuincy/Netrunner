@@ -839,6 +839,12 @@ private struct NRPlanBoard: View {
                 }
                 .defaultScrollAnchor(.leading)
                 .onAppear { if let selection { proxy.scrollTo(selection, anchor: .leading) } }
+                // The Board can already be on screen (or kept alive) when Stella or the
+                // greeting opens a plan; bring that column into view then too (12-02 J6).
+                .onChange(of: selection) { _, new in
+                    guard let new else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(new, anchor: .leading) }
+                }
             }
         }
     }
