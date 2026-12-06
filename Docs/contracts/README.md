@@ -1,12 +1,12 @@
 # Shared contracts
 
-NetRunner runs on more than one device. The phone (Swift) and NetRunner Desktop (TypeScript and Rust) must read and write the same data and follow the same rules. This directory holds the parts of those contracts that can be checked by machine.
+NetRunner runs on more than one device. The iPhone (Swift), NetRunner Desktop (TypeScript and Rust) and the Android client (Kotlin) must read and write the same data and follow the same rules. This directory holds the parts of those contracts that can be checked by machine.
 
-| Contract | Phone | Desktop | Checked by |
-| --- | --- | --- | --- |
-| Planning graph | [`Tools/NetRunnerGoalGraph.swift`](../../Tools/NetRunnerGoalGraph.swift) | [`Desktop/src/contracts/graph.ts`](../../Desktop/src/contracts/graph.ts) | [`fixtures/`](fixtures), on both sides |
-| Gateway session turns | [`ClaudeCodeProvider.swift`](../../MacGateway/Sources/PhoneClawGateway/ClaudeCodeProvider.swift), [`NetRunnerAgentSessions.swift`](../../Tools/NetRunnerAgentSessions.swift) | [`Desktop/src/contracts/session.ts`](../../Desktop/src/contracts/session.ts) | Desktop unit tests |
-| ARC observations and transport | [`Tools/ArcBridge.swift`](../../Tools/ArcBridge.swift) | [`Desktop/src/contracts/arc.ts`](../../Desktop/src/contracts/arc.ts), [`endpoints.rs`](../../Desktop/src-tauri/src/endpoints.rs) | Desktop tests read the observation list out of the Swift source |
+| Contract | Phone | Desktop | Android | Checked by |
+| --- | --- | --- | --- | --- |
+| Planning graph | [`Tools/NetRunnerGoalGraph.swift`](../../Tools/NetRunnerGoalGraph.swift) | [`Desktop/src/contracts/graph.ts`](../../Desktop/src/contracts/graph.ts) | [`GoalGraph.kt`](../../Android/contracts/src/main/kotlin/io/github/coinclubquincy/netrunner/contracts/GoalGraph.kt) | [`fixtures/`](fixtures), on every side |
+| Gateway session turns | [`ClaudeCodeProvider.swift`](../../MacGateway/Sources/PhoneClawGateway/ClaudeCodeProvider.swift), [`NetRunnerAgentSessions.swift`](../../Tools/NetRunnerAgentSessions.swift) | [`Desktop/src/contracts/session.ts`](../../Desktop/src/contracts/session.ts) | [`GatewaySession.kt`](../../Android/contracts/src/main/kotlin/io/github/coinclubquincy/netrunner/contracts/GatewaySession.kt) | Desktop and Android unit tests |
+| ARC observations and transport | [`Tools/ArcBridge.swift`](../../Tools/ArcBridge.swift) | [`Desktop/src/contracts/arc.ts`](../../Desktop/src/contracts/arc.ts), [`endpoints.rs`](../../Desktop/src-tauri/src/endpoints.rs) | not yet | Desktop tests read the observation list out of the Swift source |
 
 ## Planning graph
 
@@ -27,21 +27,22 @@ Ids are UUIDs. Swift writes them in upper case; both sides read either case.
 
 ### Fixtures
 
-Each file in [`fixtures/`](fixtures) is a complete graph. If its name starts with `valid-`, the graph must decode and validate on both sides. If it starts with `invalid-`, it must be refused on both sides, either at decoding or at validation.
+Each file in [`fixtures/`](fixtures) is a complete graph. If its name starts with `valid-`, the graph must decode and validate on every side. If it starts with `invalid-`, it must be refused on every side, either at decoding or at validation.
 
 | Side | Test | Run with |
 | --- | --- | --- |
 | Phone | [`Tests/NetRunnerStandalone/NetRunnerGraphContractFixtureTests.swift`](../../Tests/NetRunnerStandalone/NetRunnerGraphContractFixtureTests.swift) | `python3 Scripts/netrunner_preflight.py --swift-tests` |
 | Desktop | [`Desktop/src/contracts/graph.test.ts`](../../Desktop/src/contracts/graph.test.ts) | `cd Desktop && pnpm test` |
+| Android | [`GoalGraphContractTest.kt`](../../Android/contracts/src/test/kotlin/io/github/coinclubquincy/netrunner/contracts/GoalGraphContractTest.kt) | `gradle -p Android :contracts:test` |
 
-Both suites read the directory, so a new fixture is picked up automatically. Both CI workflows run them.
+Every suite reads the directory, so a new fixture is picked up automatically. All three CI workflows run them.
 
 ### Changing the contract
 
-1. Change the Swift source and the TypeScript port in the same pull request.
+1. Change the Swift source, the TypeScript port and the Kotlin port in the same pull request.
 2. Add a fixture that pins the new behaviour. Use a `valid-` fixture for something newly allowed and an `invalid-` one for something newly refused.
 3. Update the schema if a field, value or limit changed.
-4. Run both test commands above.
+4. Run all three test commands above.
 
 A rule that only one side enforces is a bug: one device would accept a plan the other refuses.
 

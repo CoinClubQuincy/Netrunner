@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A hexagon (the Quickhack shape) around a terminal cursor, on the 108dp adaptive canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFF34B65" android:strokeWidth="4" android:fillColor="#00000000"
+        android:strokeLineJoin="round"
+        android:pathData="M54,30 L74.8,42 L74.8,66 L54,78 L33.2,66 L33.2,42 Z" />
+    <path android:fillColor="#FFECEDF0" android:pathData="M45,47 L53,54 L45,61 L42.5,58.5 L48,54 L42.5,49.5 Z" />
+    <path android:fillColor="#FFECEDF0" android:pathData="M55,59 L66,59 L66,62.5 L55,62.5 Z" />
+</vector>
