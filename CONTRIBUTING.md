@@ -1,39 +1,54 @@
-# Contributing to PhoneClaw
+# Contributing to NetRunner
 
-Thanks for your interest in the project. Contributions of all kinds are welcome — bug reports, documentation fixes, and code.
+Thanks for helping. NetRunner is pre-release, and its main rule is that nothing is called done without evidence. Contributions should keep it that way.
 
-## Building from source
+## Before you start
 
-Requirements (from the [README](README.md)):
+1. Read the [master roadmap](Docs/NETRUNNER_MASTER_ROADMAP.md). It is the single execution queue: the next task is the first unresolved dependency, not the next row.
+2. Read the [acceptance ledger](Docs/NETRUNNER_ACCEPTANCE_LEDGER.md) to see what is proven and at what level (SOURCE, UNIT, SIMULATOR, FIXTURE, DEVICE, LIVE).
+3. For anything beyond a small fix, open an issue first. The runtime has tight memory and threading limits on device, and the Authority's guarantees are easy to weaken by accident.
 
-- macOS + Xcode 16 or later
-- iOS 17.0 or later
-- CocoaPods
-- A real device with a developer account (Apple ID)
+## Building
+
+Requirements: macOS 26 with Xcode 26.6, CocoaPods 1.16.2, Git LFS, and an iPhone on iOS 17+ for device runs.
 
 ```bash
-git clone https://github.com/kellyvv/PhoneClaw.git
-cd PhoneClaw
-pod install
+git clone https://github.com/CoinClubQuincy/Netrunner.git
+cd Netrunner
+git lfs pull
+pod install --deployment
+open PhoneClaw.xcworkspace
 ```
 
-Open `PhoneClaw.xcworkspace` in Xcode and build for a **physical iPhone** (`-destination 'generic/platform=iOS'` when using `xcodebuild`). The iOS Simulator is not a supported build destination: the bundled `Frameworks/piper_plus.xcframework` (as well as `sherpa-onnx.xcframework` and `onnxruntime.xcframework`) ships only an `ios-arm64` device slice, so simulator builds fail to link.
+Build for a physical iPhone. Some bundled frameworks (`piper_plus`, `sherpa-onnx`, `onnxruntime`) ship only an `ios-arm64` device slice, so a full simulator link is not a supported destination. The unsigned build that CI runs is `python3 Scripts/netrunner_preflight.py --xcode-build`.
 
-## Filing issues
+## Testing
 
-Please open issues at <https://github.com/kellyvv/PhoneClaw/issues>. For bugs, include:
+Run all three before opening a pull request:
 
-- Device model (e.g. iPhone 15 Pro)
-- iOS version
-- TestFlight build number (shown in TestFlight, or in the app's settings)
-- Which model was in use (Gemma 4 E2B / E4B, MiniCPM-V 4.6, or a remote Mac Gateway model)
-- Steps to reproduce, and whether LIVE mode or LiveLand was involved
+```bash
+python3 Scripts/netrunner_preflight.py --swift-tests
+(cd Tests && swift test)
+(cd MacGateway && swift test)
+```
 
-There is a bug report form in the issue tracker that walks through these fields.
+Changes to `Authority/`, the plan runner or anything that dispatches an action need tests for the failure paths too: wrong account, changed payload, stale policy, restart, duplicate submission and provider failure. Use fixtures; never send real messages or touch real accounts in tests.
+
+## Recording evidence
+
+If your change moves a roadmap item, update the ledger row with the exact commit, the evidence level you actually reached, and what is still open. A mock or fixture result is never recorded as DEVICE or LIVE. Partial work stays unchecked in the roadmap.
 
 ## Pull requests
 
-PRs are welcome. For anything beyond a small fix, please open an issue first to discuss the change — the runtime has tight memory and threading constraints on device, and early discussion avoids wasted work. Keep changes focused and describe how you tested them (device model and build configuration).
+- Keep each pull request to one concern and describe how you tested it (device model, OS, build configuration).
+- Do not add credentials, private hostnames, personal data or operational records; this repository is public.
+- Do not weaken an approval binding, an end condition or a fail-closed default to make a test pass.
+
+## Reporting issues
+
+Open issues at <https://github.com/CoinClubQuincy/Netrunner/issues>. Include the device and iOS version, the commit you built, which model was in use, and steps to reproduce. Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
+Issues with PhoneClaw itself (the upstream project) belong at <https://github.com/kellyvv/PhoneClaw/issues>.
 
 ## Code of conduct
 

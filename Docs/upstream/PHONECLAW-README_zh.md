@@ -1,6 +1,8 @@
+> **存档的上游文档。** 这是 NetRunner 所基于的 Apache-2.0 项目 [PhoneClaw](https://github.com/kellyvv/PhoneClaw) 的原始 README，保留用于署名与参考。NetRunner 本身请参阅 [NetRunner README](../../README.md)（英文）。下文中的 TestFlight 与发布链接属于 PhoneClaw，而非 NetRunner。
+
 <div align="center">
 
-![banner](assets/banner.jpg)
+![banner](../../assets/banner.jpg)
 
 把手机变成本地 AI Agent 运行时。
 
@@ -8,7 +10,7 @@
 ![iOS](https://img.shields.io/badge/iOS-17%2B-blue?style=flat-square)
 ![License](https://img.shields.io/badge/License-Apache%202.0-green?style=flat-square)
 
-[官网](https://kellyvv.github.io/PhoneClaw/zh/) · [TestFlight](https://testflight.apple.com/join/YuUSwq78) · [English](README.md) · [报告问题](https://github.com/kellyvv/phoneclaw/issues) · [功能建议](https://github.com/kellyvv/phoneclaw/issues)
+[官网](https://kellyvv.github.io/PhoneClaw/zh/) · [TestFlight](https://testflight.apple.com/join/YuUSwq78) · [English](PHONECLAW-README.md) · [报告问题](https://github.com/kellyvv/phoneclaw/issues) · [功能建议](https://github.com/kellyvv/phoneclaw/issues)
 
 </div>
 
@@ -166,10 +168,10 @@ PhoneClaw 是面向手机和端侧设备的本地 AI Agent 框架。它在设备
 
 ## 技术文章
 
-- [On-device Gemma on iPhone](Docs/ON_DEVICE_GEMMA.md)
-- [PhoneClaw Skill System](Docs/SKILL_SYSTEM.md)
-- [iOS Memory and Context Limits](Docs/IOS_MEMORY_LIMITS.md)
-- [Promotion Kit](Docs/PROMOTION_KIT.md)
+- [On-device Gemma on iPhone](../ON_DEVICE_GEMMA.md)
+- [PhoneClaw Skill System](../SKILL_SYSTEM.md)
+- [iOS Memory and Context Limits](../IOS_MEMORY_LIMITS.md)
+- [Promotion Kit](../PROMOTION_KIT.md)
 
 ## 内置 Skill 示例
 

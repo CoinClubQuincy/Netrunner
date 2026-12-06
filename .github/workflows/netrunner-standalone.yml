@@ -4,15 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - verification/standalone-ci
-      - feat/graph-command-center
-      - feat/arc-integration
-      - verification/device-release-candidate
+      - main
       - device/ios27-sdk-fence
   pull_request:
     branches:
-      - verification/standalone-ci
-      - feat/arc-integration
       - main
       - device/ios27-sdk-fence
 
