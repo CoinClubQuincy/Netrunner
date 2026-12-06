@@ -57,7 +57,9 @@ jobs:
           lfs: true
       - name: Inspect build environment
         run: |
+          test -d "$DEVELOPER_DIR"
           xcodebuild -version
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
           swiftc --version
           pod --version
           xcodebuild -showsdks
