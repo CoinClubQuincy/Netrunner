@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose: the same near-black surface as NetRunner Desktop (its bg token). -->
+    <style name="Theme.NetRunner" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nr_bg</item>
+        <item name="android:statusBarColor">@color/nr_bg</item>
+        <item name="android:navigationBarColor">@color/nr_bg</item>
+    </style>
+</resources>

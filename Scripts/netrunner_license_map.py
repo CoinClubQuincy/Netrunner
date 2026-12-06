@@ -30,8 +30,9 @@ KINDS = {"cpal", "cpal-replaced", "other"}
 PHRASE = "NetRunner — Developed by R. Quincy Jones."
 COPYRIGHT = "Copyright (c) 2026 R. Quincy Jones"
 URL = "https://github.com/CoinClubQuincy/Netrunner"
-# Files that must state the attribution verbatim. Desktop/ is checked when present.
-ATTRIBUTION_SOURCES = ["NOTICE", "UI/NetRunnerLockTerminal.swift", "Desktop/src/lib/attribution.ts"]
+# Files that must state the attribution verbatim. Desktop/ and Android/ are checked when present.
+ATTRIBUTION_SOURCES = ["NOTICE", "UI/NetRunnerLockTerminal.swift", "Desktop/src/lib/attribution.ts",
+                       "Android/app/src/main/kotlin/io/github/coinclubquincy/netrunner/Attribution.kt"]
 
 
 def git(*args: str) -> str:
@@ -96,7 +97,7 @@ def check() -> list[str]:
 
     for name in ATTRIBUTION_SOURCES:
         f = ROOT / name
-        if name.startswith("Desktop/") and not (ROOT / "Desktop").exists():
+        if name.split("/")[0] in ("Desktop", "Android") and not (ROOT / name.split("/")[0]).exists():
             continue
         text = f.read_text(encoding="utf-8") if f.exists() else ""
         for value in (PHRASE, COPYRIGHT, URL):

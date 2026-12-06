@@ -15,6 +15,7 @@ cpal Wearables/**
 cpal UITests/**
 cpal Tests/NetRunnerStandalone/**
 cpal Desktop/**
+cpal Android/**
 cpal Docs/contracts/**
 cpal Docs/explore/**
 
@@ -30,6 +31,7 @@ cpal Scripts/netrunner_license_map.py
 
 # Individual files
 cpal .github/workflows/netrunner-desktop.yml
+cpal .github/workflows/netrunner-android.yml
 cpal .github/workflows/netrunner-standalone.yml
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
