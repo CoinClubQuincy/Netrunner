@@ -30,6 +30,10 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          # Full history: the license check compares files against the PhoneClaw fork point.
+          fetch-depth: 0
+      - name: License map (PhoneClaw Apache-2.0 vs NetRunner CPAL-1.0)
+        run: python3 Scripts/netrunner_license_map.py --check
       - name: Toolchain
         run: |
           python3 --version
