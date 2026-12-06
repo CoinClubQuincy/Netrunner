@@ -62,6 +62,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .topbar .sub { color: var(--muted); font-size: 13px; }
 .topbar .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .view { flex: 1; min-height: 0; display: flex; }
+.credit { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 7px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.credit strong { color: var(--text); font-weight: 600; }
+.credit .sel { user-select: text; }
 
 /* ---- primitives ------------------------------------------------------------------- */
 .btn {

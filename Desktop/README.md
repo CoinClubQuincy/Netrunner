@@ -299,4 +299,4 @@ Desktop/
 └── package.json
 ```
 
-Licensed under Apache-2.0, like the rest of NetRunner.
+NetRunner Desktop is NetRunner original work, licensed under the [Common Public Attribution License 1.0](../LICENSES/CPAL-1.0.txt) (CPAL-1.0). Applications that include it must show "NetRunner — Developed by R. Quincy Jones." with a link to the repository when they launch; the app does this in its status line. It contains no PhoneClaw code. See [LICENSING.md](../LICENSING.md).

@@ -5,6 +5,7 @@ import { MultiTerminal } from "./views/MultiTerminal";
 import { CyberdeckMap } from "./views/CyberdeckMap";
 import { Connections } from "./views/Connections";
 import { Icons } from "./components/ui";
+import { ATTRIBUTION } from "./lib/attribution";
 
 type View = "stella" | "terminal" | "map" | "connections";
 
@@ -41,8 +42,11 @@ export function App() {
 
   if (!ready) {
     return (
-      <div className="empty" style={{ height: "100%", display: "grid", placeItems: "center" }}>
-        <span className="muted">Loading NetRunner…</span>
+      <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+        <div className="empty" style={{ flex: 1, display: "grid", placeItems: "center" }}>
+          <span className="muted">Loading NetRunner…</span>
+        </div>
+        <Credit />
       </div>
     );
   }
@@ -95,7 +99,20 @@ export function App() {
           {view === "map" && <CyberdeckMap graphId={graphId ?? graphs[0]?.id} onSelectGraph={setGraphId} />}
           {view === "connections" && <Connections />}
         </div>
+        <Credit />
       </main>
     </div>
+  );
+}
+
+/** CPAL-1.0 Exhibit B attribution, visible from launch (see lib/attribution.ts). */
+function Credit() {
+  return (
+    <footer className="credit" aria-label="Attribution">
+      <strong>{ATTRIBUTION.phrase}</strong>
+      <span>{ATTRIBUTION.copyright}</span>
+      <span className="sel">{ATTRIBUTION.url}</span>
+      <span>{ATTRIBUTION.license}</span>
+    </footer>
   );
 }

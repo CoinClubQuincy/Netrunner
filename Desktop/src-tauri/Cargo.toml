@@ -3,7 +3,7 @@ name = "netrunner-desktop"
 version = "0.1.0"
 description = "NetRunner Desktop: Stella Chat, Multi-Terminal and Cyberdeck Map on Windows, macOS and Linux"
 authors = ["NetRunner contributors"]
-license = "Apache-2.0"
+license = "CPAL-1.0"
 edition = "2021"
 rust-version = "1.77.2"
 

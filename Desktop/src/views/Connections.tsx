@@ -3,6 +3,7 @@ import { nowIso, useApp, type Gateway } from "../lib/state";
 import type { ModelInfo } from "../lib/backend";
 import { ARC_OBSERVATIONS, arcEndpointProblem, arcPath, arcTokenProblem } from "../contracts/arc";
 import { relativeTime } from "../components/ui";
+import { ATTRIBUTION } from "../lib/attribution";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -359,8 +360,13 @@ function About() {
           <dd>{backend?.mode === "demo" ? "Browser preview with demo data" : "Desktop app"}</dd>
           <dt>Data</dt>
           <dd>Plans, sessions and the conversation are stored on this computer. Credentials are in the system credential store.</dd>
-          <dt>Licence</dt>
-          <dd>Apache-2.0</dd>
+          <dt>Developer</dt>
+          <dd>{ATTRIBUTION.phrase}</dd>
+          <dt>License</dt>
+          <dd>
+            {ATTRIBUTION.license}, {ATTRIBUTION.copyright}. Source: <span style={{ userSelect: "text" }}>{ATTRIBUTION.url}</span>. Apps that include this
+            code must show this credit when they launch; see LICENSING.md.
+          </dd>
         </dl>
         <p className="faint" style={{ margin: 0, fontSize: 12 }}>
           The phone is the authority for NetRunner: its local Authority approves consequential actions. This desktop edits plans locally, runs
