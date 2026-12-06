@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window. NetRunner's own commands are listed in src/lib.rs; no filesystem, shell or opener plugin is granted to the web view.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
