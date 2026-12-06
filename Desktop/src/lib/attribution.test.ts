@@ -21,8 +21,8 @@ describe("CPAL-1.0 attribution", () => {
 
   it("is shown by the app shell from launch and declared in package metadata", () => {
     const app = read("Desktop/src/App.tsx");
-    // Once on the loading screen and once in the shell, so it is never absent.
-    expect(app.split("<Credit />").length - 1).toBe(2);
+    // On the loading screen, in the shell and in Explore Mode, so it is never absent.
+    expect(app.split("<Credit />").length - 1).toBe(3);
     expect(JSON.parse(read("Desktop/package.json")).license).toBe("CPAL-1.0");
     expect(read("Desktop/src-tauri/Cargo.toml")).toContain('license = "CPAL-1.0"');
     expect(JSON.parse(read("Desktop/src-tauri/tauri.conf.json")).bundle.copyright).toContain(ATTRIBUTION.copyright);

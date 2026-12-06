@@ -16,6 +16,7 @@ cpal UITests/**
 cpal Tests/NetRunnerStandalone/**
 cpal Desktop/**
 cpal Docs/contracts/**
+cpal Docs/explore/**
 
 # Replaced artwork at a PhoneClaw path (NetRunner's own icon, commit 209d8a4)
 cpal-replaced Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png

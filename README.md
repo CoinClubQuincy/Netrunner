@@ -189,7 +189,7 @@ bash install-login-agent.sh --remove
 
 [`Desktop/`](Desktop) is NetRunner on Windows, macOS and Linux: Stella Chat, Multi-Terminal and Cyberdeck Map in a Tauri app. It edits plans on a larger screen, runs Claude Code sessions on a paired Mac (build turns need approval of the exact request) and reads ARC without changing it. The phone remains the authority for identities, rules and consequential actions. Plans use the same contract on both devices; the [shared fixtures](Docs/contracts) are tested by the Swift code and the desktop alike.
 
-Installers are built by CI for every change; see the [desktop README](Desktop/README.md) for downloads, the security model and building from source.
+Installers are built by CI for every change; see the [desktop README](Desktop/README.md) for downloads, the security model and building from source. New to NetRunner? The desktop's [Explore Mode](Docs/explore/README.md) is a simulated, guided tour of everything above, with nothing to set up and nothing sent anywhere.
 
 ## Connecting to ARC
 

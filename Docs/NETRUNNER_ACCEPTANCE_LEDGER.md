@@ -37,6 +37,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M4, A07/A09 live, ARC adapter | ARC | BLOCKED | — | — | **Owner: ARC authorization hold** |
 | M9 | Mac/Duo/Watch/Eyes/Ears | BLOCKED | — | — | hardware + owner |
 | M9.02 | NetRunner Desktop (Windows, macOS, Linux): Stella Chat, Multi-Terminal, Cyberdeck Map, read-only ARC | UNIT | 7966a1c | 51 desktop tests incl. 18 plan fixtures shared with Swift; CI run 47704702537: `cargo test` + unsigned installers on all three OSes; demo-backend walkthrough in the browser preview | owner acceptance of installed app; live gateway session; signing/notarisation; universal macOS build |
+| M9.03 | Explore Mode in NetRunner Desktop: simulated guided tour (tour, Stella, Cyberdeck, Terminal, devices, architecture, privacy, workflows, glossary) | UNIT | (this branch) | isolation test (no backend/state/Tauri/network imports), content and simulation tests; browser preview: every chapter exercised with zero network requests | owner walkthrough; screen-reader review; CI on all three platforms |
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
 ## Verification commands (all green at this commit)

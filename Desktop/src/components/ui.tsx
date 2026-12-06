@@ -48,6 +48,12 @@ export const Icons = {
     </>,
   ),
   plug: icon(<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21" />),
+  compass: icon(
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M15.5 8.5l-2 5-5 2 2-5z" />
+    </>,
+  ),
   info: icon(
     <>
       <circle cx="12" cy="12" r="9" />
