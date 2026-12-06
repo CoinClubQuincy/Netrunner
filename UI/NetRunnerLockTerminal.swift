@@ -195,6 +195,8 @@ struct NetRunnerLockTerminal: View {
             .opacity(lock.authenticating ? 0.5 : 1)
             .accessibilityLabel("Authenticate with \(lock.method)")
 
+            NetRunnerAttributionFooter()
+                .padding(.top, 14)
         }
         .padding(.horizontal, 24)
         .padding(.top, 18)
@@ -289,5 +291,35 @@ struct NetRunnerLockTerminal: View {
         case .wait: return Theme.textSecondary
         case .info: return Theme.textSecondary
         }
+    }
+}
+
+/// Attribution Information required by Exhibit B of the CPAL-1.0 license that covers
+/// NetRunner's original files (LICENSES/CPAL-1.0.txt). Section 14 requires a prominent display
+/// when the app launches or a session starts, so it sits on the lock screen, which appears at
+/// every launch and every return from the background. Keep it identical to Exhibit B;
+/// Scripts/netrunner_license_map.py checks it. PhoneClaw is credited alongside.
+enum NetRunnerAttribution {
+    static let phrase = "NetRunner — Developed by R. Quincy Jones."
+    static let copyright = "Copyright (c) 2026 R. Quincy Jones"
+    static let url = "https://github.com/CoinClubQuincy/Netrunner"
+    static let upstream = "Based on PhoneClaw by kellyvv (Apache-2.0)"
+}
+
+struct NetRunnerAttributionFooter: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(NetRunnerAttribution.phrase)
+                .foregroundStyle(Theme.textPrimary)
+            Text(NetRunnerAttribution.copyright + " · CPAL-1.0")
+            Text(NetRunnerAttribution.url)
+            Text(NetRunnerAttribution.upstream)
+        }
+        .font(Theme.mono(10))
+        .foregroundStyle(Theme.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("netrunner.attribution")
     }
 }

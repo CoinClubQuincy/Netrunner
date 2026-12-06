@@ -24,15 +24,20 @@ Build for a physical iPhone. Some bundled frameworks (`piper_plus`, `sherpa-onnx
 
 ## Testing
 
-Run all three before opening a pull request:
+Run these before opening a pull request:
 
 ```bash
+python3 Scripts/netrunner_license_map.py --check
 python3 Scripts/netrunner_preflight.py --swift-tests
 (cd Tests && swift test)
 (cd MacGateway && swift test)
 ```
 
 Changes to `Authority/`, the plan runner or anything that dispatches an action need tests for the failure paths too: wrong account, changed payload, stale policy, restart, duplicate submission and provider failure. Use fixtures; never send real messages or touch real accounts in tests.
+
+## Licensing your contribution
+
+NetRunner's original files are CPAL-1.0; files that came from PhoneClaw stay Apache-2.0 ([LICENSING.md](LICENSING.md)). A new file is NetRunner original work: add it to [`Docs/licensing/cpal-paths.txt`](Docs/licensing/cpal-paths.txt) (a directory glob may already cover it), and the license check will confirm. Changes to a PhoneClaw file are contributed under Apache-2.0; do not move a PhoneClaw file to CPAL. Do not remove or reword the launch-screen attribution.
 
 ## Recording evidence
 

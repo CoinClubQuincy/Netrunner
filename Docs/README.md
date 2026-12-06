@@ -63,7 +63,7 @@ Start with the [project README](../README.md). This index lists every document i
 
 ## Inherited from PhoneClaw
 
-NetRunner is a fork of [PhoneClaw](https://github.com/kellyvv/PhoneClaw) (Apache-2.0). These documents describe the upstream project and are kept for reference; they are not NetRunner's roadmap or marketing.
+NetRunner is a fork of [PhoneClaw](https://github.com/kellyvv/PhoneClaw) (Apache-2.0; see [LICENSING.md](../LICENSING.md) for how PhoneClaw's files and NetRunner's CPAL-1.0 files are separated). These documents describe the upstream project and are kept for reference; they are not NetRunner's roadmap or marketing.
 
 | Document | What it is |
 | --- | --- |

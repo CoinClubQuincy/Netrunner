@@ -1,0 +1,28 @@
+NetRunner
+NetRunner — Developed by R. Quincy Jones.
+Copyright (c) 2026 R. Quincy Jones
+https://github.com/CoinClubQuincy/Netrunner
+
+This repository contains work under two licenses.
+
+1. NetRunner's original files are licensed under the Common Public Attribution
+   License Version 1.0 (CPAL-1.0); see LICENSES/CPAL-1.0.txt. They are listed in
+   Docs/licensing/cpal-paths.txt. Exhibit B requires the attribution above to be
+   displayed prominently whenever NetRunner, a modified version of it, or a
+   Larger Work that incorporates any of these files is launched with a graphical
+   interface, and to be no less prominent than comparable credits for anyone
+   else. Section 15 treats making the software available over a network as
+   distribution, so the source of modifications must be made available.
+
+2. NetRunner is a fork of PhoneClaw (https://github.com/kellyvv/PhoneClaw),
+   Copyright 2026 kellyvv, licensed under the Apache License, Version 2.0; see
+   LICENSE (also LICENSES/Apache-2.0.txt). Every file that came from PhoneClaw,
+   including NetRunner's changes to it, remains under Apache-2.0 and keeps
+   PhoneClaw's authorship. NetRunner's licensing does not change PhoneClaw's.
+   NetRunner is not affiliated with or endorsed by the PhoneClaw authors.
+
+Third-party code under Packages/, LocalPackages/, Frameworks/ and
+App/OrbWebAssets/three/ keeps the license in its own directory.
+
+Do not remove or alter copyright notices, LICENSE, LICENSES/, this NOTICE file
+or the attribution shown on NetRunner's launch screen.

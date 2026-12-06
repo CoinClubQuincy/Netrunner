@@ -1,0 +1,162 @@
+# How NetRunner's files are licensed. See LICENSING.md for what each license requires.
+#
+#   cpal <glob>           NetRunner original work: CPAL-1.0, Copyright (c) 2026 R. Quincy Jones
+#   cpal-replaced <path>  NetRunner work that replaced a PhoneClaw file of the same name
+#   other <glob>          added since the fork but not NetRunner original work
+#
+# Every other file came from PhoneClaw (fork point 31bf61d) and stays Apache-2.0 under its
+# original authorship, including NetRunner's changes to it, or is third-party code under
+# its own license. '**' matches any depth; '*' matches within one directory.
+# Scripts/netrunner_license_map.py --check verifies this file against git history.
+
+# Directories that did not exist in PhoneClaw
+cpal Authority/**
+cpal Wearables/**
+cpal UITests/**
+cpal Tests/NetRunnerStandalone/**
+
+# Replaced artwork at a PhoneClaw path (NetRunner's own icon, commit 209d8a4)
+cpal-replaced Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+cpal-replaced Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png
+
+# Licensing records and tooling
+cpal NOTICE
+cpal LICENSING.md
+cpal Docs/licensing/**
+cpal Scripts/netrunner_license_map.py
+
+# Individual files
+cpal .github/workflows/netrunner-standalone.yml
+cpal Agent/Engine/GoldenProbe.swift
+cpal Agent/Engine/GoldenRequests.swift
+cpal Agent/Engine/InterruptedReply.swift
+cpal Agent/Engine/QuickDialogueAct.swift
+cpal Docs/NETRUNNER_ACCEPTANCE_LEDGER.md
+cpal Docs/NETRUNNER_ARC.md
+cpal Docs/NETRUNNER_ARC_IML_MASTER_CONTRACT.md
+cpal Docs/NETRUNNER_COHESION.md
+cpal Docs/NETRUNNER_COHESION_TEST_RESULTS.txt
+cpal Docs/NETRUNNER_COMMAND_CENTER.md
+cpal Docs/NETRUNNER_COMPANIONS.md
+cpal Docs/NETRUNNER_DUO.md
+cpal Docs/NETRUNNER_FINAL_ACCEPTANCE.md
+cpal Docs/NETRUNNER_GAPS.md
+cpal Docs/NETRUNNER_IML.md
+cpal Docs/NETRUNNER_MASTER_ROADMAP.md
+cpal Docs/NETRUNNER_PROVIDER_ORCHESTRATION.md
+cpal Docs/NETRUNNER_QUICKHACK_MODES.md
+cpal Docs/NETRUNNER_UNIVERSAL_WORKFLOWS.md
+cpal Docs/NETRUNNER_UX_CERTIFICATION.md
+cpal Docs/STELLA_AUTHORITY_LEDGER.md
+cpal Docs/STELLA_AUTHORITY_LEDGER_TEST_RESULTS.txt
+cpal Docs/STELLA_AUTH_NATIVE.md
+cpal Docs/STELLA_CONTINUITY.md
+cpal Docs/STELLA_CONTINUITY_TEST_RESULTS.txt
+cpal Docs/STELLA_EXECUTIVE_REVIEW.md
+cpal Docs/STELLA_EXECUTIVE_TEST_RESULTS.txt
+cpal Docs/STELLA_MIGRATION.md
+cpal Docs/netrunner-ux-reference-v2.html
+cpal LLM/Backends/Remote/MacEndpointHealing.swift
+cpal MacGateway/Sources/NetRunnerBuildWorker/BuildWorker.swift
+cpal MacGateway/Sources/NetRunnerBuildWorker/main.swift
+cpal MacGateway/Sources/PhoneClawGateway/ClaudeCodeProvider.swift
+cpal MacGateway/Tests/NetRunnerBuildWorkerTests/BuildWorkerTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/ClaudeCodeProviderTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/LiveBuildLoopTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/LiveGatewayHTTPTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/NetRunnerGoalGraph.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/NetRunnerGraphExecutor.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/PairingVerificationTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/StellaWorkspaceReview.swift
+cpal MacGateway/install-login-agent.sh
+cpal SECURITY.md
+cpal Scripts/netrunner_preflight.py
+cpal Scripts/netrunner_source_inventory.py
+cpal Scripts/nr-sim-journeys.sh
+cpal Shared/Audio/StellaLiveTranscript.swift
+cpal Shared/Audio/StellaReplySpeaker.swift
+cpal Shared/NRPerf.swift
+cpal Skills/Library/approved-shortcuts/SKILL.md
+cpal Skills/Library/arc-status/SKILL.md
+cpal Skills/Library/configured-api/SKILL.md
+cpal Skills/Library/local-operations/SKILL.md
+cpal Skills/Library/netrunner-claude-code/SKILL.md
+cpal Skills/Library/netrunner-cyberdeck/SKILL.md
+cpal Skills/Library/netrunner-quickhack/SKILL.md
+cpal Skills/Library/offline-workspace/SKILL.md
+cpal Skills/Library/stella-app-actions/SKILL.md
+cpal Skills/Library/stella-arc-discovery/SKILL.md
+cpal Skills/Library/stella-ble/SKILL.md
+cpal Skills/Library/stella-communications/SKILL.md
+cpal Skills/Library/stella-device/SKILL.md
+cpal Skills/Library/stella-home/SKILL.md
+cpal Skills/Library/stella-knowledge/SKILL.md
+cpal Skills/Library/stella-mcp/SKILL.md
+cpal Skills/Library/stella-media-motion/SKILL.md
+cpal Skills/Library/stella-nfc/SKILL.md
+cpal Skills/Library/stella-plans/SKILL.md
+cpal Skills/Library/stella-system/SKILL.md
+cpal Tests/Sources/PhoneClawCore/GoldenRequests.swift
+cpal Tests/Sources/PhoneClawCore/InterruptedReply.swift
+cpal Tests/Sources/PhoneClawCore/MacEndpointHealing.swift
+cpal Tests/Sources/PhoneClawCore/QuickDialogueAct.swift
+cpal Tests/Tests/PhoneClawCoreTests/GoldenRequestsTests.swift
+cpal Tests/Tests/PhoneClawCoreTests/InterruptedReplyRepairTests.swift
+cpal Tests/Tests/PhoneClawCoreTests/MacEndpointHealingTests.swift
+cpal Tests/Tests/PhoneClawCoreTests/QuickDialogueActTests.swift
+cpal Tools/ArcBridge.swift
+cpal Tools/NetRunnerAgentSessions.swift
+cpal Tools/NetRunnerEndpoints.swift
+cpal Tools/NetRunnerGoalGraph.swift
+cpal Tools/NetRunnerGraphExecutor.swift
+cpal Tools/NetRunnerOperations.swift
+cpal Tools/NetRunnerRunReports.swift
+cpal Tools/NetRunnerRunStore.swift
+cpal Tools/NetRunnerWorkspace.swift
+cpal Tools/StellaAPIFields.swift
+cpal Tools/StellaAppActions.swift
+cpal Tools/StellaAppIntents.swift
+cpal Tools/StellaAppLock.swift
+cpal Tools/StellaArcDiscovery.swift
+cpal Tools/StellaAuthority.swift
+cpal Tools/StellaAuthorityLedger.swift
+cpal Tools/StellaBLE.swift
+cpal Tools/StellaCapabilityDirectory.swift
+cpal Tools/StellaCommunications.swift
+cpal Tools/StellaContinuityContext.swift
+cpal Tools/StellaDelegatedStreams.swift
+cpal Tools/StellaDeviceActions.swift
+cpal Tools/StellaExecutiveReview.swift
+cpal Tools/StellaHTTPSAdapters.swift
+cpal Tools/StellaHome.swift
+cpal Tools/StellaKnowledge.swift
+cpal Tools/StellaMCP.swift
+cpal Tools/StellaMCPCodec.swift
+cpal Tools/StellaMCPDirectoryAdapter.swift
+cpal Tools/StellaMediaMotion.swift
+cpal Tools/StellaNFC.swift
+cpal Tools/StellaNativeRegistrySource.swift
+cpal Tools/StellaOAuth.swift
+cpal Tools/StellaOAuthCodec.swift
+cpal Tools/StellaPlanRules.swift
+cpal Tools/StellaPlans.swift
+cpal Tools/StellaQuickhackTools.swift
+cpal Tools/StellaSituation.swift
+cpal Tools/StellaSystemRouter.swift
+cpal Tools/StellaToolAudit.swift
+cpal Tools/StellaWorkspaceReview.swift
+cpal UI/GoldenHarness.swift
+cpal UI/NetRunnerCredentialInput.swift
+cpal UI/NetRunnerGraphStudio.swift
+cpal UI/NetRunnerGreeting.swift
+cpal UI/NetRunnerLockTerminal.swift
+cpal UI/NetRunnerQuickhack.swift
+cpal UI/NetRunnerQuickhackHex.swift
+cpal UI/NetRunnerRoot.swift
+cpal UI/NetRunnerSetup.swift
+cpal UI/NetRunnerSpokenField.swift
+
+
+# Not NetRunner original work
+other Docs/upstream/**        PhoneClaw's README, preserved (Apache-2.0, kellyvv)
+other LICENSES/**             license texts

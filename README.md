@@ -252,6 +252,9 @@ Read the [roadmap](Docs/NETRUNNER_MASTER_ROADMAP.md) and the [acceptance ledger]
 
 ## License and attribution
 
-NetRunner is licensed under the [Apache License 2.0](LICENSE).
+NetRunner is licensed file by file; [LICENSING.md](LICENSING.md) has the details and [NOTICE](NOTICE) the short form.
 
-It is a fork of [PhoneClaw](https://github.com/kellyvv/PhoneClaw) by kellyvv, also Apache-2.0, and keeps PhoneClaw's on-device inference, voice and native-skill foundations. The original README is preserved in [English](Docs/upstream/PHONECLAW-README.md) and [Chinese](Docs/upstream/PHONECLAW-README_zh.md). NetRunner is not affiliated with or endorsed by the PhoneClaw authors, and PhoneClaw's TestFlight build is not a NetRunner build.
+- **NetRunner's original files** are licensed under the [Common Public Attribution License 1.0](LICENSES/CPAL-1.0.txt) (CPAL-1.0). Any graphical application that includes them, even as part of a larger program, must show "NetRunner — Developed by R. Quincy Jones." with a link to this repository when it launches, no less prominently than comparable credits. Copyright notices must be kept, and a modified version offered to others over a network must publish the source of its changes to those files. [`Docs/licensing/cpal-paths.txt`](Docs/licensing/cpal-paths.txt) lists the files, and CI checks the list against git history.
+- **Everything from PhoneClaw**, including NetRunner's changes to those files, stays under PhoneClaw's [Apache License 2.0](LICENSE) and authorship. NetRunner's license does not change PhoneClaw's.
+
+NetRunner is a fork of [PhoneClaw](https://github.com/kellyvv/PhoneClaw) by kellyvv and keeps PhoneClaw's on-device inference, voice and native-skill foundations. The original README is preserved in [English](Docs/upstream/PHONECLAW-README.md) and [Chinese](Docs/upstream/PHONECLAW-README_zh.md). NetRunner is not affiliated with or endorsed by the PhoneClaw authors, and PhoneClaw's TestFlight build is not a NetRunner build.
