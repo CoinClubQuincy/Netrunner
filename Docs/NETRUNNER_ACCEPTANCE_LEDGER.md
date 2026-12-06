@@ -40,6 +40,40 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | M9.03 | Explore Mode in NetRunner Desktop: simulated guided tour (tour, Stella, Cyberdeck, Terminal, devices, architecture, privacy, workflows, glossary) | UNIT | (this branch) | isolation test (no backend/state/Tauri/network imports), content and simulation tests; browser preview: every chapter exercised with zero network requests | owner walkthrough; screen-reader review; CI on all three platforms |
 | M10.06 | Legacy Stella retirement | BLOCKED | — | — | **Owner authorization**; device acceptance first |
 
+## Completion initiative census, 2026-12-06
+
+Owner directive 2026-12-06: bring NetRunner to a verified release baseline on iPhone, iPad, Android phones and tablets (including foldable or dual-screen hardware where the OS allows), and macOS, Windows and Linux desktops. This ledger remains the single tracking authority. The rows below extend M9 with platform subgates; they do not replace A01–A30, A08-B/A13-U/A18-Q, U01–U20, I0–I8 or F01–F08.
+
+**Mandatory gate tally: 0 of 70 mandatory gates have a recorded PASS on an exact integrated candidate.** The 70 are A01–A30 (30), A08-B/A13-U/A18-Q (3), U01–U20 (20), I0–I8 (9) and F01–F08 (8). Rows above at UNIT, FIXTURE, SIMULATOR, DEVICE or LIVE are evidence toward those gates, not gate verdicts. Each gate gets a PASS only against an exact candidate commit and build, with its environment, test, observed result and evidence recorded (`NETRUNNER_FINAL_ACCEPTANCE.md`, "Acceptance matrix").
+
+**Environment observed on 2026-12-06:**
+
+- **Apple hardware paired with the build Mac:**
+  - iPhone 14 Pro Max: available;
+  - iPhone19,4 ("Q Duo"): paired, offline;
+  - iPad mini (A17 Pro): paired, offline;
+  - Apple Watch: paired.
+- **Android:** no Android device visible to the build Mac.
+- **Disk:** the build Mac has about 3.8 GiB free, so Android and Rust builds run in hosted CI only.
+
+| ID | Item | State | Commit | Evidence | Remaining deficiency / blocker |
+|---|---|---|---|---|---|
+| M9.10 | Android client: native shell implementing the shared contracts (architecture choice recorded with reasons) | PLANNED | — | — | — |
+| M9.11 | Android conformance to the shared plan-graph fixtures (`Docs/contracts/fixtures/`) and Authority approval-binding rules | PLANNED | — | — | — |
+| M9.12 | Android local inference: backend chosen per device capability, integrity-checked model, real offline answer | PLANNED | — | — | physical Android device |
+| M9.13 | Android offline speech recognition and text-to-speech | PLANNED | — | — | physical Android device |
+| M9.14 | Android Keystore credentials, BiometricPrompt, lock and privacy lifecycle | PLANNED | — | — | physical Android device |
+| M9.15 | Android Plan Board, Cyberdeck Map, Multi-Terminal and Quickhacks against the same plan entities | PLANNED | — | — | — |
+| M9.16 | Android tablet and foldable layouts; posture-aware panes on dual-screen hardware | PLANNED | — | — | foldable or dual-screen hardware |
+| M9.17 | Android CI: unit, contract and emulator tests; debug APK | PLANNED | — | — | — |
+| M9.18 | Android signed APK and App Bundle (no store publication) | BLOCKED | — | — | **owner: signing key arrangement** |
+| M9.20 | iPad: responsive layouts for all owned surfaces; iPad mini device run | PLANNED | — | — | iPad mini online and paired |
+| M9.02a | Desktop: installed app against a live NetRunner Gateway session | BLOCKED | — | — | **owner: walkthrough with a paired gateway** |
+| M9.02b | Desktop: native credential storage, crash recovery, network recovery | SOURCE (partial) | 7966a1c | `Desktop/src-tauri/src/secrets.rs` keeps gateway and ARC tokens in the OS credential store via the Rust core; the webview only learns whether a token exists | credential store untested on each OS; crash and network recovery untested |
+| M9.02c | Desktop: application updates | PLANNED | — | — | update signing key |
+| M9.02d | Desktop: universal (Apple Silicon and Intel) macOS build | PLANNED | — | — | — |
+| M9.02e | Desktop: signed and notarised installers (macOS), signed installer (Windows) | BLOCKED | — | — | **owner: Apple Developer ID and Windows code-signing arrangements** |
+
 ## Verification commands (all green at this commit)
 - `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 70 checks, graph executor 44 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
