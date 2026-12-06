@@ -24,13 +24,15 @@ Build for a physical iPhone. Some bundled frameworks (`piper_plus`, `sherpa-onnx
 
 ## Testing
 
-Run these before opening a pull request:
+Run these before opening a pull request (the last two only if you changed `Desktop/`):
 
 ```bash
 python3 Scripts/netrunner_license_map.py --check
 python3 Scripts/netrunner_preflight.py --swift-tests
 (cd Tests && swift test)
 (cd MacGateway && swift test)
+(cd Desktop && pnpm install && pnpm typecheck && pnpm test)
+(cd Desktop/src-tauri && cargo test)
 ```
 
 Changes to `Authority/`, the plan runner or anything that dispatches an action need tests for the failure paths too: wrong account, changed payload, stale policy, restart, duplicate submission and provider failure. Use fixtures; never send real messages or touch real accounts in tests.

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CoinClubQuincy/Netrunner/blob/main/Docs/contracts/netrunner-goal-graph.schema.json",
+  "title": "NetRunner planning graph",
+  "description": "The JSON form of NetRunnerGoalGraph (Tools/NetRunnerGoalGraph.swift) and GoalGraph (Desktop/src/contracts/graph.ts). This schema covers shape and limits. Rules that span records (exactly one start and one end, unique ids, links that resolve, no duplicate directed conditional links, parents that are middle cards and form no cycle) are enforced by validate() on both sides and pinned by the fixtures in this directory. A planning graph grants no execution authority.",
+  "type": "object",
+  "required": ["id", "title", "nodes", "edges"],
+  "properties": {
+    "id": { "$ref": "#/$defs/uuid" },
+    "title": { "$ref": "#/$defs/title" },
+    "nodes": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/edge" }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+      "description": "Swift writes upper case; both sides read either case."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "\\S",
+      "description": "At most 120 characters and not only whitespace."
+    },
+    "text": { "type": "string", "maxLength": 8000 },
+    "node": {
+      "type": "object",
+      "required": ["id", "kind", "title", "plan", "acceptance", "role", "state"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "kind": {
+          "enum": ["start", "middle", "end"],
+          "description": "start: what is true now. middle: a step or the independent evaluation. end: the protected end condition."
+        },
+        "title": { "$ref": "#/$defs/title" },
+        "plan": { "$ref": "#/$defs/text" },
+        "acceptance": { "$ref": "#/$defs/text" },
+        "role": { "enum": ["stella", "planner", "executor", "evaluator", "owner"] },
+        "state": { "enum": ["draft", "ready", "active", "blocked", "accepted", "rejected"] },
+        "parent": {
+          "$ref": "#/$defs/uuid",
+          "description": "Omitted at top level. Only middle cards may have a parent, and the parent must be a middle card."
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["id", "from", "to", "condition"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "from": { "$ref": "#/$defs/uuid" },
+        "to": { "$ref": "#/$defs/uuid" },
+        "condition": {
+          "enum": ["advance", "success", "failure", "dependency", "reassess"],
+          "description": "reassess from end to start is a relationship, not automatic infinite execution."
+        }
+      }
+    }
+  }
+}

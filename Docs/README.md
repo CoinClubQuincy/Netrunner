@@ -41,6 +41,8 @@ Start with the [project README](../README.md). This index lists every document i
 
 | Document | What it is |
 | --- | --- |
+| [../Desktop/README.md](../Desktop/README.md) | NetRunner Desktop for Windows, macOS and Linux: views, install, security model, architecture |
+| [contracts/README.md](contracts/README.md) | Contracts shared by the phone and the desktop, the plan schema and the fixtures both sides test |
 | [NETRUNNER_QUICKHACK_MODES.md](NETRUNNER_QUICKHACK_MODES.md) | Quickhack mode and the adaptive toolkit |
 | [NETRUNNER_DUO.md](NETRUNNER_DUO.md) | Foldable posture and multi-console continuity |
 | [NETRUNNER_COMPANIONS.md](NETRUNNER_COMPANIONS.md) | Watch, glasses, earbuds and other companion clients |
