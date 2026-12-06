@@ -11,6 +11,7 @@ It is a [Tauri 2](https://tauri.app) app. The interface is React and TypeScript.
 - [Where it fits](#where-it-fits)
 - [What works today](#what-works-today)
 - [The three views](#the-three-views)
+- [Explore Mode](#explore-mode)
 - [Install](#install)
 - [Connect it](#connect-it)
 - [Security model](#security-model)
@@ -65,6 +66,7 @@ Evidence levels follow the [acceptance ledger](../Docs/NETRUNNER_ACCEPTANCE_LEDG
 | Plans shared with the phone automatically | Planned. Today you move a plan by exporting its JSON and importing it on the other device | Sync through the paired Mac or ARC |
 | Offline speech input and the phone's no-keyboard rule | Planned. The desktop uses the keyboard | Owner decision on desktop input |
 | Gateway discovery over Bonjour | Planned. Today you type the Mac's address | mDNS browse in the Rust core |
+| Explore Mode: a simulated, guided tour of NetRunner | UNIT (isolation, content and simulation tests) + PREVIEW | Owner walkthrough; accessibility review with a screen reader |
 
 ## The three views
 
@@ -122,6 +124,12 @@ This view is Plan Studio on a large screen.
 - **Limits.** The same as the phone: 32 cards, 128 links, 120-character titles and 8,000-character instructions.
 
 Keyboard: <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>3</kbd> opens this view. Cards can be focused with <kbd>Tab</kbd> and selected with <kbd>Enter</kbd>.
+
+## Explore Mode
+
+Explore Mode is the app explaining itself. Open it with the compass button at the bottom of the rail (or **Take the guided tour** in the browser preview). It walks through what NetRunner is, Stella, plans, Multi-Terminal, your devices, the app's architecture and the three privacy environments, with three guided example workflows and a glossary. Every explanation has Simple, Detailed and Technical depths.
+
+Everything in Explore Mode is simulated and labelled so. It uses no backend: entering it contacts no model, Mac or ARC server, reads no credential and changes no saved data, and tests enforce that. Where it demonstrates a safety rule, it runs the same rule operating mode uses, on made-up input. See [Docs/explore](../Docs/explore/README.md).
 
 ## Install
 
@@ -289,6 +297,7 @@ Desktop/
 │   ├── lib/              backend.ts (native or demo), state.tsx (documents), stella.ts
 │   ├── components/       GraphCanvas.tsx (plan map), ui.tsx (dialog, icons)
 │   ├── views/            StellaChat, MultiTerminal, CyberdeckMap, Connections
+│   ├── explore/          Explore Mode: content, simulations, chapters (no backend access)
 │   ├── App.tsx           shell, navigation, shortcuts
 │   └── styles.css        design tokens from the founder UX reference
 ├── src-tauri/

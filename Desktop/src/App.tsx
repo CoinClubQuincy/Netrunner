@@ -6,6 +6,7 @@ import { CyberdeckMap } from "./views/CyberdeckMap";
 import { Connections } from "./views/Connections";
 import { Icons } from "./components/ui";
 import { ATTRIBUTION } from "./lib/attribution";
+import { Explore } from "./explore/Explore";
 
 type View = "stella" | "terminal" | "map" | "connections";
 
@@ -20,6 +21,8 @@ export function App() {
   const { ready, backend, problems, dismissProblem, graphs } = useApp();
   const [view, setView] = useState<View>("stella");
   const [graphId, setGraphId] = useState<string | undefined>();
+  // Explore Mode is a separate, simulated demonstration; it never touches the backend.
+  const [exploring, setExploring] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -51,6 +54,17 @@ export function App() {
     );
   }
 
+  if (exploring) {
+    return (
+      <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <Explore onExit={() => setExploring(false)} />
+        </div>
+        <Credit />
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <nav className="rail" aria-label="Views">
@@ -63,6 +77,9 @@ export function App() {
           </button>
         ))}
         <span className="spacer" />
+        <button title="Explore NetRunner (simulated tour)" aria-label="Explore NetRunner" onClick={() => setExploring(true)}>
+          {Icons.compass}
+        </button>
         <button aria-current={view === "connections" ? "page" : undefined} title="Connections" aria-label="Connections" onClick={() => setView("connections")}>
           {Icons.plug}
         </button>
@@ -82,7 +99,10 @@ export function App() {
         {backend?.mode === "demo" && view === "stella" && (
           <div className="banner demo">
             This is the browser preview. Replies, Macs and ARC are simulated so the interface can be explored offline. Install the desktop app to use real
-            models and sessions.
+            models and sessions.{" "}
+            <button className="btn sm" onClick={() => setExploring(true)}>
+              Take the guided tour
+            </button>
           </div>
         )}
         {problems.map((p, i) => (
