@@ -214,6 +214,15 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-graph-fixture-tests-") as tmp:
+            binary = Path(tmp) / "graph-fixture-tests"
+            result = subprocess.run([swiftc, "-parse-as-library", str(root / "Tools/NetRunnerGoalGraph.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerGraphContractFixtureTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-session-tests-") as tmp:
             binary = Path(tmp) / "session-tests"
             result = subprocess.run([swiftc, str(root / "Agent/Engine/ChatMessage.swift"), str(root / "Agent/Engine/InterruptedReply.swift"),
