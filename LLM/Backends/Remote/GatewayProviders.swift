@@ -52,6 +52,19 @@ struct GatewayProviderHealth: Sendable {
 struct GatewayModelInfo: Sendable {
     let id: String
     let displayName: String?
+    /// Set for a governed agent session: what it can be held to, so a client chooses by role.
+    var agent: GatewayAgentCapability? = nil
+}
+
+/// Modes a governed agent session can be held to on the gateway, the doctrine roles they fill
+/// ("planner", "executor", "evaluator"), and whether a caller-chosen session can be resumed.
+/// Listed in /v1/models as "netrunner_agent"; clients select by these, never by provider name.
+struct GatewayAgentCapability: Sendable, Equatable {
+    let modes: [String]
+    let roles: [String]
+    let sessions: Bool
+
+    var json: [String: Any] { ["modes": modes, "roles": roles, "sessions": sessions] }
 }
 
 enum AntigravityModelCatalog {

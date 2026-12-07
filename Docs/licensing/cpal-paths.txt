@@ -66,8 +66,11 @@ cpal Docs/netrunner-ux-reference-v2.html
 cpal LLM/Backends/Remote/MacEndpointHealing.swift
 cpal MacGateway/Sources/NetRunnerBuildWorker/BuildWorker.swift
 cpal MacGateway/Sources/NetRunnerBuildWorker/main.swift
+cpal MacGateway/Sources/PhoneClawGateway/AgentSession.swift
+cpal MacGateway/Sources/PhoneClawGateway/CodexAgentDialect.swift
 cpal MacGateway/Sources/PhoneClawGateway/ClaudeCodeProvider.swift
 cpal MacGateway/Tests/NetRunnerBuildWorkerTests/BuildWorkerTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/AgentSessionTests.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/ClaudeCodeProviderTests.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/LiveBuildLoopTests.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/LiveGatewayHTTPTests.swift
@@ -112,6 +115,7 @@ cpal Tests/Tests/PhoneClawCoreTests/InterruptedReplyRepairTests.swift
 cpal Tests/Tests/PhoneClawCoreTests/MacEndpointHealingTests.swift
 cpal Tests/Tests/PhoneClawCoreTests/QuickDialogueActTests.swift
 cpal Tools/ArcBridge.swift
+cpal Tools/NetRunnerAgentRoster.swift
 cpal Tools/NetRunnerAgentSessions.swift
 cpal Tools/NetRunnerEndpoints.swift
 cpal Tools/NetRunnerGoalGraph.swift

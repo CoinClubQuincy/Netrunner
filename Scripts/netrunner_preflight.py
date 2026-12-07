@@ -128,6 +128,8 @@ def main():
         failures.append("StellaAPIFields.swift")
     if not (root / "Tools/StellaPlanRules.swift").is_file() or "StellaPlanRules.swift in Sources" not in project:
         failures.append("StellaPlanRules.swift")
+    if not (root / "Tools/NetRunnerAgentRoster.swift").is_file() or "NetRunnerAgentRoster.swift in Sources" not in project:
+        failures.append("NetRunnerAgentRoster.swift")
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
     for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp", "netrunner-cyberdeck", "netrunner-claude-code", "netrunner-quickhack"):
@@ -229,6 +231,15 @@ def main():
                                      str(root / "Agent/Engine/ChatSessionStore.swift"),
                                      str(root / "Tests/NetRunnerStandalone/ChatSessionContinuityTests.swift"),
                                      "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-agent-roster-tests-") as tmp:
+            binary = Path(tmp) / "agent-roster-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerAgentRoster.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerAgentRosterTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)
