@@ -41,8 +41,11 @@ data class KeyRecord(
     val revoked: String? = null,
     val current: SealedVersion? = null,
     val previous: SealedVersion? = null,
+    // Highest version ever issued for this slot. Kept through revoke so a later put never reuses
+    // a version number, and with it the slot binding of a sealed value from before the revoke.
+    val lastVersion: Int = 0,
 ) {
-    val version: Int get() = current?.version ?: previous?.version ?: 0
+    val version: Int get() = maxOf(current?.version ?: 0, previous?.version ?: 0, lastVersion)
 }
 
 class KeyVault(
@@ -142,7 +145,7 @@ class KeyVault(
 
     fun revoke(name: String, actor: String = "app") = synchronized(lock) {
         val record = read(name)?.takeIf { it.revoked == null } ?: throw KeyVaultException("no secret named $name")
-        write(record.copy(revoked = clock().toString(), current = null, previous = null))
+        write(record.copy(revoked = clock().toString(), current = null, previous = null, lastVersion = record.version))
         audit(actor, "revoke", name, record.version, "ok")
     }
 
