@@ -24,6 +24,9 @@ struct RemoteMacSettingsView: View {
     @State private var status: String?
     @State private var checks: [String: LANConnectionManager.PairCheck] = [:]
     @State private var statusOK = false
+    /// The code awaiting "my Mac showed this and I allowed it", and who is waiting for the answer.
+    @State private var codeToConfirm: String?
+    @State private var codeAnswer: CheckedContinuation<Bool, Never>?
 
     private var deviceName: String {
         #if canImport(UIKit)
@@ -81,7 +84,16 @@ struct RemoteMacSettingsView: View {
             Task { await verifyBindings() }
             if NetRunnerNetworkPolicy.remoteInferenceAllowed { Task { await engine.refreshRemoteModels() } }
         }
-        .onDisappear { engine.lan.stopDiscovery() }
+        .onDisappear { engine.lan.stopDiscovery(); answerCode(false) }
+        .alert(tr("确认配对码", "Confirm the pairing code", "ペアリングコードの確認"),
+               isPresented: Binding(get: { codeToConfirm != nil }, set: { if !$0 { answerCode(false) } })) {
+            Button(tr("是,一致且已允许", "Yes, it matched and I allowed it", "はい、一致し許可しました")) { answerCode(true) }
+            Button(tr("否", "No", "いいえ"), role: .cancel) { answerCode(false) }
+        } message: {
+            Text(tr("Mac 上是否显示了 \(spaced(codeToConfirm ?? "")),并且你在 Mac 上点了「允许」?",
+                    "Did your Mac show \(spaced(codeToConfirm ?? "")), and did you click Allow on the Mac?",
+                    "Mac に \(spaced(codeToConfirm ?? "")) が表示され、Mac で「許可」を押しましたか?"))
+        }
     }
 
     // MARK: 头(居中标题 + 右上 ✕,跟 ModelSwitcherSheet 的标题同款静默)
@@ -307,6 +319,7 @@ struct RemoteMacSettingsView: View {
         switch checks[key(mac)] {
         case .verified: return "Paired · verified"
         case .unreachable: return "Paired · Mac not reachable"
+        case .refusedUnverified: return "Paired · refused at its address (unverified)"
         case .rejected: return "Not paired"
         case nil: return "Checking…"
         }
@@ -323,6 +336,16 @@ struct RemoteMacSettingsView: View {
                 statusOK = false
             }
         }
+    }
+
+    private func spaced(_ code: String) -> String { code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code }
+
+    /// Ends the pending code question (No when the sheet closes or the alert is dismissed).
+    private func answerCode(_ matched: Bool) {
+        let waiting = codeAnswer
+        codeAnswer = nil
+        codeToConfirm = nil
+        waiting?.resume(returning: matched)
     }
 
     private func isPaired(_ mac: DiscoveredMac) -> Bool {
@@ -343,6 +366,12 @@ struct RemoteMacSettingsView: View {
                     "Pairing code \(spaced). On your Mac, allow only if it shows this same code.",
                     "ペアリングコード \(spaced)。Mac に同じコードが表示されたときだけ「許可」を押してください。"
                 )
+            }, confirmMatch: { code in
+                await withCheckedContinuation { continuation in
+                    answerCode(false)   // never leave an earlier question hanging
+                    codeAnswer = continuation
+                    codeToConfirm = code
+                }
             })
             await engine.refreshRemoteModels()
             pairingKey = nil

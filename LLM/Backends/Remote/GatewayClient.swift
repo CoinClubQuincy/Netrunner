@@ -54,8 +54,11 @@ struct GatewayCredentials: Sendable {
 }
 
 enum GatewayClientError: Error, LocalizedError, Equatable {
-    /// The gateway (or something at its address) refused this device: pair again.
+    /// The paired Mac refused this device in a sealed, authenticated answer: pair again.
     case rejected(Int, String)
+    /// Something at the Mac's address refused in an UNSEALED reply. It did not prove it is the
+    /// paired Mac (a router, printer or attacker can send this), so it must never delete a pairing.
+    case refusedUnverified(Int, String)
     case unreachable(String)
     /// The answer was not a valid sealed response from the paired Mac.
     case untrusted(String)
@@ -64,6 +67,7 @@ enum GatewayClientError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .rejected(let code, let message): return "The Mac refused this device (\(code)): \(message)"
+        case .refusedUnverified(let code, _): return "Something at the Mac's address refused this device (\(code)), but it could not prove it is your Mac"
         case .unreachable(let detail): return "The Mac is unreachable: \(detail)"
         case .untrusted(let detail): return "The answer did not come from the paired Mac: \(detail)"
         case .pairing(let detail): return "Pairing failed: \(detail)"
@@ -123,10 +127,10 @@ final class GatewayClient: @unchecked Sendable {
 
     private static func outerFailure(_ response: URLResponse?, _ data: Data) -> GatewayClientError {
         guard let http = response as? HTTPURLResponse else { return .unreachable("no HTTP response") }
-        // Unsealed, so untrusted: only used to decide that this device should pair again.
+        // Unsealed, so untrusted: reported, never acted on as the paired Mac's decision.
         let message = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String) ?? ""
         switch http.statusCode {
-        case 401, 403, 426: return .rejected(http.statusCode, String(message.prefix(200)))
+        case 401, 403, 426: return .refusedUnverified(http.statusCode, String(message.prefix(200)))
         default: return .unreachable("HTTP \(http.statusCode)")
         }
     }

@@ -194,7 +194,8 @@ final class LANConnectionManager {
                 switch await Self.check(root: root, credentials: credentials) {
                 case .verified: return .verified
                 case .rejected: return .rejected
-                case .unreachable: return .unreachable
+                // Unsealed refusal: not the Mac's word, so look for the Mac elsewhere.
+                case .refusedUnverified, .unreachable: return .unreachable
                 }
             },
             candidates: { await self.discoveredRoots(macID: binding.macID, within: browse) })
@@ -321,12 +322,15 @@ final class LANConnectionManager {
 
     // MARK: Verified pairing
 
-    enum PairCheck: Equatable { case verified, rejected, unreachable }
+    /// `rejected`: the paired Mac said no in a sealed answer, or the key expired: pair again.
+    /// `refusedUnverified`: an unsealed refusal at the Mac's address. The pairing is kept.
+    enum PairCheck: Equatable { case verified, rejected, refusedUnverified, unreachable }
 
     /// Asks the gateway, with a sealed request only the paired Mac can open, whether it still
     /// accepts this device. A local binding alone never counts as paired: a reset gateway forgets
     /// its devices, and the phone must not show a stale "Paired". A different machine at the same
-    /// address cannot answer at all, so it reads as unreachable rather than as the Mac.
+    /// address cannot answer at all; if it refuses, that refusal is unsealed and reads as
+    /// `refusedUnverified`, never as the Mac rejecting this phone.
     static func check(root: URL, credentials: GatewayCredentials,
                       session: URLSession = GatewayClient.makeSession()) async -> PairCheck {
         guard !credentials.expired else { return .rejected }
@@ -335,6 +339,8 @@ final class LANConnectionManager {
             return .verified
         } catch GatewayClientError.rejected(let code, _) {
             return pairCheck(statusCode: code)
+        } catch GatewayClientError.refusedUnverified {
+            return .refusedUnverified
         } catch {
             return .unreachable
         }
@@ -360,12 +366,14 @@ final class LANConnectionManager {
         }
         guard var root else { return .unreachable }
         var result = await Self.check(root: root, credentials: credentials)
-        // The Mac's address may have changed (DHCP); re-resolve once through discovery.
-        if result == .unreachable, let mac = discovery.discovered.first(where: { $0.macID == binding.macID || $0.id == binding.macID }),
+        // The Mac's address may have changed (DHCP), or another device now answers there with an
+        // unsealed refusal; re-resolve once through discovery.
+        if result == .unreachable || result == .refusedUnverified, let mac = discovery.discovered.first(where: { $0.macID == binding.macID || $0.id == binding.macID }),
            let fresh = await resolveRoot(mac.endpoint), fresh != root {
             result = await Self.check(root: fresh, credentials: credentials)
             if result == .verified { var healed = binding; healed.endpoint = fresh.absoluteString; bindings.save(healed); root = fresh }
         }
+        // Only a sealed refusal or an expired key removes the pairing (never an unsealed reply).
         if result == .rejected { bindings.remove(macID: binding.macID) }
         if result == .verified, credentials.needsRotation { await rotate(binding, root: root, credentials: credentials) }
         return result
@@ -405,12 +413,16 @@ final class LANConnectionManager {
     }
 
     /// Pairing (GatewayChannel v1): resolve → key exchange → `showCode` with the 6-digit code the
-    /// Mac also shows → the owner allows on the Mac → a sealed request confirms it → save.
+    /// Mac also shows → the owner allows on the Mac → a sealed request confirms it →
+    /// `confirmMatch` asks the owner on the phone that their Mac showed this code and they allowed
+    /// it there → save. Without that answer nothing is saved: the sealed `hello` only proves the
+    /// responder holds the key it sent, so any machine answering for "the Mac" would pass it.
     static let defaultDeviceName = ProcessInfo.processInfo.hostName   // 跨平台 (iOS 无 Host/NSHost);UI 会传真实 UIDevice.current.name 覆盖
 
     @discardableResult
     func pair(_ mac: DiscoveredMac, deviceName: String = LANConnectionManager.defaultDeviceName,
-              showCode: @escaping @MainActor (String) -> Void = { _ in }) async -> MacBinding? {
+              showCode: @escaping @MainActor (String) -> Void = { _ in },
+              confirmMatch: @escaping @MainActor (String) async -> Bool) async -> MacBinding? {
         guard let root = await resolveRoot(mac.endpoint) else {
             lastPairError = "could not resolve the Mac's address"
             return nil
@@ -433,6 +445,10 @@ final class LANConnectionManager {
             credentials = try await pairing.finish()   // waits for the owner, then verifies sealed
         } catch {
             lastPairError = (error as? LocalizedError)?.errorDescription ?? "pairing did not complete"
+            return nil
+        }
+        guard await confirmMatch(pairing.code) else {
+            lastPairError = "not confirmed on this phone, so nothing was saved"
             return nil
         }
         lastPairError = nil

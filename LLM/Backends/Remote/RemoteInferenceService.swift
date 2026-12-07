@@ -288,6 +288,8 @@ final class RemoteInferenceService: InferenceService {
         if let gateway {
             do { _ = try await gateway.hello() } catch GatewayClientError.rejected(let code, _) {
                 throw RemoteInferenceError.httpStatus(code)
+            } catch GatewayClientError.refusedUnverified(let code, _) {
+                throw RemoteInferenceError.httpStatus(code)
             } catch {
                 throw RemoteInferenceError.unreachable
             }
@@ -320,6 +322,8 @@ final class RemoteInferenceService: InferenceService {
             let body = try JSONSerialization.data(withJSONObject: ["model": cleanModel])
             let response: GatewayResponse
             do { response = try await gateway.send("POST", "/v1/model/prepare", body: body, timeout: 300) } catch GatewayClientError.rejected(let code, _) {
+                throw RemoteInferenceError.httpStatus(code)
+            } catch GatewayClientError.refusedUnverified(let code, _) {
                 throw RemoteInferenceError.httpStatus(code)
             } catch {
                 throw RemoteInferenceError.unreachable

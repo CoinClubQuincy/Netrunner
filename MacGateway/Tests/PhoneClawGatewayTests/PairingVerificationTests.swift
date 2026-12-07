@@ -67,10 +67,36 @@ final class PairingVerificationTests: XCTestCase {
         return creds
     }
 
+    /// A revoked or unknown device cannot be answered sealed (the Mac no longer holds its key),
+    /// so the refusal arrives unsealed and the phone must treat it as unverified.
     private func refused(_ creds: GatewayCredentials) async -> Bool {
-        do { _ = try await GatewayClient(root: root, credentials: creds).hello(); return false } catch GatewayClientError.rejected(401, _) {
+        do { _ = try await GatewayClient(root: root, credentials: creds).hello(); return false } catch GatewayClientError.refusedUnverified(401, _) {
             return true
         } catch { return false }
+    }
+
+    /// H2 (review 12-07): an unsealed 401/403/426 at the Mac's address must surface as
+    /// `refusedUnverified`, never as the sealed `rejected` that deletes a pairing.
+    func testUnsealedRefusalsAreNeverTreatedAsTheMacsDecision() async throws {
+        let gw = try await started(gateway())
+        let creds = try await pair()
+        let stranger = GatewayCredentials(macID: creds.macID, deviceID: "not-a-paired-device",
+                                          macPublicKey: creds.macPublicKey, deviceKey: P256.KeyAgreement.PrivateKey(),
+                                          expiresAt: Date().addingTimeInterval(3600))
+        do { _ = try await GatewayClient(root: root, credentials: stranger).hello(); XCTFail("stranger accepted") }
+        catch GatewayClientError.refusedUnverified(let code, _) { XCTAssertEqual(code, 401) }
+        catch { XCTFail("whole-response path: expected refusedUnverified, got \(error)") }
+
+        let body = try JSONSerialization.data(withJSONObject: ["model": "echo/m1", "messages": [["role": "user", "content": "a"]]])
+        do { for try await _ in GatewayClient(root: root, credentials: stranger).stream("POST", "/v1/chat/completions", body: body) {}
+             XCTFail("stranger stream accepted") }
+        catch GatewayClientError.refusedUnverified(let code, _) { XCTAssertEqual(code, 401) }
+        catch { XCTFail("stream path: expected refusedUnverified, got \(error)") }
+
+        // The genuine device is unaffected.
+        let hello = try await GatewayClient(root: root, credentials: creds).hello()
+        XCTAssertEqual(hello["device_id"] as? String, creds.deviceID)
+        gw.stop()
     }
 
     func testPairedDeviceTalksSealedAndPairingSurvivesRestart() async throws {

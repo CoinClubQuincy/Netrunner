@@ -40,6 +40,8 @@ final class LiveGatewayHTTPTests: XCTestCase {
             }
         } catch GatewayClientError.rejected(let code, let message) {
             return (code, message)
+        } catch GatewayClientError.refusedUnverified(let code, let message) {
+            return (code, message)
         }
         return (200, text)
     }

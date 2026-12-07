@@ -226,6 +226,9 @@ final class NetRunnerAgentSessionStore: ObservableObject {
                     self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
                 }
                 throw StellaDeviceError.unavailable
+            } catch GatewayClientError.refusedUnverified(let code, _) {
+                self?.extendLast(sessionID, "[Something at the Mac's address refused this phone (HTTP \(code)) without proving it is your Mac. The pairing is kept. If you reset the gateway, pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                throw StellaDeviceError.unavailable
             }
             try Task.checkCancellation()
             try StellaAppLock.validateTicket(ticket)
