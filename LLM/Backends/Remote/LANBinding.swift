@@ -204,6 +204,11 @@ final class LANConnectionManager {
             moved.endpoint = healed.absoluteString
             bindings.save(moved)
         }
+        // Agent sessions reach the Mac through here, so rotate when due here too (review M1:
+        // rotating only from Settings let pairings lapse at 30 days).
+        if let root = out.root, credentials.needsRotation, !credentials.expired {
+            await rotate(bindings.binding(macID: binding.macID) ?? binding, root: root, credentials: credentials)
+        }
         return out.root
     }
 

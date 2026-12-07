@@ -586,7 +586,8 @@ final class GatewayModel {
             onPairedChanged: { [weak self] in Task { @MainActor in self?.refreshPaired() } },
             onRuntimeEvent: { [weak self] message in
                 Task { @MainActor in self?.handleRuntimeEvent(message) }
-            }
+            },
+            replayStore: GatewayLogPolicy.replayStore
         )
         do {
             try gw.start()

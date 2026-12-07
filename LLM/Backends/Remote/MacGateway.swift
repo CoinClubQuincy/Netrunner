@@ -918,6 +918,13 @@ enum GatewayLogPolicy {
         }
     }
 
+    /// Owner-only record of sealed requests seen in the clock window (review M2): replay
+    /// protection that survives a gateway restart.
+    static var replayStore: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("NetRunnerGateway/replay-guard.json")
+    }
+
     static var defaultLog: URL? {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Logs/NetRunnerGateway/gateway.log")
