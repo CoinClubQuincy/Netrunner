@@ -34,6 +34,8 @@ cpal Scripts/netrunner_license_map.py
 cpal .github/workflows/netrunner-desktop.yml
 cpal .github/workflows/netrunner-android.yml
 cpal .github/workflows/netrunner-standalone.yml
+cpal .github/workflows/secret-scan.yml
+cpal .secret-scan-allow
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift
@@ -82,6 +84,7 @@ cpal MacGateway/install-login-agent.sh
 cpal SECURITY.md
 cpal Scripts/netrunner_preflight.py
 cpal Scripts/netrunner_source_inventory.py
+cpal Scripts/secret_scan.py
 cpal Scripts/nr-sim-journeys.sh
 cpal Shared/Audio/StellaLiveTranscript.swift
 cpal Shared/Audio/StellaReplySpeaker.swift

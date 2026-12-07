@@ -4,3 +4,10 @@ build/
 local.properties
 *.iml
 .idea/
+# Signing material and service config stay out of the repository.
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+.env
+.env.*

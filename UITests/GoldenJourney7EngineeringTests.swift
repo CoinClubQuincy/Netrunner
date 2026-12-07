@@ -14,7 +14,9 @@ import XCTest
 /// founder-authorized build workspace (j7-tasklib), so no new gateway entry is needed.
 struct J7Objective {
     let name: String, project: String, prompt: (String) -> String, editedCard: String
-    static let root = "/Users/quincyj/code/netrunner-sandbox/j7-tasklib"
+    /// The disposable package on the paired Mac. Scripts/nr-sim-journeys.sh passes it as
+    /// TEST_RUNNER_NR_J7_ROOT, which arrives here as NR_J7_ROOT.
+    static let root = ProcessInfo.processInfo.environment["NR_J7_ROOT"] ?? ""
 
     static let tasklib = J7Objective(
         name: "Task Library", project: root,
@@ -35,7 +37,8 @@ struct J7Objective {
 }
 
 final class GoldenJourney7EngineeringTests: NRJourney {
-    func testEngineeringJourney() {
+    func testEngineeringJourney() throws {
+        try XCTSkipIf(J7Objective.root.isEmpty, "Set NR_J7_ROOT (TEST_RUNNER_NR_J7_ROOT) to the build workspace on the paired Mac")
         let objective = J7Objective.selected
         let project = objective.project
         launch(["-NRNewConversation", "YES", "-netrunner.quickhack.enabled", "YES"])

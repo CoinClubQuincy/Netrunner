@@ -52,6 +52,27 @@ LiteRT-LM/
 private_keys/
 .private_keys/
 .appstoreconnect/
+# Secrets never enter the repository; NetRunner keeps them in the platform key store.
+.env.*
+*.key
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+*.token
+*.signing-key
+*.provisionprofile
+keystore.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+id_rsa*
+id_ecdsa*
+id_ed25519*
+credentials
+credentials.json
+.netrc
+.npmrc
 
 # ─── 编辑器 ───────────────────────────────────────────────────────
 .vscode/

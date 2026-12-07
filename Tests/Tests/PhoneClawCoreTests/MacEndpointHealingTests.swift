@@ -2,9 +2,9 @@ import XCTest
 @testable import PhoneClawCore
 
 final class MacEndpointHealingTests: XCTestCase {
-    let old = URL(string: "http://172.27.4.14:18080")!
-    let new = URL(string: "http://192.168.0.41:18080")!
-    let other = URL(string: "http://192.168.0.77:18080")!
+    let old = URL(string: "http://172.16.20.10:18080")!
+    let new = URL(string: "http://192.168.50.20:18080")!
+    let other = URL(string: "http://192.168.50.30:18080")!
 
     func testStoredAddressThatAnswersIsKeptWithoutBrowsing() async {
         var browsed = false

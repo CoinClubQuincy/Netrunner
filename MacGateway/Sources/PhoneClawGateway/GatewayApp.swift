@@ -921,12 +921,23 @@ final class GatewayModel {
         if let data = UserDefaults.standard.data(forKey: configsKey),
            var list = try? JSONDecoder().decode([ProviderConfig].self, from: data),
            !list.isEmpty {
+            // Older builds kept API keys in UserDefaults. Any key still there is moved into the
+            // Keychain and blanked in the stored list now, not at the next save, so plaintext
+            // never outlives the first launch of this build.
+            var scrubbed = list
+            var plaintextRemains = false
             for index in list.indices {
+                let legacy = list[index].apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let key = GatewayKeychain.loadAPIKey(providerID: list[index].uuid), !key.isEmpty {
                     list[index].apiKey = key
-                } else if !list[index].apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    GatewayKeychain.saveAPIKey(list[index].apiKey, providerID: list[index].uuid)
+                    if !legacy.isEmpty { scrubbed[index].apiKey = ""; plaintextRemains = true }
+                } else if !legacy.isEmpty, GatewayKeychain.saveAPIKey(legacy, providerID: list[index].uuid) {
+                    scrubbed[index].apiKey = ""
+                    plaintextRemains = true
                 }
+            }
+            if plaintextRemains, let data = try? JSONEncoder().encode(scrubbed) {
+                UserDefaults.standard.set(data, forKey: configsKey)
             }
             return normalizedRuntimeConfigs(from: list)
         }

@@ -58,6 +58,9 @@ for t in "$@"; do ONLY+=(-only-testing:NetRunnerUITests/$t); done
 [ ${#ONLY[@]} -eq 0 ] && ONLY=(-only-testing:NetRunnerUITests)
 echo "running journeys…"
 [ -n "${NR_J7_OBJECTIVE:-}" ] && export TEST_RUNNER_NR_J7_OBJECTIVE=$NR_J7_OBJECTIVE
+# J7 works in a disposable package on this Mac; the UI test learns its path from here.
+J7ROOT=${NR_J7_ROOT:-$HOME/code/netrunner-sandbox/j7-tasklib}
+export TEST_RUNNER_NR_J7_ROOT=$J7ROOT
 xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
   -destination "id=$UDID" -derivedDataPath $DD -resultBundlePath $OUT/result.xcresult \
   test-without-building ${ONLY[@]} > $OUT/test.log 2>&1
@@ -67,7 +70,6 @@ xcrun simctl spawn $UDID cat "$DOCS/nr-perf.log" > $OUT/nr-perf.log 2>/dev/null 
 # J7 independent verification: the engineering result is checked outside the app.
 # NR_J7_OBJECTIVE=textstats selects objective 2 (xcodebuild hands TEST_RUNNER_* to the test).
 if [[ " $* " == *GoldenJourney7* ]]; then
-  J7ROOT=$HOME/code/netrunner-sandbox/j7-tasklib
   J7=$J7ROOT; [ "${NR_J7_OBJECTIVE:-}" = textstats ] && J7=$J7ROOT/objectives/textstats
   echo "objective: ${NR_J7_OBJECTIVE:-tasklib} ($J7)" > $OUT/j7-independent-verify.log
   ( cd $J7 && git log --oneline -3 && git status --short . && swift test ) >> $OUT/j7-independent-verify.log 2>&1
