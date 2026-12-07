@@ -16,6 +16,7 @@ cpal UITests/**
 cpal Tests/NetRunnerStandalone/**
 cpal Desktop/**
 cpal Android/**
+cpal interop/**
 cpal Docs/contracts/**
 cpal Docs/explore/**
 

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/capability.schema.json",
+  "title": "AIP capability descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "title",
+    "effect",
+    "availability",
+    "locality"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "kind": {
+      "enum": [
+        "tool",
+        "factory",
+        "intelligence",
+        "agent",
+        "runtime"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "summary": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "effect": {
+      "$ref": "common.schema.json#/$defs/effect"
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/role"
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/skill"
+      }
+    },
+    "availability": {
+      "enum": [
+        "available",
+        "degraded",
+        "unavailable"
+      ]
+    },
+    "locality": {
+      "enum": [
+        "local",
+        "remote"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/skill"
+      }
+    },
+    "constraints": {
+      "$ref": "common.schema.json#/$defs/constraints"
+    },
+    "inputs": {
+      "type": "object"
+    },
+    "outputs": {
+      "type": "object"
+    },
+    "provider": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Informational only. Never used for selection."
+    }
+  }
+}

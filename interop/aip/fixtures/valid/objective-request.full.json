@@ -1,0 +1,59 @@
+{
+  "client_request_id": "0b9c7e2a-6a51-4d3e-9a8a-3f1d2c4b5a69",
+  "title": "Weekly spending report",
+  "intent": "Produce a weekly report of federal spending changes.",
+  "acceptance": [
+    {
+      "id": "report",
+      "description": "A Markdown report exists and names at least one agency.",
+      "check": {
+        "kind": "artifact",
+        "media_type": "text/markdown",
+        "contains": "Agency"
+      }
+    }
+  ],
+  "authority": {
+    "max_effect": "record"
+  },
+  "start_condition": "No report exists.",
+  "scope": {
+    "project": "spending-monitor",
+    "resources": [
+      "repo.spending-monitor"
+    ]
+  },
+  "constraints": {
+    "max_iterations": 4,
+    "deadline": "2026-12-13T17:00:00-05:00",
+    "budget": {
+      "unit": "usd",
+      "limit": 5
+    }
+  },
+  "roles": {
+    "executor": {
+      "skills": [
+        "writing"
+      ]
+    },
+    "evaluator": {
+      "skills": [
+        "reasoning"
+      ],
+      "constraints": {
+        "allowed_privacy": [
+          "on-device",
+          "runtime-host"
+        ],
+        "max_cost_class": "free"
+      }
+    }
+  },
+  "context": [
+    {
+      "kind": "note",
+      "content": "Prefer agencies with the largest week-over-week change."
+    }
+  ]
+}

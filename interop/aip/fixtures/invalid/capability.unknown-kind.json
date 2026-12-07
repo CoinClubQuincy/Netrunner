@@ -1,0 +1,11 @@
+{
+  "id": "software.test",
+  "kind": "assistant",
+  "title": "Run a repository's test suite",
+  "effect": "observe",
+  "availability": "available",
+  "locality": "local",
+  "evidence": [
+    "test-report"
+  ]
+}

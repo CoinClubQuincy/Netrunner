@@ -11,6 +11,7 @@ on:
     paths:
       - "Desktop/**"
       - "Docs/contracts/**"
+      - "interop/**"
       - "Tools/NetRunnerGoalGraph.swift"
       - "Tools/ArcBridge.swift"
       - ".github/workflows/netrunner-desktop.yml"
@@ -20,6 +21,7 @@ on:
     paths:
       - "Desktop/**"
       - "Docs/contracts/**"
+      - "interop/**"
       - "Tools/NetRunnerGoalGraph.swift"
       - "Tools/ArcBridge.swift"
       - ".github/workflows/netrunner-desktop.yml"
@@ -55,7 +57,10 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Type check
         run: pnpm typecheck
-      - name: Contract and unit tests (shared fixtures with the phone)
+      - name: AIP protocol self-test (fixtures, checksums, conformance against the reference runtime)
+        working-directory: .
+        run: python3 interop/aip/tools/aip_selftest.py
+      - name: Contract and unit tests (shared fixtures with the phone; the generic runtime client against the AIP reference runtime)
         run: pnpm test
       - name: Build
         run: pnpm build

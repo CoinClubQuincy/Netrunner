@@ -1,0 +1,9 @@
+{
+  "client_request_id": "0b9c7e2a-6a51-4d3e-9a8a-3f1d2c4b5a69",
+  "title": "Weekly spending report",
+  "intent": "Produce a weekly report of federal spending changes.",
+  "acceptance": [],
+  "authority": {
+    "max_effect": "record"
+  }
+}

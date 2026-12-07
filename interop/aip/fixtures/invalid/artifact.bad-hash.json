@@ -1,0 +1,10 @@
+{
+  "id": "ar-1",
+  "objective_id": "ob-1",
+  "name": "report.md",
+  "media_type": "text/markdown",
+  "bytes": 42,
+  "sha256": "md5:00",
+  "created_at": "2026-12-06T12:00:00Z",
+  "href": "/aip/v0.1/objectives/ob-1/artifacts/ar-1"
+}
