@@ -129,10 +129,9 @@ enum NetRunnerEndpoints {
         return (try? JSONDecoder().decode([NetRunnerEndpoint].self, from: data)) ?? []
     }
 
-    private static func query(_ id: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "NetRunner.ConfiguredEndpoint",
-         kSecAttrAccount as String: id]
+    /// Endpoint credentials, held by the NetRunner Key Service.
+    private static func slot(_ id: String) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: "NetRunner.ConfiguredEndpoint", account: id, access: .whenUnlocked)
     }
 
     static func validate(_ item: NetRunnerEndpoint) throws -> URL {
@@ -165,30 +164,22 @@ enum NetRunnerEndpoints {
                   token.utf8.allSatisfy({ $0 >= 33 && $0 <= 126 }) else {
                 throw NetRunnerEndpointError.credential
             }
-            var q = query(item.id)
-            q[kSecValueData as String] = Data(token.utf8)
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw NetRunnerEndpointError.credential }
+            do { try NetRunnerKeyService.shared.store(token, in: slot(item.id), actor: "endpoints") }
+            catch { throw NetRunnerEndpointError.credential }
         }
         rows.append(item)
         do { UserDefaults.standard.set(try JSONEncoder().encode(rows), forKey: listKey) }
-        catch { _ = SecItemDelete(query(item.id) as CFDictionary); throw error }
+        catch { try? NetRunnerKeyService.shared.forget(slot(item.id), actor: "endpoints"); throw error }
     }
 
     static func remove(_ id: String) throws {
         let rows = list().filter { $0.id != id }
-        let status = SecItemDelete(query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw NetRunnerEndpointError.credential }
+        do { try NetRunnerKeyService.shared.forget(slot(id), actor: "endpoints") } catch { throw NetRunnerEndpointError.credential }
         UserDefaults.standard.set(try JSONEncoder().encode(rows), forKey: listKey)
     }
 
     private static func credential(_ id: String) throws -> String {
-        var q = query(id)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data, let text = String(data: data, encoding: .utf8) else {
+        guard let text = try? NetRunnerKeyService.shared.revealString(slot(id), actor: "endpoints") else {
             throw NetRunnerEndpointError.credential
         }
         return text

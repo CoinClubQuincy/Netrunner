@@ -18,7 +18,7 @@ Include the affected commit, the component (for example `Authority/`, the ARC br
 
 ## Repository secret policy
 
-No credential, API key, signing key, keystore, wallet seed, home-directory path, private address or tailnet name belongs in this repository or its history. NetRunner keeps secrets in the platform key store: the Keychain on Apple platforms (this-device-only), the OS credential store on desktop, and the Android Keystore.
+No credential, API key, signing key, keystore, wallet seed, home-directory path, private address or tailnet name belongs in this repository or its history. NetRunner keeps secrets only in its own [key service](Docs/NETRUNNER_KEY_SERVICE.md): Secure Enclave-sealed, this-device-only Keychain items on Apple platforms, Android Keystore (StrongBox where present) on Android, and the OS credential store on desktop, each with an audit trail that never holds values.
 
 - `Scripts/secret_scan.py` runs on every push and pull request (`Repository secret scan` workflow). Run `python3 Scripts/secret_scan.py` before committing and `--history` to audit every reachable blob, binaries included. Findings print masked.
 - Reviewed exceptions live in `.secret-scan-allow`, each with a reason: validation-test addresses, placeholders, vendored and upstream documentation. Private keys and secret-bearing files can never be allowlisted.

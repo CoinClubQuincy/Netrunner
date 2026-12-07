@@ -52,10 +52,12 @@ enum StellaMCP {
         guard let data = UserDefaults.standard.data(forKey: profileKey) else { return nil }
         return try? JSONDecoder().decode(StellaMCPProfile.self, from: data)
     }
-    private static func query(_ id: UUID) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "NetRunner.MCP",
-         kSecAttrAccount as String: id.uuidString]
+    /// MCP bearer tokens, held by the NetRunner Key Service.
+    private static func slot(_ id: UUID) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: "NetRunner.MCP", account: id.uuidString, access: .whenUnlocked)
+    }
+    private static func forgetToken(_ id: UUID) -> Bool {
+        (try? NetRunnerKeyService.shared.forget(slot(id), actor: "mcp")) != nil
     }
     private static func url(_ profile: StellaMCPProfile) throws -> URL {
         guard profile.endpoint.utf8.count <= 2048,
@@ -79,18 +81,15 @@ enum StellaMCP {
             guard token.utf8.count <= 4096, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
                 throw StellaMCPError.invalid
             }
-            var q = query(next.id)
-            q[kSecValueData as String] = Data(token.utf8)
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw StellaMCPError.denied }
+            do { try NetRunnerKeyService.shared.store(token, in: slot(next.id), actor: "mcp") }
+            catch { throw StellaMCPError.denied }
         }
         if let old = profile() {
             UserDefaults.standard.set(false, forKey: enabledKey)
             do { try StellaOAuthSession.remove(old.id) }
-            catch { _ = SecItemDelete(query(next.id) as CFDictionary); throw error }
-            let status = SecItemDelete(query(old.id) as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                _ = SecItemDelete(query(next.id) as CFDictionary)
+            catch { _ = forgetToken(next.id); throw error }
+            guard forgetToken(old.id) else {
+                _ = forgetToken(next.id)
                 throw StellaMCPError.denied
             }
         }
@@ -104,8 +103,7 @@ enum StellaMCP {
         UserDefaults.standard.set(false, forKey: enabledKey)
         if let old = profile() {
             try StellaOAuthSession.remove(old.id)
-            let status = SecItemDelete(query(old.id) as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw StellaMCPError.denied }
+            guard forgetToken(old.id) else { throw StellaMCPError.denied }
         }
         UserDefaults.standard.removeObject(forKey: selectionKey)
         UserDefaults.standard.removeObject(forKey: profileKey)
@@ -113,12 +111,7 @@ enum StellaMCP {
     }
     private static func credential(_ profile: StellaMCPProfile) async throws -> String? {
         if !profile.authenticated { return try await StellaOAuthSession.accessToken(profile) }
-        var q = query(profile.id)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data, let token = String(data: data, encoding: .utf8),
+        guard let token = try? NetRunnerKeyService.shared.revealString(slot(profile.id), actor: "mcp"),
               !token.isEmpty else { throw StellaMCPError.denied }
         return token
     }

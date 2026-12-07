@@ -10,6 +10,13 @@ mod store;
 pub fn run() {
     tauri::Builder::default()
         .manage(commands::Streams::default())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Ok(dir) = app.path().app_data_dir() {
+                secrets::init(dir.join("keyservice"));
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::store_read,

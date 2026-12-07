@@ -442,49 +442,28 @@ struct RuntimeEvent: Identifiable {
     let message: String
 }
 
+/// Provider API keys, held by the NetRunner Key Service (Secure Enclave-sealed where available).
 enum GatewayKeychain {
     private static let service = "ai.phoneclaw.gateway.providers"
 
+    private static func slot(_ providerID: UUID) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: service, account: providerID.uuidString, access: .afterFirstUnlock)
+    }
+
     static func loadAPIKey(providerID: UUID) -> String? {
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(baseQuery(providerID: providerID, returningData: true) as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        try? NetRunnerKeyService.shared.revealString(slot(providerID), actor: "gateway.provider")
     }
 
     @discardableResult
     static func saveAPIKey(_ apiKey: String, providerID: UUID) -> Bool {
         let clean = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return deleteAPIKey(providerID: providerID) }
-        let data = Data(clean.utf8)
-        let query = baseQuery(providerID: providerID, returningData: false)
-        let updateStatus = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if updateStatus == errSecSuccess { return true }
-        guard updateStatus == errSecItemNotFound else { return false }
-
-        var addQuery = query
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+        return (try? NetRunnerKeyService.shared.store(clean, in: slot(providerID), actor: "gateway.settings")) != nil
     }
 
     @discardableResult
     static func deleteAPIKey(providerID: UUID) -> Bool {
-        let status = SecItemDelete(baseQuery(providerID: providerID, returningData: false) as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
-    }
-
-    private static func baseQuery(providerID: UUID, returningData: Bool) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: providerID.uuidString
-        ]
-        if returningData {
-            query[kSecReturnData as String] = true
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-        }
-        return query
+        (try? NetRunnerKeyService.shared.forget(slot(providerID), actor: "gateway.settings")) != nil
     }
 }
 
