@@ -106,46 +106,25 @@ private enum RemoteBindingCredentialStore {
         delete(account: macID)
     }
 
+    // Held by the NetRunner Key Service (Secure Enclave-sealed where available).
+    private static func slot(_ account: String) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: service, account: account, access: .afterFirstUnlock)
+    }
+
     private static func load(account: String) -> String? {
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(baseQuery(account: account, returningData: true) as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        try? NetRunnerKeyService.shared.revealString(slot(account), actor: "phone.binding")
     }
 
     @discardableResult
     private static func save(_ value: String, account: String) -> Bool {
         let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return delete(account: account) }
-        let data = Data(clean.utf8)
-        let query = baseQuery(account: account, returningData: false)
-        let updateStatus = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if updateStatus == errSecSuccess { return true }
-        guard updateStatus == errSecItemNotFound else { return false }
-
-        var addQuery = query
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+        return (try? NetRunnerKeyService.shared.store(clean, in: slot(account), actor: "phone.binding")) != nil
     }
 
     @discardableResult
     private static func delete(account: String) -> Bool {
-        let status = SecItemDelete(baseQuery(account: account, returningData: false) as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
-    }
-
-    private static func baseQuery(account: String, returningData: Bool) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        if returningData {
-            query[kSecReturnData as String] = true
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-        }
-        return query
+        (try? NetRunnerKeyService.shared.forget(slot(account), actor: "phone.binding")) != nil
     }
 }
 

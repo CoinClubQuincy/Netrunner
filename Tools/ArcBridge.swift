@@ -59,11 +59,8 @@ enum ArcBridge {
         ("storage.devices", "Arc storage device inventory"),
         ("package.list", "Arc installed package inventory")
     ]
-    private static var keyQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "NetRunner.ArcGateway",
-         kSecAttrAccount as String: "gateway"]
-    }
+    /// The ARC gateway token, held by the NetRunner Key Service.
+    private static let keySlot = NetRunnerKeySlot(service: "NetRunner.ArcGateway", account: "gateway", access: .whenUnlocked)
 
     static func statusURL(_ input: String, path: String = "/v1/status") throws -> URL {
         guard var parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -80,28 +77,15 @@ enum ArcBridge {
               token.utf8.allSatisfy({ $0 >= 33 && $0 <= 126 }) else {
             throw ArcBridgeError.invalidCredential
         }
-        let data = Data(token.utf8)
-        let update = SecItemUpdate(keyQuery as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if update == errSecSuccess { return }
-        guard update == errSecItemNotFound else { throw ArcBridgeError.storage }
-        var item = keyQuery
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw ArcBridgeError.storage }
+        do { try NetRunnerKeyService.shared.store(token, in: keySlot, actor: "arc.bridge") } catch { throw ArcBridgeError.storage }
     }
 
     static func forgetCredential() throws {
-        let result = SecItemDelete(keyQuery as CFDictionary)
-        guard result == errSecSuccess || result == errSecItemNotFound else { throw ArcBridgeError.storage }
+        do { try NetRunnerKeyService.shared.forget(keySlot, actor: "arc.bridge") } catch { throw ArcBridgeError.storage }
     }
 
     private static func credential() throws -> String {
-        var query = keyQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data, let token = String(data: data, encoding: .utf8) else {
+        guard let token = try? NetRunnerKeyService.shared.revealString(keySlot, actor: "arc.bridge") else {
             throw ArcBridgeError.invalidCredential
         }
         return token

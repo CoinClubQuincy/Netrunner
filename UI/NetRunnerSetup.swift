@@ -182,39 +182,28 @@ final class NetRunnerRejectRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 enum NetRunnerModelConnections {
-    private static func query(_ provider: NetRunnerSetupProvider) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "NetRunner.ModelConnection",
-         kSecAttrAccount as String: provider.rawValue]
+    /// Model connections (endpoint, model, key), held by the NetRunner Key Service.
+    private static func slot(_ provider: NetRunnerSetupProvider) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: "NetRunner.ModelConnection", account: provider.rawValue, access: .whenUnlocked)
     }
 
     static func save(_ connection: NetRunnerModelConnection) throws {
         let data = try JSONEncoder().encode(connection)
-        let query = query(connection.provider)
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecSuccess { return }
-        guard status == errSecItemNotFound else { throw NetRunnerSetupError.storage }
-        var item = query
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw NetRunnerSetupError.storage }
+        do { try NetRunnerKeyService.shared.store(data, in: slot(connection.provider), actor: "setup") }
+        catch { throw NetRunnerSetupError.storage }
     }
 
     static func read(_ provider: NetRunnerSetupProvider) -> NetRunnerModelConnection? {
-        var query = query(provider)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let stored = try? JSONDecoder().decode(NetRunnerModelConnection.self, from: data),
+        guard let data = try? NetRunnerKeyService.shared.reveal(slot(provider), actor: "setup"),
+              let stored = try? JSONDecoder().decode(NetRunnerModelConnection.self, from: data),
               stored.provider == provider else { return nil }
         return try? NetRunnerModelConnection(provider: provider, endpoint: stored.baseURL.absoluteString,
                                              model: stored.model, key: stored.key, id: stored.id)
     }
 
     static func erase(_ provider: NetRunnerSetupProvider) throws {
-        let status = SecItemDelete(query(provider) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw NetRunnerSetupError.storage }
+        do { try NetRunnerKeyService.shared.forget(slot(provider), actor: "setup") }
+        catch { throw NetRunnerSetupError.storage }
     }
 
     static func resolve(_ id: String) -> NetRunnerModelConnection? {

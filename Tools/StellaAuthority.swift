@@ -41,22 +41,18 @@ enum AuthorityRuntime {
     // The account key is readable only after a fresh biometric match on this phone, and
     // re-enrolling Face ID invalidates it (.biometryCurrentSet).
     private static let service = "NetRunner.Authority.Credential"
+    private static func slot(_ ref: String) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: service, account: ref, access: .biometry)
+    }
+
     static func storeCredential(_ secret: String, ref: String) throws {
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                   kSecAttrAccount as String: ref]
-        SecItemDelete(base as CFDictionary)
-        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-                                                           .biometryCurrentSet, nil) else {
-            throw AuthorityError.storage("keychain access control")
-        }
-        var add = base
-        add[kSecValueData as String] = Data(secret.utf8)
-        add[kSecAttrAccessControl as String] = access
-        let status = SecItemAdd(add as CFDictionary, nil)
-        guard status == errSecSuccess else {
+        do { try NetRunnerKeyService.shared.store(secret, in: slot(ref), actor: "authority") }
+        catch NetRunnerKeyServiceError.storage(let status) {
             throw AuthorityError.storage(status == errSecNotAvailable || status == errSecAuthFailed
                 ? "Face ID and a passcode must be set up on this iPhone to store an account key"
                 : "keychain write (\(status))")
+        } catch {
+            throw AuthorityError.storage("keychain write")
         }
     }
 
@@ -64,29 +60,14 @@ enum AuthorityRuntime {
     static func credential(_ ref: String, reason: String) async -> String? {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
-                let context = LAContext()
-                context.localizedReason = reason
-                let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                        kSecAttrAccount as String: ref, kSecReturnData as String: true,
-                                        kSecMatchLimit as String: kSecMatchLimitOne,
-                                        kSecUseAuthenticationContext as String: context]
-                var value: CFTypeRef?
-                let ok = SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess
-                cont.resume(returning: ok ? (value as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil)
+                cont.resume(returning: try? NetRunnerKeyService.shared.revealString(slot(ref), reason: reason, actor: "authority"))
             }
         }
     }
 
     /// Whether a key is stored, without prompting Face ID.
     static func hasCredential(_ ref: String) -> Bool {
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: ref, kSecReturnAttributes as String: true,
-                                kSecMatchLimit as String: kSecMatchLimitOne, kSecUseAuthenticationContext as String: context]
-        var value: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &value)
-        return status == errSecSuccess || status == errSecInteractionNotAllowed
+        NetRunnerKeyService.shared.contains(slot(ref))
     }
 
     /// Native Mail cannot enforce the sender, so governed projects and declined

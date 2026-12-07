@@ -30,20 +30,17 @@ final class StellaOAuthSession: NSObject, ObservableObject, ASWebAuthenticationP
     private var anchor: ASPresentationAnchor?
     private var exchangeSession: URLSession?
 
-    private static func query(_ id: UUID) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "NetRunner.MCP.OAuth",
-         kSecAttrAccount as String: id.uuidString]
+    /// OAuth records (tokens and client config), held by the NetRunner Key Service.
+    private static func slot(_ id: UUID) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: "NetRunner.MCP.OAuth", account: id.uuidString, access: .whenUnlocked)
     }
 
     private static func load(_ id: UUID) throws -> StellaOAuthRecord? {
-        var query = Self.query(id)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &value)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = value as? Data, data.count <= 64 * 1024,
+        let data: Data?
+        do { data = try NetRunnerKeyService.shared.reveal(slot(id), actor: "mcp.oauth") }
+        catch { throw StellaOAuthError.credential }
+        guard let data else { return nil }
+        guard data.count <= 64 * 1024,
               let record = try? JSONDecoder().decode(StellaOAuthRecord.self, from: data),
               record.config.profileID == id else { throw StellaOAuthError.credential }
         return record
@@ -52,19 +49,13 @@ final class StellaOAuthSession: NSObject, ObservableObject, ASWebAuthenticationP
     private static func store(_ record: StellaOAuthRecord) throws {
         let data = try JSONEncoder().encode(record)
         guard data.count <= 64 * 1024 else { throw StellaOAuthError.credential }
-        let query = Self.query(record.config.profileID)
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecSuccess { return }
-        guard status == errSecItemNotFound else { throw StellaOAuthError.credential }
-        var item = query
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw StellaOAuthError.credential }
+        do { try NetRunnerKeyService.shared.store(data, in: slot(record.config.profileID), actor: "mcp.oauth") }
+        catch { throw StellaOAuthError.credential }
     }
 
     static func remove(_ id: UUID) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw StellaOAuthError.credential }
+        do { try NetRunnerKeyService.shared.forget(slot(id), actor: "mcp.oauth") }
+        catch { throw StellaOAuthError.credential }
     }
 
     static func configuration(_ profile: StellaMCPProfile) throws -> StellaOAuthConfig? {
