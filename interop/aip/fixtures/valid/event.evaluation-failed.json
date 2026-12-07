@@ -1,0 +1,11 @@
+{
+  "objective_id": "ob-1",
+  "seq": 4,
+  "at": "2026-12-06T12:00:00Z",
+  "type": "evaluation.failed",
+  "data": {
+    "acceptance_id": "report",
+    "iteration": 1,
+    "reason": "No agency named."
+  }
+}

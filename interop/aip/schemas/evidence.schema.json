@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/evidence.schema.json",
+  "title": "AIP evidence record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "objective_id",
+    "acceptance_id",
+    "result",
+    "method",
+    "recorded_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "objective_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "acceptance_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "result": {
+      "enum": [
+        "pass",
+        "fail",
+        "unknown"
+      ]
+    },
+    "method": {
+      "enum": [
+        "deterministic",
+        "independent-model",
+        "human",
+        "observation"
+      ]
+    },
+    "producer": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "candidate": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "observed": {
+      "type": "object"
+    },
+    "iteration": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "recorded_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    }
+  }
+}

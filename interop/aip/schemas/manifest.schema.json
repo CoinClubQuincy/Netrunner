@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/manifest.schema.json",
+  "title": "AIP runtime manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol",
+    "version",
+    "runtime",
+    "auth",
+    "endpoints",
+    "features"
+  ],
+  "properties": {
+    "protocol": {
+      "const": "aip"
+    },
+    "version": {
+      "const": "0.1"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "profile"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "profile": {
+          "enum": [
+            "native",
+            "fixture",
+            "reference"
+          ]
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/text"
+        }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemes"
+      ],
+      "properties": {
+        "schemes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "bearer",
+              "none"
+            ]
+          }
+        }
+      }
+    },
+    "endpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capabilities",
+        "objectives"
+      ],
+      "properties": {
+        "capabilities": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._/-]*$"
+        },
+        "objectives": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._/-]*$"
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "objectives",
+          "events",
+          "events.sse",
+          "approvals",
+          "artifacts",
+          "evidence",
+          "cancel"
+        ]
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_body_bytes": {
+          "type": "integer",
+          "minimum": 1024
+        },
+        "max_page": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

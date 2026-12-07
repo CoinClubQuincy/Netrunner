@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/artifact.schema.json",
+  "title": "AIP artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "objective_id",
+    "name",
+    "media_type",
+    "bytes",
+    "sha256",
+    "created_at",
+    "href"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "objective_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "media_type": {
+      "type": "string",
+      "pattern": "^[a-z]+/[A-Za-z0-9.+-]+$"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha256": {
+      "$ref": "common.schema.json#/$defs/hash"
+    },
+    "created_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "href": {
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9._/-]*$"
+    }
+  }
+}

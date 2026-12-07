@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/objective-request.schema.json",
+  "title": "AIP objective request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "client_request_id",
+    "title",
+    "intent",
+    "acceptance",
+    "authority"
+  ],
+  "properties": {
+    "client_request_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "intent": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "start_condition": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "acceptance": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "description",
+          "check"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "description": {
+            "$ref": "common.schema.json#/$defs/text"
+          },
+          "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "artifact",
+                  "capability",
+                  "manual"
+                ]
+              },
+              "media_type": {
+                "type": "string",
+                "pattern": "^[a-z]+/[A-Za-z0-9.+-]+$"
+              },
+              "contains": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "capability": {
+                "$ref": "common.schema.json#/$defs/id"
+              },
+              "expect": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/id"
+          }
+        }
+      }
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_effect"
+      ],
+      "properties": {
+        "max_effect": {
+          "$ref": "common.schema.json#/$defs/effect"
+        }
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "deadline": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unit",
+            "limit"
+          ],
+          "properties": {
+            "unit": {
+              "enum": [
+                "usd",
+                "tokens",
+                "minutes"
+              ]
+            },
+            "limit": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "planner": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "skills": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/skill"
+              }
+            },
+            "constraints": {
+              "$ref": "common.schema.json#/$defs/constraints"
+            }
+          }
+        },
+        "executor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "skills": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/skill"
+              }
+            },
+            "constraints": {
+              "$ref": "common.schema.json#/$defs/constraints"
+            }
+          }
+        },
+        "evaluator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "skills": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/skill"
+              }
+            },
+            "constraints": {
+              "$ref": "common.schema.json#/$defs/constraints"
+            }
+          }
+        },
+        "researcher": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "skills": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/skill"
+              }
+            },
+            "constraints": {
+              "$ref": "common.schema.json#/$defs/constraints"
+            }
+          }
+        },
+        "orchestrator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "skills": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/skill"
+              }
+            },
+            "constraints": {
+              "$ref": "common.schema.json#/$defs/constraints"
+            }
+          }
+        }
+      }
+    },
+    "context": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "note",
+              "document",
+              "reference"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "uri": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "ev-2",
+  "objective_id": "ob-1",
+  "acceptance_id": "report",
+  "result": "pass",
+  "method": "deterministic",
+  "producer": "check.artifact",
+  "candidate": "ar-2",
+  "observed": {
+    "contains": true
+  },
+  "iteration": 2,
+  "recorded_at": "2026-12-06T12:00:00Z"
+}

@@ -1,0 +1,22 @@
+{
+  "id": "intel.local-small",
+  "kind": "intelligence",
+  "title": "On-host small model",
+  "effect": "observe",
+  "roles": [
+    "planner",
+    "evaluator"
+  ],
+  "skills": [
+    "reasoning",
+    "summarization"
+  ],
+  "availability": "available",
+  "locality": "local",
+  "constraints": {
+    "cost_class": "free",
+    "privacy": "runtime-host",
+    "context_tokens": 32768
+  },
+  "provider": "any OpenAI-compatible local server"
+}

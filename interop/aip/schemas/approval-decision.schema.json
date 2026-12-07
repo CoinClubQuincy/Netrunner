@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/approval-decision.schema.json",
+  "title": "AIP approval decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "request_hash"
+  ],
+  "properties": {
+    "decision": {
+      "enum": [
+        "approve",
+        "deny"
+      ]
+    },
+    "request_hash": {
+      "$ref": "common.schema.json#/$defs/hash"
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  }
+}

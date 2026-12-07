@@ -1,3 +1,5 @@
 # Mark vendored dependencies so GitHub Linguist ignores them in language stats
 Packages/** linguist-vendored
 Pods/** linguist-vendored
+# The shared protocol package is checksummed byte for byte; keep LF on every checkout.
+interop/** text eol=lf

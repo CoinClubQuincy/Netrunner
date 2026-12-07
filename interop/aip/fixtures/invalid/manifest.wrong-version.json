@@ -1,0 +1,30 @@
+{
+  "protocol": "aip",
+  "version": "1.0",
+  "runtime": {
+    "name": "aip-reference",
+    "version": "0.1.0",
+    "profile": "reference"
+  },
+  "auth": {
+    "schemes": [
+      "bearer"
+    ]
+  },
+  "endpoints": {
+    "capabilities": "/aip/v0.1/capabilities",
+    "objectives": "/aip/v0.1/objectives"
+  },
+  "features": [
+    "objectives",
+    "events",
+    "approvals",
+    "artifacts",
+    "evidence",
+    "cancel"
+  ],
+  "limits": {
+    "max_body_bytes": 65536,
+    "max_page": 200
+  }
+}

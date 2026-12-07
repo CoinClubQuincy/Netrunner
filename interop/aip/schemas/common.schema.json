@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aip.invalid/0.1/common.schema.json",
+  "title": "AIP shared definitions",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "effect": {
+      "enum": [
+        "observe",
+        "record",
+        "mutate",
+        "consequential",
+        "destructive"
+      ]
+    },
+    "role": {
+      "enum": [
+        "planner",
+        "executor",
+        "evaluator",
+        "researcher",
+        "orchestrator"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "skill": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cost_class": {
+          "enum": [
+            "free",
+            "metered",
+            "subscription"
+          ]
+        },
+        "privacy": {
+          "enum": [
+            "on-device",
+            "runtime-host",
+            "third-party"
+          ]
+        },
+        "context_tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_cost_class": {
+          "enum": [
+            "free",
+            "metered",
+            "subscription"
+          ]
+        },
+        "allowed_privacy": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "on-device",
+              "runtime-host",
+              "third-party"
+            ]
+          },
+          "minItems": 1
+        }
+      }
+    }
+  }
+}
