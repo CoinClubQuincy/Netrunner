@@ -40,6 +40,7 @@ cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift
 cpal Agent/Engine/QuickDialogueAct.swift
+cpal Docs/NETRUNNER_KEY_SERVICE.md
 cpal Docs/NETRUNNER_ACCEPTANCE_LEDGER.md
 cpal Docs/NETRUNNER_ARC.md
 cpal Docs/NETRUNNER_ARC_IML_MASTER_CONTRACT.md
