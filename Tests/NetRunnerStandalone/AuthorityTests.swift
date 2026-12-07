@@ -360,18 +360,18 @@ enum AuthorityTests {
         let store = try AuthorityStore(url: dir.appendingPathComponent("grant.sqlite"))
         var clockNow = now
         let gw = AuthorityGateway(store: store, clock: { clockNow })
-        let grant = AuthorityGrant(id: "g1", subject: "plan-1", title: "Slug", workspace: "/Users/o/code/slug", modes: ["build", "evaluate"],
+        let grant = AuthorityGrant(id: "g1", subject: "plan-1", title: "Slug", workspace: "/Users/example/code/slug", modes: ["build", "evaluate"],
                                    operations: ["swift test", "swift build"], endHash: "e1", approvedBy: "owner", approvedAt: now,
                                    expiresAt: now.addingTimeInterval(8 * 3600), revokedAt: nil)
         let rev0 = store.policyRevision
         try store.put(grant, actor: "owner")
         require(store.policyRevision > rev0, "granting changes policy revision")
-        func covered(_ ws: String = "/Users/o/code/slug", mode: String = "build", ops: [String] = ["swift test"], end: String = "e1") throws -> Bool {
+        func covered(_ ws: String = "/Users/example/code/slug", mode: String = "build", ops: [String] = ["swift test"], end: String = "e1") throws -> Bool {
             try gw.coveringGrant(subject: "plan-1", workspace: ws, mode: mode, operations: ops, endHash: end, payloadHash: "h", actor: "stella") != nil
         }
         require(try covered(), "routine build within the grant needs no new approval")
         require(try covered(mode: "evaluate"), "evaluation within the grant covered")
-        require(try !covered("/Users/o/code/other"), "other workspace not covered")
+        require(try !covered("/Users/example/code/other"), "other workspace not covered")
         require(try !covered(ops: ["swift test", "git push"]), "ungranted command not covered")
         require(try !covered(end: "e2"), "changed end condition voids the grant")
         require(try !covered(mode: "deploy"), "deploy never covered by a build grant")

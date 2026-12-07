@@ -11,7 +11,7 @@ import XCTest
 final class LiveGatewayHTTPTests: XCTestCase {
     let env = ProcessInfo.processInfo.environment
     var base: URL { URL(string: env["NETRUNNER_GATEWAY"] ?? "http://127.0.0.1:18080")! }
-    let workspace = "/Users/quincyj/code/netrunner-sandbox/slug"
+    var workspace: String { env["NETRUNNER_LIVE_WORKSPACE"] ?? NSHomeDirectory() + "/code/netrunner-sandbox/slug" }
     let ops = ["swift test", "swift build"]
 
     static let graphID = UUID(uuidString: "00000000-0000-4000-8000-0000000051A7")!

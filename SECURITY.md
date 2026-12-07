@@ -16,6 +16,18 @@ Include the affected commit, the component (for example `Authority/`, the ARC br
 - Prompt injection from email, web pages, documents or tool output that changes policy or triggers an action.
 - The Mac gateway's pairing, workspace grants and isolated build worker.
 
+## Repository secret policy
+
+No credential, API key, signing key, keystore, wallet seed, home-directory path, private address or tailnet name belongs in this repository or its history. NetRunner keeps secrets in the platform key store: the Keychain on Apple platforms (this-device-only), the OS credential store on desktop, and the Android Keystore.
+
+- `Scripts/secret_scan.py` runs on every push and pull request (`Repository secret scan` workflow). Run `python3 Scripts/secret_scan.py` before committing and `--history` to audit every reachable blob, binaries included. Findings print masked.
+- Reviewed exceptions live in `.secret-scan-allow`, each with a reason: validation-test addresses, placeholders, vendored and upstream documentation. Private keys and secret-bearing files can never be allowlisted.
+- `.gitignore` excludes env files, keystores, signing material, provisioning profiles and service config.
+- Workflow actions are pinned to commit SHAs and check out without persisted credentials.
+- GitHub secret scanning, push protection and Dependabot alerts are on; `main` refuses force-pushes and deletion.
+
+If you find exposed material, report it privately as below; do not open a public issue quoting it.
+
 ## Out of scope
 
 Issues in upstream PhoneClaw that NetRunner has not changed should also be reported to <https://github.com/kellyvv/PhoneClaw>.
