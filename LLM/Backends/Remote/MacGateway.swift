@@ -98,6 +98,9 @@ struct PairedDevice: Identifiable, Sendable, Hashable, Codable {
     /// The key replaced by the last rotation, accepted until `previousValidUntil`.
     var previousPublicKey: String? = nil
     var previousValidUntil: Date? = nil
+    /// Set once a request arrives under the current key. After that the previous key may no
+    /// longer rotate (it could otherwise push the current key out during the grace period).
+    var currentKeyUsed: Bool? = nil
     /// Pre-v1 rows carried a bearer-token hash. Decoded only so those rows can be dropped.
     var tokenHash: String? = nil
 
@@ -246,7 +249,7 @@ final class MacGateway: @unchecked Sendable {
     private var listener: NWListener?
     private let lock = NSLock()
     private var paired: [PairedDevice]
-    private let replay = GatewayChannel.ReplayGuard()
+    private let replay: GatewayChannel.ReplayGuard
     private var connectionsByPeer: [String: Int] = [:]
     private var connectionCount = 0
     private var pending: PendingPairing?
@@ -266,6 +269,8 @@ final class MacGateway: @unchecked Sendable {
     /// - identity: the Mac's channel key; when nil it is loaded from (or created in) the
     ///   NetRunner Key Service at start.
     /// - allowPeer: which peers may connect; defaults to `GatewayPeerPolicy.isLocal`.
+    /// - replayStore: file that keeps the replay record across restarts (the app passes one;
+    ///   nil keeps it in memory only).
     init(
         port: UInt16, macID: String, name: String,
         providers: [GatewayProvider], defaultProviderID: String,
@@ -273,8 +278,10 @@ final class MacGateway: @unchecked Sendable {
         onPairRequest: (@Sendable (GatewayPairRequest) async -> Bool)? = nil,
         onPairedChanged: (@Sendable () -> Void)? = nil,
         onRuntimeEvent: (@Sendable (String) -> Void)? = nil,
-        allowPeer: (@Sendable (NWEndpoint.Host?) -> Bool)? = nil
+        allowPeer: (@Sendable (NWEndpoint.Host?) -> Bool)? = nil,
+        replayStore: URL? = nil
     ) {
+        self.replay = GatewayChannel.ReplayGuard(store: replayStore)
         self.port = port; self.macID = macID; self.name = name
         self.providers = providers; self.defaultProviderID = defaultProviderID
         self.identityOverride = identity
@@ -543,9 +550,10 @@ final class MacGateway: @unchecked Sendable {
             keys.append((previous, false))
         }
         var opened: GatewayChannel.Opened?
-        for (key, _) in keys {
+        var viaCurrentKey = false
+        for (key, isCurrent) in keys {
             if let o = try? GatewayChannel.open(req.body, macKey: identity, deviceKey: key, macID: macID, deviceID: deviceID) {
-                opened = o; break
+                opened = o; viaCurrentKey = isCurrent; break
             }
         }
         guard let opened else { sendStatus(conn, 401, "Request not sealed by a paired device"); return }
@@ -558,7 +566,7 @@ final class MacGateway: @unchecked Sendable {
         } catch {
             sendStatus(conn, 401, "Request refused"); return
         }
-        markSeen(deviceID, at: now)
+        markSeen(deviceID, at: now, viaCurrentKey: viaCurrentKey)
 
         let envelope = opened.envelope
         let body = envelope.body ?? Data()
@@ -575,7 +583,7 @@ final class MacGateway: @unchecked Sendable {
         case ("POST", "/v1/chat/completions"):
             await handleChat(body, responder)
         case ("POST", "/v1/device/rotate"):
-            rotate(deviceID, body: body, now: now, responder)
+            rotate(deviceID, body: body, now: now, viaCurrentKey: viaCurrentKey, responder)
         case ("POST", "/v1/device/revoke"):
             revoke(deviceID: deviceID)
             responder.whole(200, ["revoked": true])
@@ -584,7 +592,13 @@ final class MacGateway: @unchecked Sendable {
         }
     }
 
-    private func rotate(_ deviceID: String, body: Data, now: Date, _ responder: SealedResponder) {
+    /// Rotation rules (review M1, 12-07):
+    /// - only inside the last `rotateWithin` (+1 h for clock skew) of the credential's life, so a
+    ///   held key cannot be renewed forever at will;
+    /// - re-sending the current key changes nothing and does not extend the expiry;
+    /// - the previous key may rotate only while the current key has never been used (the reply to
+    ///   the first rotation was lost), never to push out a key that is in use.
+    private func rotate(_ deviceID: String, body: Data, now: Date, viaCurrentKey: Bool, _ responder: SealedResponder) {
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let text = json["device_public_key"] as? String,
               let key = try? GatewayChannel.publicKey(text) else {
@@ -596,7 +610,21 @@ final class MacGateway: @unchecked Sendable {
             lock.unlock(); responder.whole(401, ["error": "Unknown device"]); return
         }
         var device = paired[idx]
-        if device.publicKey != encoded {
+        if device.publicKey == encoded {
+            lock.unlock()
+            responder.whole(200, ["expires_at": Int64((device.expiresAt ?? now).timeIntervalSince1970)]); return
+        }
+        if encoded == device.previousPublicKey {
+            lock.unlock(); responder.whole(409, ["error": "A new key is required"]); return
+        }
+        if !viaCurrentKey, device.currentKeyUsed == true {
+            lock.unlock(); responder.whole(409, ["error": "Rotate with the current key"]); return
+        }
+        if viaCurrentKey, let expires = device.expiresAt,
+           expires.timeIntervalSince(now) > GatewayChannel.rotateWithin + 3600 {
+            lock.unlock(); responder.whole(409, ["error": "Rotation is not due yet"]); return
+        }
+        do {
             // A retry after a lost reply arrives under the previous key; keep its original grace.
             let gracePeriodRunning = device.previousPublicKey != nil && (device.previousValidUntil ?? .distantPast) > now
             if !gracePeriodRunning {
@@ -604,6 +632,7 @@ final class MacGateway: @unchecked Sendable {
                 device.previousValidUntil = now.addingTimeInterval(GatewayChannel.rotationGrace)
             }
             device.publicKey = encoded
+            device.currentKeyUsed = false
         }
         device.expiresAt = now.addingTimeInterval(GatewayChannel.credentialLifetime)
         paired[idx] = device
@@ -699,14 +728,17 @@ final class MacGateway: @unchecked Sendable {
 
     // MARK: Paired-device store
 
-    private func markSeen(_ deviceID: String, at now: Date) {
+    private func markSeen(_ deviceID: String, at now: Date, viaCurrentKey: Bool = false) {
         var changed = false
         lock.lock()
-        if let idx = paired.firstIndex(where: { $0.id == deviceID }),
-           paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) ?? true {
-            paired[idx].lastSeenAt = now
-            persistPairedLocked()
-            changed = true
+        if let idx = paired.firstIndex(where: { $0.id == deviceID }) {
+            let firstUseOfCurrentKey = viaCurrentKey && paired[idx].currentKeyUsed != true
+            if firstUseOfCurrentKey { paired[idx].currentKeyUsed = true }
+            if firstUseOfCurrentKey || (paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) ?? true) {
+                paired[idx].lastSeenAt = now
+                persistPairedLocked()
+                changed = true
+            }
         }
         lock.unlock()
         if changed { onPairedChanged?() }

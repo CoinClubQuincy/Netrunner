@@ -232,12 +232,38 @@ enum GatewayChannel {
     // MARK: Replay protection
 
     /// Refuses a request outside the clock window or one already seen inside it.
+    /// With a `store`, the record of requests seen inside the window is kept on disk, so a
+    /// request captured before a gateway restart cannot be replayed after it (review M2, 12-07).
+    /// If the record cannot be written the request is refused: a restart must never reopen it.
     final class ReplayGuard: @unchecked Sendable {
         private let lock = NSLock()
         private var seen: [Data: Date] = [:]
         private let limit: Int
+        private let store: URL?
 
-        init(limit: Int = 100_000) { self.limit = limit }
+        init(limit: Int = 100_000, store: URL? = nil, now: Date = Date()) {
+            self.limit = limit
+            self.store = store
+            if let store, let data = try? Data(contentsOf: store),
+               let rows = try? JSONDecoder().decode([String: Double].self, from: data) {
+                let horizon = now.addingTimeInterval(-2 * GatewayChannel.maxClockSkew)
+                for (k, t) in rows {
+                    let at = Date(timeIntervalSince1970: t)
+                    if at > horizon, let key = Data(base64Encoded: k) { seen[key] = at }
+                }
+            }
+        }
+
+        private func persistLocked(now: Date) throws {
+            guard let store else { return }
+            let horizon = now.addingTimeInterval(-2 * GatewayChannel.maxClockSkew)
+            var rows: [String: Double] = [:]
+            for (k, t) in seen where t > horizon { rows[k.base64EncodedString()] = t.timeIntervalSince1970 }
+            try FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try JSONEncoder().encode(rows).write(to: store, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.path)
+        }
 
         func admit(_ opened: Opened, now: Date = Date()) throws {
             let sent = Date(timeIntervalSince1970: TimeInterval(opened.envelope.time))
@@ -248,6 +274,7 @@ enum GatewayChannel {
             let key = opened.fingerprint + Data(opened.envelope.nonce.utf8)
             guard seen[key] == nil, seen.count < limit else { throw Failure.replayed }
             seen[key] = now
+            do { try persistLocked(now: now) } catch { seen[key] = nil; throw Failure.replayed }
         }
     }
 

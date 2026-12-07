@@ -35,10 +35,17 @@ final class PairingVerificationTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: MacGateway.pairedDefaultsKey(macID: macID))
     }
 
-    private func gateway() -> MacGateway {
+    private func gateway(replayStore: URL? = nil) -> MacGateway {
         let owner = owner
         return MacGateway(port: port, macID: macID, name: "Test Mac", providers: [Echo()], defaultProviderID: "echo",
-                          identity: identity, onPairRequest: { owner.decide($0) })
+                          identity: identity, onPairRequest: { owner.decide($0) }, replayStore: replayStore)
+    }
+
+    /// Moves the stored expiry of every paired device (gateway must be stopped).
+    private func setExpiry(_ date: Date) {
+        var rows = MacGateway.loadPaired(macID: macID, identity: identity)
+        for i in rows.indices { rows[i].expiresAt = date }
+        MacGateway.savePaired(rows, macID: macID, identity: identity)
     }
 
     private func plain(_ method: String, _ path: String, body: Data? = nil, headers: [String: String] = [:]) async -> Int {
@@ -149,6 +156,7 @@ final class PairingVerificationTests: XCTestCase {
     func testRotationExpiryAndRevocation() async throws {
         var gw = try await started(gateway())
         let creds = try await pair()
+        gw.stop(); setExpiry(Date().addingTimeInterval(3 * 24 * 3600)); gw = try await started(gateway())   // rotation due
         let client = GatewayClient(root: root, credentials: creds)
         let rotated = try await client.rotate()
         let newKey = try? await GatewayClient(root: root, credentials: rotated).hello()
@@ -176,6 +184,46 @@ final class PairingVerificationTests: XCTestCase {
         gw.revoke(deviceID: second.deviceID)
         let refusedRevoked = await refused(second)
         XCTAssertTrue(refusedRevoked, "owner revocation takes effect at once")
+    }
+
+    /// M1 (review 12-07): rotation cannot renew a key at will, and the previous key cannot push
+    /// out a current key that is in use.
+    func testRotationIsOnlyDueInTheLastWeekAndNotByAKeyAlreadyReplaced() async throws {
+        var gw = try await started(gateway())
+        let creds = try await pair()
+        do { _ = try await GatewayClient(root: root, credentials: creds).rotate(); XCTFail("rotation accepted 30 days early") }
+        catch GatewayClientError.rejected(let code, _) { XCTAssertEqual(code, 409) }
+
+        gw.stop(); setExpiry(Date().addingTimeInterval(2 * 24 * 3600)); gw = try await started(gateway())
+        defer { gw.stop() }
+        let rotated = try await GatewayClient(root: root, credentials: creds).rotate()
+        XCTAssertGreaterThan(rotated.expiresAt.timeIntervalSinceNow, 29 * 24 * 3600, "a due rotation renews")
+        _ = try await GatewayClient(root: root, credentials: rotated).hello()   // the new key is now in use
+        do { _ = try await GatewayClient(root: root, credentials: creds).rotate(); XCTFail("previous key rotated out a key in use") }
+        catch GatewayClientError.rejected(let code, _) { XCTAssertEqual(code, 409) }
+        let still = try? await GatewayClient(root: root, credentials: rotated).hello()
+        XCTAssertNotNil(still, "the key in use keeps working")
+    }
+
+    /// M2 (review 12-07): a sealed request captured before a restart is refused after it.
+    func testReplayIsRefusedAcrossAGatewayRestart() async throws {
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent("nr-replay-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: store) }
+        var gw = try await started(gateway(replayStore: store))
+        let creds = try await pair()
+        let headers = ["X-NetRunner-Device": creds.deviceID]
+        let sealed = try GatewayChannel.seal(GatewayChannel.makeEnvelope(method: "GET", path: "/v1/hello", body: nil),
+                                             macKey: creds.macPublicKey, deviceKey: creds.deviceKey,
+                                             macID: creds.macID, deviceID: creds.deviceID)
+        let first = await plain("POST", "v1/sealed", body: sealed.wire, headers: headers)
+        XCTAssertEqual(first, 200)
+        gw.stop()
+        gw = try await started(gateway(replayStore: store))
+        defer { gw.stop() }
+        let replay = await plain("POST", "v1/sealed", body: sealed.wire, headers: headers)
+        XCTAssertEqual(replay, 401, "replay after restart refused")
+        let perms = try FileManager.default.attributesOfItem(atPath: store.path)[.posixPermissions] as? Int
+        XCTAssertEqual(perms, 0o600, "replay record is owner-only")
     }
 
     func testDeviceAddedToTheStoreWithoutTheIdentityKeyIsRefused() async throws {
