@@ -1,0 +1,81 @@
+name: Security gate
+
+# Fails closed. Every job must pass before a protected merge:
+#   history   - Gitleaks and TruffleHog over every commit reachable from every fetched ref,
+#               triaged against .security-baseline.json (exact reviewed occurrences only)
+#   workflows - actionlint and zizmor over .github/workflows
+#   deps      - OSV-Scanner over every lockfile (osv-scanner.toml lists reviewed, expiring exceptions)
+# Live credential verification is off: no scanner contacts a provider with a found value.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  history:
+    name: Secret history scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned scanners (checksum-verified)
+        run: bash Scripts/security/install-scanners.sh
+      - name: Repository secret gate (tracked files, binaries included)
+        run: python3 Scripts/secret_scan.py
+      - name: Gitleaks, all history
+        run: |
+          gitleaks git . --log-opts="--all" --redact=100 --no-banner --exit-code 0 \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json"
+      - name: TruffleHog, all history, verification off
+        run: |
+          trufflehog git "file://$PWD" --no-verification --no-update --json \
+            --results=verified,unknown,unverified \
+            > "$RUNNER_TEMP/trufflehog.jsonl" 2> "$RUNNER_TEMP/trufflehog.err"
+      - name: Triage against reviewed baseline
+        run: |
+          python3 Scripts/security/security_triage.py --baseline .security-baseline.json \
+            --gitleaks "$RUNNER_TEMP/gitleaks.json" \
+            --trufflehog "$RUNNER_TEMP/trufflehog.jsonl" \
+            --trufflehog-log "$RUNNER_TEMP/trufflehog.err"
+
+  workflows:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned scanners (checksum-verified)
+        run: bash Scripts/security/install-scanners.sh
+      - name: actionlint
+        run: actionlint -color
+      - name: zizmor
+        run: zizmor --offline --no-progress --min-severity=medium .github/workflows
+
+  deps:
+    name: Dependency vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned scanners (checksum-verified)
+        run: bash Scripts/security/install-scanners.sh
+      - name: OSV-Scanner
+        run: osv-scanner scan source -r --config osv-scanner.toml .

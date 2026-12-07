@@ -7,6 +7,7 @@ paths, private network addresses or tailnet host names.
 
     python3 secret_scan.py                 # tracked files in the working tree (CI gate)
     python3 secret_scan.py --history       # every blob reachable from any ref (periodic audit)
+    python3 secret_scan.py --artifacts F…  # build outputs before upload, zip/tar members included
     python3 secret_scan.py --self-test
 
 Findings print with the value masked, so the report itself exposes nothing. A line that must keep
@@ -19,10 +20,13 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import io
 import math
 import re
 import subprocess
 import sys
+import tarfile
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -174,6 +178,41 @@ def run(files: list[tuple[str, bytes]]) -> list[tuple[str, str, int, str]]:
     return findings
 
 
+# In build artifacts these describe the build machine, not a secret: reported, never fatal.
+ADVISORY = {"home-directory-path", "private-address", "tailnet-host"}
+
+
+def unpack(label: str, data: bytes, depth: int = 0) -> list[tuple[str, bytes]]:
+    """A build output and, recursively, every member of a zip (apk, jar, wheel) or tar inside it."""
+    if depth < 4 and data[:4] == b"PK\x03\x04":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                return [m for n in z.namelist() if not n.endswith("/")
+                        for m in unpack(f"{label}!{n}", z.read(n), depth + 1)]
+        except zipfile.BadZipFile:
+            pass
+    if depth < 4 and (data[:2] == b"\x1f\x8b" or data[257:262] == b"ustar"):
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                return [m for x in t if x.isfile()
+                        for m in unpack(f"{label}!{x.name}", t.extractfile(x).read(), depth + 1)]
+        except tarfile.TarError:
+            pass
+    return [(label, data)]
+
+
+def artifacts(paths: list[str]) -> list[tuple[str, bytes]]:
+    files: list[tuple[str, bytes]] = []
+    for p in paths:
+        path = Path(p)
+        for f in sorted(path.rglob("*")) if path.is_dir() else [path]:
+            if f.is_file() and not f.is_symlink():
+                files += unpack(f.as_posix(), f.read_bytes())
+    if not files:
+        raise SystemExit("secret scan: no artifact files found (fail closed)")
+    return files
+
+
 def self_test() -> int:
     k = "AKIA" + "Q" * 16
     cases = {
@@ -194,6 +233,15 @@ def self_test() -> int:
                  "path = '/home/runner/work'", f"k = '{k}'  # {ALLOW}: test fixture"]:
         if scan_text("t", text):
             print(f"self-test: false positive on {text!r}"); ok = False
+    inner = io.BytesIO()
+    with tarfile.open(fileobj=inner, mode="w:gz") as t:
+        blob = cases["github-token"].encode()
+        info = tarfile.TarInfo("app/config.py"); info.size = len(blob); t.addfile(info, io.BytesIO(blob))
+    outer = io.BytesIO()
+    with zipfile.ZipFile(outer, "w") as z:
+        z.writestr("bundle.tar.gz", inner.getvalue())
+    if {f[1] for f in run(unpack("a.zip", outer.getvalue()))} != {"github-token"}:
+        print("self-test: nested artifact member not scanned"); ok = False
     if not allowed(("vendor/a.md", "private-address", 1, ""), [("vendor/*", "private-address")]) \
             or allowed(("vendor/a.pem", "secret-bearing-file", 0, ""), [("vendor/*", "secret-bearing-file")]):
         print("self-test: allowlist"); ok = False
@@ -204,12 +252,22 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--history", action="store_true", help="scan every blob reachable from any ref")
+    ap.add_argument("--artifacts", nargs="+", metavar="PATH", help="scan build outputs (files or directories)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
     allowlist = load_allowlist(Path(ALLOW_FILE))
-    findings = [f for f in run(history() if a.history else tracked()) if not allowed(f, allowlist)]
+    if a.artifacts:
+        found = [f for f in run(artifacts(a.artifacts)) if not allowed(f, allowlist)
+                 # compiled bytecode is expected inside a bundle; its strings are still scanned
+                 and not (f[1] == "secret-bearing-file" and f[0].endswith(".pyc"))]
+        advisory = [f for f in found if f[1] in ADVISORY]
+        findings = [f for f in found if f[1] not in ADVISORY]
+        if advisory:
+            print(f"advisory: {len(advisory)} build-machine path(s) or address(es) in artifacts")
+    else:
+        findings = [f for f in run(history() if a.history else tracked()) if not allowed(f, allowlist)]
     for path, rule, line, value in findings:
         print(f"{path}:{line}: {rule}: {value}")
     print(f"secret scan: {len(findings)} finding(s)")

@@ -125,6 +125,16 @@ jobs:
         shell: bash
         run: |
           find src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.dmg' -o -name '*.msi' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec ls -l {} \;
+      - name: Scan web bundle and installers before upload (fails closed)
+        # Tauri compresses dist/ into the binary, so the web bundle is scanned before it is
+        # embedded; the bundle directory holds the binary, the unpacked macOS .app and the
+        # installers. Installer formats themselves (dmg, msi, deb, rpm, AppImage) are opened
+        # by the periodic deep artifact audit, not here.
+        working-directory: .
+        shell: bash
+        run: |
+          py="$(command -v python3 || command -v python)"
+          "$py" Scripts/secret_scan.py --artifacts Desktop/dist Desktop/src-tauri/target/release/bundle
       - name: Upload installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

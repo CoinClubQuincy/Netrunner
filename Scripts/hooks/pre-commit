@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Blocks a commit whose staged content holds a credential, key, seed or secret-bearing file.
+# Enable once per clone:  git config core.hooksPath Scripts/hooks
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+python3 "$root/Scripts/secret_scan.py"
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact=100 --no-banner "$root"
+else
+  echo "pre-commit: gitleaks not installed; only Scripts/secret_scan.py ran" >&2
+fi

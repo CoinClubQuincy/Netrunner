@@ -1,0 +1,45 @@
+{
+ "about": "Reviewed scanner occurrences. Each entry matches one exact occurrence (scanner, rule, commit, file, line); anything else fails the security gate. Add an entry only after review, with a classification and a reason. Values are never recorded here.",
+ "reviewed": [
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "911fdd72d8",
+   "file": ".github/workflows/pages.yml",
+   "line": 43,
+   "classification": "public-by-design",
+   "reason": "IndexNow ownership key; the protocol publishes it at site/<key>.txt. Belongs to the upstream PhoneClaw site, see SEC finding on the pages workflow.",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "0f758da85a",
+   "file": "Packages/mlx-swift/.github/workflows/pull_request.yml",
+   "line": 181,
+   "classification": "public-by-design",
+   "reason": "Upstream Swift release-signing GPG key fingerprint (public key identifier).",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "0d223ae373",
+   "file": "LLM/MLX/Gemma4AudioModel.swift",
+   "line": 393,
+   "classification": "not-a-secret",
+   "reason": "Model weight key name in a @ModuleInfo annotation.",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "2ee1f9d43a",
+   "file": "Tests/NetRunnerStandalone/StellaOAuthCodecTests.swift",
+   "line": 30,
+   "classification": "test-fixture",
+   "reason": "Negative test: asserts a URL with userinfo on example.test is rejected.",
+   "reviewed": "2026-12-06"
+  }
+ ]
+}

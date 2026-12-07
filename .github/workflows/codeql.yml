@@ -1,0 +1,43 @@
+name: CodeQL
+
+# Static analysis of the Desktop front end (TypeScript), its native core (Rust), the Python
+# tooling and the workflows. Swift (iOS, Mac gateway) and Kotlin (Android) need a compiled build
+# and are not yet covered here; see Docs/NETRUNNER_SECURITY_GATES.md. Results go to the
+# repository's code scanning alerts; a high-severity alert blocks a protected merge once the
+# "CodeQL" required check is set on main (see Docs/NETRUNNER_SECURITY_GATES.md).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python, rust]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

@@ -1,0 +1,23 @@
+# Advisories reviewed and accepted for a limited time. Each entry names one advisory ID, why it
+# is accepted and when the acceptance expires; after that date the security gate fails again.
+# Never add an advisory that has a fixed version available: upgrade instead.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-06T00:00:00Z
+reason = "chrono unmaintained notice; no fixed version. Transitive (Tauri). No known vulnerability. Re-review at expiry."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-03-06T00:00:00Z
+reason = "zbus_names 3.x unmaintained notice; no fixed version. Transitive via Tauri's Linux D-Bus stack. Re-review at expiry."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-03-06T00:00:00Z
+reason = "zvariant 4.x unmaintained notice; no fixed version. Transitive via Tauri's Linux D-Bus stack. Re-review at expiry."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-03-06T00:00:00Z
+reason = "zvariant_derive 4.x unmaintained notice; no fixed version. Transitive via Tauri's Linux D-Bus stack. Re-review at expiry."

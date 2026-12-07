@@ -35,7 +35,14 @@ cpal .github/workflows/netrunner-desktop.yml
 cpal .github/workflows/netrunner-android.yml
 cpal .github/workflows/netrunner-standalone.yml
 cpal .github/workflows/secret-scan.yml
+cpal .github/workflows/security-gate.yml
+cpal .github/workflows/codeql.yml
 cpal .secret-scan-allow
+cpal .security-baseline.json
+cpal osv-scanner.toml
+cpal Scripts/security/**
+cpal Scripts/hooks/**
+cpal Docs/NETRUNNER_SECURITY_GATES.md
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift
