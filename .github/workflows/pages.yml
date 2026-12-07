@@ -10,8 +10,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -19,6 +17,13 @@ concurrency:
 
 jobs:
   deploy:
+    # site/ is the upstream PhoneClaw website and the IndexNow key below is upstream's. Only
+    # the upstream repository may publish it; in a fork this job never runs.
+    if: github.repository == 'kellyvv/PhoneClaw'
+    permissions:
+      contents: read
+      pages: write # deploy the site
+      id-token: write # Pages deployment OIDC token
     runs-on: ubuntu-latest
     environment:
       name: github-pages
