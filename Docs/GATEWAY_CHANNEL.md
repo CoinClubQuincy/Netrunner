@@ -102,9 +102,12 @@ of order and frames under another key are errors.
 - `POST /v1/device/revoke` (from the device) and *Revoke* in the Mac app (from the owner) end the
   pairing at once.
 - The device stores `GatewayCredentials.encoded()` (its private key, the Mac's public key, both ids,
-  the expiry) in the NetRunner Key Service only. The Mac stores each device's public key and expiry
-  in its preferences and its own identity key in the NetRunner Key Service. Neither side stores
-  anything that lets a copy act as the other.
+  the expiry) in the NetRunner Key Service only. The Mac keeps its identity key in the NetRunner Key
+  Service and each device's public key and expiry in its preferences, under an HMAC-SHA256 keyed
+  by HKDF(identity key, salt `nr-paired-store/1`, info macID). Preferences are writable by any
+  process of the same user, so a list that fails its HMAC is discarded whole and every device pairs
+  again; a key cannot be slipped in without reading the identity key. Neither side stores anything
+  that lets a copy act as the other.
 - Pre-v1 pairings (bearer tokens) are dropped on both sides; those devices pair again. A pre-v1
   client gets 426 from `/pair` and the old `/v1/*` paths.
 

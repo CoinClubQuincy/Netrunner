@@ -131,17 +131,16 @@ final class PairingVerificationTests: XCTestCase {
         XCTAssertNotNil(oldKey, "previous key works during the grace period")
 
         gw.stop()
-        let key = MacGateway.pairedDefaultsKey(macID: macID)
-        var rows = try JSONDecoder().decode([PairedDevice].self, from: XCTUnwrap(UserDefaults.standard.data(forKey: key)))
+        var rows = MacGateway.loadPaired(macID: macID, identity: identity)
         let current = rows
         rows[0].expiresAt = Date().addingTimeInterval(-1)
-        UserDefaults.standard.set(try JSONEncoder().encode(rows), forKey: key)
+        MacGateway.savePaired(rows, macID: macID, identity: identity)
         gw = try await started(gateway())
         let refusedExpired = await refused(rotated)
         XCTAssertTrue(refusedExpired, "an expired credential is refused")
 
         gw.stop()
-        UserDefaults.standard.set(try JSONEncoder().encode(current), forKey: key)
+        MacGateway.savePaired(current, macID: macID, identity: identity)
         gw = try await started(gateway())
         defer { gw.stop() }
         await GatewayClient(root: root, credentials: rotated).unpair()
@@ -151,6 +150,29 @@ final class PairingVerificationTests: XCTestCase {
         gw.revoke(deviceID: second.deviceID)
         let refusedRevoked = await refused(second)
         XCTAssertTrue(refusedRevoked, "owner revocation takes effect at once")
+    }
+
+    func testDeviceAddedToTheStoreWithoutTheIdentityKeyIsRefused() async throws {
+        var gw = try await started(gateway())
+        let creds = try await pair()
+        gw.stop()
+        // Another process of this user adds its own key to the preferences, signed with a key
+        // that is not derived from this Mac's identity.
+        let intruderKey = P256.KeyAgreement.PrivateKey()
+        var rows = MacGateway.loadPaired(macID: macID, identity: identity)
+        rows.append(PairedDevice(id: "device-intruder", name: "Intruder", pairedAt: Date(),
+                                 publicKey: GatewayChannel.encode(intruderKey.publicKey),
+                                 expiresAt: Date().addingTimeInterval(GatewayChannel.credentialLifetime)))
+        MacGateway.savePaired(rows, macID: macID, identity: P256.KeyAgreement.PrivateKey())
+        gw = try await started(gateway())
+        defer { gw.stop() }
+        let intruder = GatewayCredentials(macID: macID, deviceID: "device-intruder", macPublicKey: identity.publicKey,
+                                          deviceKey: intruderKey, expiresAt: Date().addingTimeInterval(3600))
+        let intruderRefused = await refused(intruder)
+        XCTAssertTrue(intruderRefused, "a device the Mac never paired is refused")
+        XCTAssertTrue(gw.pairedDevicesSnapshot().isEmpty, "an altered store is discarded whole")
+        let legitimateRefused = await refused(creds)
+        XCTAssertTrue(legitimateRefused, "after tampering every device pairs again")
     }
 
     func testOwnerDenialAndMismatchedRevealAreRefused() async throws {

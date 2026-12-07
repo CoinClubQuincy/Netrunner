@@ -282,7 +282,7 @@ final class MacGateway: @unchecked Sendable {
         self.onPairedChanged = onPairedChanged
         self.onRuntimeEvent = onRuntimeEvent
         self.allowPeer = allowPeer ?? { host in host.map(GatewayPeerPolicy.isLocal) ?? false }
-        self.paired = Self.loadPaired(macID: macID)
+        self.paired = []   // loaded at start, once the identity key is available
     }
 
     /// The Mac's channel public key, for display and tests.
@@ -295,7 +295,8 @@ final class MacGateway: @unchecked Sendable {
             throw NSError(domain: "MacGateway", code: 1, userInfo: [NSLocalizedDescriptionKey: "bad port"])
         }
         let key = try identityOverride ?? GatewayIdentity.loadOrCreate(macID: macID)
-        lock.lock(); identity = key; stopped = false; lock.unlock()
+        let stored = Self.loadPaired(macID: macID, identity: key)
+        lock.lock(); identity = key; paired = stored; stopped = false; lock.unlock()
         try listen(attempt: 0)
         print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type)")
     }
@@ -725,26 +726,49 @@ final class MacGateway: @unchecked Sendable {
     }
 
     private func persistPairedLocked() {
-        Self.savePaired(paired, macID: macID)
+        guard let identity else { return }
+        Self.savePaired(paired, macID: macID, identity: identity)
     }
 
     static func pairedDefaultsKey(macID: String) -> String {
         "PhoneClaw.gateway.pairedDevices.\(macID)"
     }
 
-    /// Loads channel-v1 pairings. Pre-v1 bearer-token rows are dropped: those devices pair again.
-    private static func loadPaired(macID: String) -> [PairedDevice] {
-        guard let data = UserDefaults.standard.data(forKey: pairedDefaultsKey(macID: macID)),
-              let list = try? JSONDecoder().decode([PairedDevice].self, from: data) else {
+    /// The paired list sits in preferences, which any process of this user can write. It is
+    /// stored with an HMAC under a key derived from the Mac's identity key (held in the NetRunner
+    /// Key Service), so adding a device's public key there without that key is detected.
+    private struct StoredPairings: Codable {
+        let rows: Data
+        let mac: Data
+    }
+
+    private static func storeKey(macID: String, identity: P256.KeyAgreement.PrivateKey) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: identity.rawRepresentation),
+                               salt: Data("nr-paired-store/1".utf8), info: Data(macID.utf8), outputByteCount: 32)
+    }
+
+    /// Loads channel-v1 pairings. A list that is unsigned (pre-v1 bearer-token rows) or fails its
+    /// HMAC is discarded whole: those devices pair again.
+    static func loadPaired(macID: String, identity: P256.KeyAgreement.PrivateKey) -> [PairedDevice] {
+        let defaultsKey = pairedDefaultsKey(macID: macID)
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return [] }
+        guard let stored = try? JSONDecoder().decode(StoredPairings.self, from: data),
+              HMAC<SHA256>.isValidAuthenticationCode(stored.mac, authenticating: stored.rows,
+                                                      using: storeKey(macID: macID, identity: identity)),
+              let list = try? JSONDecoder().decode([PairedDevice].self, from: stored.rows) else {
+            print("[gateway] stored pairings were unsigned or altered; every device must pair again")
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
             return []
         }
         let usable = list.filter(\.isChannelV1)
-        if usable.count != list.count { savePaired(usable, macID: macID) }
+        if usable.count != list.count { savePaired(usable, macID: macID, identity: identity) }
         return usable
     }
 
-    private static func savePaired(_ list: [PairedDevice], macID: String) {
-        if let data = try? JSONEncoder().encode(list) {
+    static func savePaired(_ list: [PairedDevice], macID: String, identity: P256.KeyAgreement.PrivateKey) {
+        guard let rows = try? JSONEncoder().encode(list) else { return }
+        let mac = Data(HMAC<SHA256>.authenticationCode(for: rows, using: storeKey(macID: macID, identity: identity)))
+        if let data = try? JSONEncoder().encode(StoredPairings(rows: rows, mac: mac)) {
             UserDefaults.standard.set(data, forKey: pairedDefaultsKey(macID: macID))
         }
     }
