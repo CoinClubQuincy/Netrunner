@@ -104,6 +104,7 @@ cpal Scripts/secret_scan.py
 cpal Scripts/nr-sim-journeys.sh
 cpal Shared/Audio/StellaLiveTranscript.swift
 cpal Shared/Audio/StellaReplySpeaker.swift
+cpal Shared/NRDataProtection.swift
 cpal Shared/NRPerf.swift
 cpal Skills/Library/approved-shortcuts/SKILL.md
 cpal Skills/Library/arc-status/SKILL.md

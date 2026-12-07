@@ -577,6 +577,7 @@ final class GatewayModel {
         let enabledConfigs = normalized.filter(\.enabled)
         gatewayStatus = "Starting..."
         recordEvent(gatewayStatus)
+        if let log = GatewayLogPolicy.defaultLog { GatewayLogPolicy.trim(log) }
         let gw = MacGateway(
             port: port, macID: macID, name: displayName,
             providers: buildProviders(from: normalized),

@@ -27,8 +27,27 @@ final class AuthorityStore: @unchecked Sendable {
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                               appropriateFor: nil, create: true)
             .appendingPathComponent("StellaAuthority", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try prepareDirectory(dir)
         return dir.appendingPathComponent("authority.sqlite")
+    }
+
+    /// The store's folder: owner-only, out of device backups, and (on iOS) protected so the
+    /// database, its WAL and SHM files and anything else created there inherit the class.
+    static func prepareDirectory(_ dir: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        #if os(iOS)
+        try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: dir.path)
+        #endif
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var target = dir
+        try target.setResourceValues(values)
+    }
+
+    /// Every file SQLite keeps for the database at `url`.
+    static func files(of url: URL) -> [URL] {
+        ["", "-wal", "-shm", "-journal"].map { URL(fileURLWithPath: url.path + $0) }
     }
 
     init(url: URL) throws {
@@ -36,16 +55,40 @@ final class AuthorityStore: @unchecked Sendable {
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
             throw AuthorityError.storage("open failed")
         }
-        #if os(iOS)
-        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
-        #endif
-        try exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+        // Deleted rows are overwritten, not left in free pages.
+        try exec("PRAGMA secure_delete=ON; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+        Self.protect(url)
         guard try scalar("PRAGMA integrity_check") == "ok" else { throw AuthorityError.corrupt("integrity_check") }
         try migrate()
         try markInterruptedDispatches()
         try verifyAuditChain()
     }
-    deinit { sqlite3_close(db) }
+    deinit { if db != nil { sqlite3_close(db) } }
+
+    private static func protect(_ url: URL) {
+        for file in files(of: url) where FileManager.default.fileExists(atPath: file.path) {
+            #if os(iOS)
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                                   ofItemAtPath: file.path)
+            #endif
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    /// Overwrites every record, closes the database and removes it with its WAL, SHM and journal.
+    /// The store cannot be used afterwards.
+    func erase() throws {
+        lock.lock(); defer { lock.unlock() }
+        guard db != nil else { return }
+        try exec("DELETE FROM records; DELETE FROM audit; DELETE FROM journal; DELETE FROM meta;")
+        try exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")
+        sqlite3_close(db)
+        db = nil
+        for file in Self.files(of: url) {
+            do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {
+            } catch { throw AuthorityError.storage("erase: \((error as NSError).code)") }
+        }
+    }
 
     // MARK: SQL helpers
     private func exec(_ sql: String) throws {

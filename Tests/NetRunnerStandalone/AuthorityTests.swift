@@ -47,6 +47,34 @@ enum AuthorityTests {
                                 payload: Data(body.utf8), disclosure: .connected, policyRevision: store.policyRevision)
     }
 
+    /// The store's folder is out of backups and owner-only, deleted rows are overwritten, and
+    /// erase leaves no database, WAL, SHM or journal behind.
+    static func atRestTests(dir: URL, now: Date) throws {
+        let folder = dir.appendingPathComponent("at-rest", isDirectory: true)
+        try AuthorityStore.prepareDirectory(folder)
+        let excluded = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        require(excluded == true, "store folder excluded from backup")
+        let mode = (try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? NSNumber)?.intValue
+        require(mode == 0o700, "store folder owner-only")
+        let url = folder.appendingPathComponent("authority.sqlite")
+        let store = try AuthorityStore(url: url)
+        try seed(store, now: now)
+        let marker = "erase-marker-" + UUID().uuidString
+        try store.put(AuthorityDecision(id: "m", projectID: "biz", text: marker, source: "owner", supersedes: nil, decidedAt: now), actor: "owner")
+        require(AuthorityStore.files(of: url).contains { FileManager.default.fileExists(atPath: $0.path) && $0.path.hasSuffix("-wal") },
+                "write-ahead log present before erase")
+        try store.erase()
+        require(!AuthorityStore.files(of: url).contains { FileManager.default.fileExists(atPath: $0.path) },
+                "erase removes database, WAL, SHM and journal")
+        do { _ = try store.all(AuthorityProject.self); require(false, "erased store usable") }
+        catch { require(true, "erased store refuses further use") }
+        let reopened = try AuthorityStore(url: url)
+        require(((try? reopened.all(AuthorityDecision.self)) ?? []).isEmpty, "reopened store after erase is empty")
+        let leftovers = (try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))
+            .compactMap { try? Data(contentsOf: $0) }
+        require(!leftovers.contains { $0.range(of: Data(marker.utf8)) != nil }, "erased text absent from every file in the folder")
+    }
+
     static func main() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("authority-tests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -197,6 +225,7 @@ enum AuthorityTests {
         try await gmailTests(dir: dir, now: now)
         try await smtpTests(dir: dir, now: now)
         try grantTests(dir: dir, now: now)
+        try atRestTests(dir: dir, now: now)
         print("Authority: \(passed) checks passed")
     }
 

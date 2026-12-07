@@ -285,6 +285,12 @@ final class NetRunnerKeyService: @unchecked Sendable {
         guard let directory else { return nil }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
+        // The index and audit hold no values, but slot names can name accounts: keep them out
+        // of device backups.
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var target = directory
+        try? target.setResourceValues(values)
         return directory
     }
 

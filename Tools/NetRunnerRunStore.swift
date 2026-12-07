@@ -14,11 +14,11 @@ final class NetRunnerRunStore: ObservableObject {
     private var runs: [UUID: NetRunnerGraphRun] = [:]
 
     private static func directory() throws -> URL {
+        // Runs append in the background, so the log stays readable after first unlock; it is
+        // owner-only and out of backups.
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("NetRunnerRuns", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-        return dir
+        return try NRDataProtection.prepare(dir, .appendable)
     }
     private static func logURL(_ graphID: UUID) throws -> URL {
         try directory().appendingPathComponent(graphID.uuidString + ".jsonl")

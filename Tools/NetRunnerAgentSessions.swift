@@ -80,9 +80,7 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     private static func url() throws -> URL {
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("NetRunnerAgentSessions", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                attributes: [.protectionKey: FileProtectionType.complete])
-        return dir.appendingPathComponent("sessions.json")
+        return try NRDataProtection.prepare(dir, .complete).appendingPathComponent("sessions.json")
     }
     init() { load() }
     func load() {

@@ -640,7 +640,9 @@ final class MacGateway: @unchecked Sendable {
             responder.whole(200, ["ok": true, "provider": providerID, "model": bareModel, "status": result.status,
                                   "loaded": result.loaded, "detail": result.detail ?? ""])
         } catch {
-            print("[gateway] provider \(providerID) prepare error: \(error.localizedDescription)")
+            // The log names the provider and the kind of failure only: provider error text can
+            // quote the prompt or the command line. The device gets the full text, sealed.
+            print("[gateway] provider \(providerID) prepare failed (\(GatewayLogPolicy.kind(error)))")
             responder.whole(502, ["error": "Provider \(providerID) prepare error: \(error.localizedDescription)"])
         }
     }
@@ -666,7 +668,7 @@ final class MacGateway: @unchecked Sendable {
             try await provider.chat(model: bareModel, body: GatewayBody.rewriteModel(body, to: bareModel),
                                     yield: { line in responder.chunk(Data(line.utf8)) })
         } catch {
-            print("[gateway] provider \(providerID) error: \(error.localizedDescription)")
+            print("[gateway] provider \(providerID) chat failed (\(GatewayLogPolicy.kind(error)))")
             let payload: [String: Any] = ["choices": [["delta": ["content": "\nProvider \(providerID) error: \(error.localizedDescription)"]]]]
             responder.chunk(Data("data: \(gatewayJSONString(payload))\n\n".utf8))
         }
@@ -853,4 +855,39 @@ private func gatewayJSONString(_ object: Any) -> String {
         return "{\"error\":\"JSON encoding failed\"}"
     }
     return string
+}
+
+/// What the gateway may write to its log (stdout, which the login agent keeps in
+/// ~/Library/Logs/NetRunnerGateway): event names, provider ids and error kinds, never prompts,
+/// replies, command lines or provider error text.
+enum GatewayLogPolicy {
+    static let logLimit: UInt64 = 5 << 20
+
+    /// The error's type and case name, without associated text.
+    static func kind(_ error: Error) -> String {
+        let type = String(describing: Swift.type(of: error))
+        let mirror = Mirror(reflecting: error)
+        if let label = mirror.children.first?.label { return type + "." + label }
+        let text = String(describing: error)
+        let caseName = text.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+        return caseName.isEmpty ? type : type + "." + caseName
+    }
+
+    /// Owner-only log folder and file; the file is emptied when it passes `logLimit` (launchd
+    /// appends, so writing continues at the start). Called when the gateway starts.
+    static func trim(_ log: URL) {
+        let fm = FileManager.default
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: log.deletingLastPathComponent().path)
+        guard let attributes = try? fm.attributesOfItem(atPath: log.path) else { return }
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: log.path)
+        if let size = attributes[.size] as? UInt64, size > logLimit, let handle = try? FileHandle(forWritingTo: log) {
+            try? handle.truncate(atOffset: 0)
+            try? handle.close()
+        }
+    }
+
+    static var defaultLog: URL? {
+        FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Logs/NetRunnerGateway/gateway.log")
+    }
 }

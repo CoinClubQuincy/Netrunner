@@ -200,6 +200,23 @@ final class PairingVerificationTests: XCTestCase {
         XCTAssertEqual(owner.asked.count, asked, "the owner is never asked about a reveal that breaks its commitment")
     }
 
+    func testLogCarriesErrorKindsOnlyAndStaysSmall() throws {
+        let kind = GatewayLogPolicy.kind(GatewayProviderError.unsupportedCLI("exec --json -- summarize my notes"))
+        XCTAssertEqual(kind, "GatewayProviderError.unsupportedCLI")
+        XCTAssertEqual(GatewayLogPolicy.kind(GatewayProviderError.timeout), "GatewayProviderError.timeout")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gwlog-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = dir.appendingPathComponent("gateway.log")
+        try Data(count: Int(GatewayLogPolicy.logLimit) + 1).write(to: log)
+        GatewayLogPolicy.trim(log)
+        let attributes = try FileManager.default.attributesOfItem(atPath: log.path)
+        XCTAssertEqual(attributes[.size] as? UInt64, 0, "an oversized log is emptied")
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        let folder = try FileManager.default.attributesOfItem(atPath: dir.path)
+        XCTAssertEqual((folder[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+    }
+
     func testLegacyRowsAreDroppedAndPeersOutsideLocalRangesRefused() {
         var legacy = PairedDevice(id: "device-old", name: "Old", pairedAt: Date())
         legacy.tokenHash = String(repeating: "0", count: 64)

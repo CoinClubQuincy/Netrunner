@@ -110,6 +110,48 @@ def gateway_channel_failures(root, project):
     return failures
 
 
+def data_at_rest_failures(root, project):
+    """Owner content stays protected, out of backups and out of Documents (iOS app)."""
+    failures = []
+    if "NRDataProtection.swift in Sources" not in project:
+        failures.append("Shared/NRDataProtection.swift (app target)")
+    def text(path):
+        return (root / path).read_text()
+    audio = text("Agent/AudioCaptureService.swift")
+    # Only the cleanup of earlier builds' copy may name Documents.
+    cleanup_start = audio.find("static func removeLegacyDebugRecording()")
+    cleanup_end = audio.find("\n    }\n", cleanup_start)
+    outside_cleanup = audio if cleanup_start < 0 else audio[:cleanup_start] + audio[cleanup_end:]
+    if cleanup_start < 0 or "debug_mic" in outside_cleanup or ".documentDirectory" in outside_cleanup:
+        failures.append("AudioCaptureService.swift must not keep recordings in Documents")
+    if "recordingDirectory()" not in audio:
+        failures.append("AudioCaptureService.swift must record into the protected recording folder")
+    perf = text("Shared/NRPerf.swift")
+    if "guard fileLogEnabled" not in perf or "appendCapped(" not in perf:
+        failures.append("NRPerf.swift file log must be opt-in and capped")
+    authority = text("Tools/StellaAuthority.swift")
+    if "url(for: .documentDirectory" in authority or "writeExport(" not in authority:
+        failures.append("StellaAuthority.swift exports go to the share sheet from tmp, never Documents")
+    for required in ("func forgetCredential(", "func eraseAll(", "Forget key"):
+        if required not in authority:
+            failures.append("StellaAuthority.swift missing " + repr(required))
+    store = text("Authority/AuthorityStore.swift")
+    for required in ("secure_delete=ON", "isExcludedFromBackup = true", "func erase("):
+        if required not in store:
+            failures.append("AuthorityStore.swift missing " + repr(required))
+    for path, level in (("Agent/Engine/ChatSessionStore.swift", "NRDataProtection.prepare(sessionsDirectoryURL(), .sealed)"),
+                        ("Tools/NetRunnerAgentSessions.swift", "NRDataProtection.prepare(dir, .complete)"),
+                        ("Tools/NetRunnerRunStore.swift", "NRDataProtection.prepare(dir, .appendable)"),
+                        ("Tools/NetRunnerRunReports.swift", "NRDataProtection.prepare(dir, .appendable)")):
+        if level not in text(path):
+            failures.append(path + " must prepare its folder with NRDataProtection")
+    if "options: .atomic)" in text("Agent/Engine/ChatSessionStore.swift"):
+        failures.append("ChatSessionStore.swift writes must carry a protection class")
+    if "NRFreshInstall.clearKeychainIfReinstalled(" not in text("App/PhoneClawApp.swift"):
+        failures.append("PhoneClawApp.swift must clear Keychain items left by an earlier installation")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
@@ -156,6 +198,7 @@ def main():
     if not (root / "Tools/NetRunnerAgentRoster.swift").is_file() or "NetRunnerAgentRoster.swift in Sources" not in project:
         failures.append("NetRunnerAgentRoster.swift")
     failures += gateway_channel_failures(root, project)
+    failures += data_at_rest_failures(root, project)
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
     for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp", "netrunner-cyberdeck", "netrunner-claude-code", "netrunner-quickhack"):
@@ -255,6 +298,7 @@ def main():
             binary = Path(tmp) / "session-tests"
             result = subprocess.run([swiftc, str(root / "Agent/Engine/ChatMessage.swift"), str(root / "Agent/Engine/InterruptedReply.swift"),
                                      str(root / "Agent/Engine/ChatSessionStore.swift"),
+                                     str(root / "Shared/NRDataProtection.swift"),
                                      str(root / "Tests/NetRunnerStandalone/ChatSessionContinuityTests.swift"),
                                      "-o", str(binary)], cwd=root)
             if result.returncode:
@@ -302,6 +346,7 @@ def main():
             binary = Path(tmp) / "graph-exec-tests"
             result = subprocess.run([swiftc, "-parse-as-library", str(root / "Tools/NetRunnerGoalGraph.swift"),
                                      str(root / "Tools/NetRunnerGraphExecutor.swift"),
+                                     str(root / "Shared/NRDataProtection.swift"),
                                      str(root / "Tools/StellaWorkspaceReview.swift"),
                                      str(root / "Tests/NetRunnerStandalone/NetRunnerGraphExecutorTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
@@ -323,7 +368,7 @@ def main():
             ledger = ["Tools/StellaAuthorityLedger.swift"]
             continuity = ledger + ["Tools/StellaCapabilityDirectory.swift", "Tools/StellaContinuityContext.swift", "Tools/StellaDelegatedStreams.swift", "Tools/StellaMCPDirectoryAdapter.swift", "Tools/StellaHTTPSAdapters.swift", "Tools/StellaNativeRegistrySource.swift"]
             executive = continuity + ["Tools/StellaExecutiveReview.swift"]
-            suites = [("authority-ledger", ledger, "StellaAuthorityLedgerTests.swift"), ("continuity", continuity, "StellaContinuityTests.swift"), ("executive", executive, "StellaExecutiveReviewTests.swift"), ("journal-review", ["Tools/NetRunnerGoalGraph.swift", "Tools/NetRunnerGraphExecutor.swift", "Tools/StellaWorkspaceReview.swift"], "StellaBoardJournalTests.swift")]
+            suites = [("authority-ledger", ledger, "StellaAuthorityLedgerTests.swift"), ("continuity", continuity, "StellaContinuityTests.swift"), ("executive", executive, "StellaExecutiveReviewTests.swift"), ("journal-review", ["Tools/NetRunnerGoalGraph.swift", "Tools/NetRunnerGraphExecutor.swift", "Tools/StellaWorkspaceReview.swift", "Shared/NRDataProtection.swift"], "StellaBoardJournalTests.swift")]
             for label, sources, test in suites:
                 binary = Path(tmp) / label
                 result = subprocess.run([swiftc, "-swift-version", "6", *[str(root / source) for source in sources], str(root / "Tests/NetRunnerStandalone" / test), "-o", str(binary)], cwd=root)

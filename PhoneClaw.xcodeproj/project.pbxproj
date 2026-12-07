@@ -269,6 +269,7 @@
 		D56B8094D6B249DC038FAF8F /* TTSService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06A8F86444AB26C7373919B /* TTSService.swift */; };
 		D69250E717959D2D59D57ABD /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		D6CC2B8A1D5347B08804C947 /* NRPerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD40253BE3641018E3F6BF1 /* NRPerf.swift */; };
+		NRDATAPROT00000000000001 /* NRDataProtection.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRDATAPROT00000000000101 /* NRDataProtection.swift */; };
 		D7B5B8D3378DF49369C7F306 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		DA02C30636094F8BB32A3223 /* GoldenRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDDAD9810A34C8590ABAD31 /* GoldenRequests.swift */; };
 		DA25510B6177007641B5978D /* SherpaOnnx.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA10A9D8F9AB4A2764A1A13 /* SherpaOnnx.swift */; };
@@ -571,6 +572,7 @@
 		E1E383F793CD103FF368037A /* LiveHistoryMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveHistoryMessage.swift; path = Live/Turn/Types/LiveHistoryMessage.swift; sourceTree = SOURCE_ROOT; };
 		E62C3CEFC7AE63873D751E75 /* ConfigurationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationsView.swift; sourceTree = "<group>"; };
 		EFD40253BE3641018E3F6BF1 /* NRPerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NRPerf.swift; path = Shared/NRPerf.swift; sourceTree = SOURCE_ROOT; };
+		NRDATAPROT00000000000101 /* NRDataProtection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NRDataProtection.swift; path = Shared/NRDataProtection.swift; sourceTree = SOURCE_ROOT; };
 		F06A8F86444AB26C7373919B /* TTSService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TTSService.swift; path = Live/TTS/TTSService.swift; sourceTree = SOURCE_ROOT; };
 		F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney3bCardVoiceTests.swift; sourceTree = "<group>"; };
 		F18C7A5D1474A06400BE423D /* VADService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VADService.swift; path = Live/VAD/VADService.swift; sourceTree = SOURCE_ROOT; };
@@ -940,6 +942,7 @@
 				094A760C8A6DFD5E317AF5B8 /* LiveMetrics.swift */,
 				BB1000000000000000000012 /* PCLog.swift */,
 				EFD40253BE3641018E3F6BF1 /* NRPerf.swift */,
+				NRDATAPROT00000000000101 /* NRDataProtection.swift */,
 				BB1000000000000000000100 /* LanguageService.swift */,
 				BB1000000000000000000101 /* L10n.swift */,
 				BB1000000000000000000102 /* PromptLocale.swift */,
@@ -1616,6 +1619,7 @@
 				D0B100000000000000000007 /* ResumableAssetDownloader.swift in Sources */,
 				BB2000000000000000000012 /* PCLog.swift in Sources */,
 				D6CC2B8A1D5347B08804C947 /* NRPerf.swift in Sources */,
+				NRDATAPROT00000000000001 /* NRDataProtection.swift in Sources */,
 				BB2000000000000000000100 /* LanguageService.swift in Sources */,
 				BB2000000000000000000101 /* L10n.swift in Sources */,
 				BB2000000000000000000102 /* PromptLocale.swift in Sources */,

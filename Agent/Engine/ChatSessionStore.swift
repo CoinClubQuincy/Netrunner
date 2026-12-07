@@ -47,6 +47,7 @@ final class ChatSessionStore {
     private var sessionSaveTask: Task<Void, Never>?
     private var pendingSaveStartedAt: Date?
     private let sessionsDirectoryName = "Sessions"
+    private var indexUnreadable = false
     private let sessionsIndexFileName = "sessions_index.json"
     private let saveDebounceInterval: TimeInterval = 0.35
     private let maxPendingSaveInterval: TimeInterval = 3.0
@@ -129,7 +130,7 @@ final class ChatSessionStore {
         do {
             let directory = try ensureSessionsDirectory()
             let data = try encoder.encode(record)
-            try data.write(to: sessionFileURL(for: id), options: .atomic)
+            try data.write(to: sessionFileURL(for: id), options: NRDataProtection.writeOptions(.sealed))
             updateSessionSummary(summary)
             persistSessionsIndex()
             if id == currentSessionID {
@@ -291,16 +292,8 @@ final class ChatSessionStore {
             }
             let value = ReviewDraft(text: boundedText, previousUserMessageID: previousUserMessageID)
             let data = try JSONEncoder().encode(value)
-            var privateDirectory = file.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: privateDirectory, withIntermediateDirectories: true)
-            var options = URLResourceValues()
-            options.isExcludedFromBackup = true
-            try privateDirectory.setResourceValues(options)
-            #if os(iOS)
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
-            #else
-            try data.write(to: file, options: .atomic)
-            #endif
+            try NRDataProtection.prepare(file.deletingLastPathComponent(), .sealed)
+            try data.write(to: file, options: NRDataProtection.writeOptions(.complete))
         } catch {
             log("[History] Could not update review draft.")
         }
@@ -416,8 +409,19 @@ final class ChatSessionStore {
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         do {
+            // An index that exists but could not be read (the phone was locked at launch) is
+            // never replaced by the partial list held in memory.
+            if indexUnreadable {
+                guard (try? Data(contentsOf: sessionsIndexURL())) != nil else {
+                    log("[History] index not written: existing index unreadable")
+                    return
+                }
+                let merged = Dictionary(loadSessionsIndex().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                    .merging(sessionSummaries.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+                sessionSummaries = merged.values.sorted { $0.updatedAt > $1.updatedAt }
+            }
             let data = try encoder.encode(sessionSummaries)
-            try data.write(to: sessionsIndexURL(), options: .atomic)
+            try data.write(to: sessionsIndexURL(), options: NRDataProtection.writeOptions(.sealed))
         } catch {
             log("[History] index save failed: \(error.localizedDescription)")
         }
@@ -425,7 +429,11 @@ final class ChatSessionStore {
 
     private func loadSessionsIndex() -> [ChatSessionSummary] {
         let url = sessionsIndexURL()
-        guard let data = try? Data(contentsOf: url) else { return [] }
+        guard let data = try? Data(contentsOf: url) else {
+            indexUnreadable = FileManager.default.fileExists(atPath: url.path)
+            return []
+        }
+        indexUnreadable = false
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return (try? decoder.decode([ChatSessionSummary].self, from: data)) ?? []
@@ -433,10 +441,9 @@ final class ChatSessionStore {
 
     // MARK: - URL Helpers
 
+    /// Conversations: owner-only, out of backups, unreadable while the phone is locked.
     private func ensureSessionsDirectory() throws -> URL {
-        let directory = sessionsDirectoryURL()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        try NRDataProtection.prepare(sessionsDirectoryURL(), .sealed)
     }
 
     private func sessionsIndexURL() -> URL {

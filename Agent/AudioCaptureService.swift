@@ -41,6 +41,35 @@ final class AudioCaptureService: NSObject, @preconcurrency AVAudioRecorderDelega
     override init() {
         super.init()
         refreshPermissionStatus()
+        Self.removeLegacyDebugRecording()
+    }
+
+    /// tmp/nr-mic, protected unless open (a recording may continue after the screen locks).
+    /// Any recording already there is from a capture that never finished and is removed.
+    static func recordingDirectory() throws -> URL {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("nr-mic", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.completeUnlessOpen])
+        try? fm.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: dir.path)
+        for leftover in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+            try? fm.removeItem(at: leftover)
+        }
+        return dir
+    }
+
+    /// Earlier builds kept a copy of the last recording in Documents; remove it and any
+    /// unprotected recording left in tmp by those builds.
+    static func removeLegacyDebugRecording() {
+        let fm = FileManager.default
+        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? fm.removeItem(at: docs.appendingPathComponent("debug_mic.wav"))
+        }
+        let tmp = fm.temporaryDirectory
+        for item in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+        where item.lastPathComponent.hasPrefix("mic_recording_") {
+            try? fm.removeItem(at: item)
+        }
     }
 
     // MARK: - 旧接口兼容属性 (UI 仍然读这些)
@@ -102,9 +131,20 @@ final class AudioCaptureService: NSObject, @preconcurrency AVAudioRecorderDelega
         statusText = tr("准备录音...", "Preparing to record...", "録音の準備中...")
         decodedSnapshot = nil
 
-        // 录音文件路径
-        let tempDir = FileManager.default.temporaryDirectory
-        let url = tempDir.appendingPathComponent("mic_recording_\(UUID().uuidString).m4a")
+        // The recording lives only until it is decoded, in a directory whose new files take
+        // protection once closed, so a recording left by a crash is unreadable while locked and is
+        // removed on the next capture.
+        let url: URL
+        do {
+            url = try Self.recordingDirectory().appendingPathComponent("mic_recording_\(UUID().uuidString).m4a")
+        } catch {
+            lastErrorMessage = tr(
+                "无法准备录音目录：\(error.localizedDescription)",
+                "Could not prepare the recording folder: \(error.localizedDescription)",
+                "録音フォルダを準備できません：\(error.localizedDescription)"
+            )
+            return false
+        }
         recordingURL = url
 
         do {
@@ -173,14 +213,9 @@ final class AudioCaptureService: NSObject, @preconcurrency AVAudioRecorderDelega
             do {
                 let snapshot = try Self.decodeAudioFile(url: url)
                 decodedSnapshot = snapshot
-
-                // debug: 保存一份 WAV 到 Documents 方便验证
-                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-                let debugFile = docs.appendingPathComponent("debug_mic.wav")
-                let wavData = AudioInput.from(snapshot: snapshot).wavData
-                try? wavData.write(to: debugFile)
-                print("[AudioCapture] Recording decoded: \(snapshot.pcm.count) samples @ \(Int(snapshot.sampleRate))Hz, \(String(format: "%.1f", snapshot.duration))s, wavBytes=\(wavData.count)")
-                print("[AudioCapture] 🔊 Debug WAV saved: \(debugFile.path)")
+                #if DEBUG
+                print("[AudioCapture] Recording decoded: \(snapshot.pcm.count) samples @ \(Int(snapshot.sampleRate))Hz, \(String(format: "%.1f", snapshot.duration))s")
+                #endif
 
                 statusText = String(
                     format: tr(

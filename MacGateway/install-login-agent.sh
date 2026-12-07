@@ -13,6 +13,10 @@ launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 if [ "$1" = "--remove" ]; then rm -f "$PLIST"; echo "removed login agent (app left at $DEST)"; exit 0; fi
 bash build-app.sh
 mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs/NetRunnerGateway"
+# The log holds event names and provider ids only, but stays owner-only; the gateway empties it
+# past 5 MiB when it starts.
+chmod 700 "$HOME/Library/Logs/NetRunnerGateway"
+touch "$HOME/Library/Logs/NetRunnerGateway/gateway.log"; chmod 600 "$HOME/Library/Logs/NetRunnerGateway/gateway.log"
 rm -rf "$DEST" "$OLD"; cp -R "NetRunner Gateway.app" "$DEST"; rm -rf "NetRunner Gateway.app"
 cat > "$PLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>

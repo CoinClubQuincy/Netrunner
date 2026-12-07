@@ -2,6 +2,7 @@ import Foundation
 import LocalAuthentication
 import Security
 import SwiftUI
+import UIKit
 
 // App integration of the Local Authority (M2.02, M2.05, M2.06, M3.03).
 // Stella reads policy through these tools but never decides permission:
@@ -68,6 +69,69 @@ enum AuthorityRuntime {
     /// Whether a key is stored, without prompting Face ID.
     static func hasCredential(_ ref: String) -> Bool {
         NetRunnerKeyService.shared.contains(slot(ref))
+    }
+
+    /// Removes the account key from this iPhone. The identity stays registered with no key, so
+    /// governed sends from it fail closed until a key is verified again. The account's own
+    /// app password must still be revoked at the provider (Google Account > Security).
+    static func forgetCredential(_ ref: String) throws {
+        try NetRunnerKeyService.shared.forget(slot(ref), actor: "owner")
+    }
+
+    /// Every account key, every record, the audit log and journal, and earlier exports.
+    static func eraseAll() throws {
+        lock.lock(); defer { lock.unlock() }
+        let url = try AuthorityStore.defaultURL()
+        let store = cached?.0 ?? (try? AuthorityStore(url: url))
+        let refs = Set(((try? store?.all(AuthorityIdentity.self)) ?? []).compactMap(\.credentialRef))
+        let indexed = NetRunnerKeyService.shared.metadata().keys.compactMap { id -> String? in
+            id.hasPrefix(service + "/") ? String(id.dropFirst(service.count + 1)) : nil
+        }
+        for ref in refs.union(indexed) { try NetRunnerKeyService.shared.forget(slot(ref), actor: "owner") }
+        if let store {
+            try store.erase()
+        } else {
+            // A store that cannot be opened (corrupt) is removed file by file.
+            for file in AuthorityStore.files(of: url) where FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.removeItem(at: file)
+            }
+        }
+        cached = nil
+        openError = nil
+        removeExports(includingLegacy: true)
+    }
+
+    // MARK: Exports
+
+    /// Exports are written here, handed to the share sheet and deleted when it closes; anything
+    /// left (the app was closed with the sheet open) is removed on the next export or erase.
+    static func exportDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("authority-export", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        return dir
+    }
+
+    static func writeExport(_ snap: (data: Data, digest: String)) throws -> URL {
+        removeExports(includingLegacy: false)
+        let url = try exportDirectory().appendingPathComponent("authority-backup-\(snap.digest.prefix(12)).json")
+        try snap.data.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+
+    /// Earlier builds wrote exports to Documents and never removed them.
+    static func legacyExports() -> [URL] {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let items = try? FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil) else { return [] }
+        return items.filter { $0.lastPathComponent.hasPrefix("authority-backup-") && $0.pathExtension == "json" }
+    }
+
+    static func removeExports(includingLegacy: Bool) {
+        let fm = FileManager.default
+        if let dir = try? exportDirectory() {
+            for item in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: item) }
+        }
+        if includingLegacy { for item in legacyExports() { try? fm.removeItem(at: item) } }
     }
 
     /// Native Mail cannot enforce the sender, so governed projects and declined
@@ -208,8 +272,27 @@ struct StellaAuthoritySettings: View {
     @State private var token = ""
     @State private var selectedProject = ""
     @State private var status = ""
+    @State private var exportURL: URL?
+    @State private var forgetRef: String?
+    @State private var confirmErase = false
 
     private var pair: (store: AuthorityStore, gateway: AuthorityGateway)? { AuthorityRuntime.shared() }
+
+    private func forget(_ ref: String) {
+        do {
+            try AuthorityRuntime.forgetCredential(ref)
+            status = "Key removed from this iPhone. Revoke the app password at the provider too (Google Account > Security > App passwords)."
+        } catch { status = "Could not remove the key: \(error)" }
+        refresh += 1
+    }
+
+    private func erase() {
+        do {
+            try AuthorityRuntime.eraseAll()
+            status = "Local Authority erased: records, audit log, journal, account keys and backup files on this iPhone. Revoke app passwords at the provider too."
+        } catch { status = "Erase failed: \(error)" }
+        refresh += 1
+    }
 
     var body: some View {
         let _ = refresh
@@ -225,8 +308,14 @@ struct StellaAuthoritySettings: View {
                     VStack(alignment: .leading) {
                         Text(p.name).font(.subheadline.monospaced())
                         ForEach(identities.filter { p.identityIDs.contains($0.id) }, id: \.id) { i in
-                            Text("  \(i.principal) · \(i.kindOfAccount.rawValue) · \(i.verifiedAt == nil ? "UNVERIFIED" : "verified") · \(i.credentialRef.map(AuthorityRuntime.hasCredential) == true ? "key locked by Face ID" : "no key")")
-                                .font(.caption.monospaced())
+                            HStack {
+                                Text("  \(i.principal) · \(i.kindOfAccount.rawValue) · \(i.verifiedAt == nil ? "UNVERIFIED" : "verified") · \(i.credentialRef.map(AuthorityRuntime.hasCredential) == true ? "key locked by Face ID" : "no key")")
+                                    .font(.caption.monospaced())
+                                if let ref = i.credentialRef, AuthorityRuntime.hasCredential(ref) {
+                                    Spacer()
+                                    Button("Forget key", role: .destructive) { forgetRef = ref }
+                                }
+                            }
                         }
                     }
                 }
@@ -274,15 +363,43 @@ struct StellaAuthoritySettings: View {
                 Button("Export integrity-checked backup") {
                     do {
                         let snap = try pair.store.exportSnapshot()
-                        let dir = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                        try snap.data.write(to: dir.appendingPathComponent("authority-backup-\(snap.digest.prefix(12)).json"), options: .completeFileProtection)
-                        status = "Backup written to Files > NetRunner. SHA-256 \(snap.digest.prefix(16))… Credentials are not included."
+                        let url = try AuthorityRuntime.writeExport(snap)
+                        status = "SHA-256 \(snap.digest.prefix(16))… The backup holds every record in plain JSON (credentials are not included); choose where it goes. The copy on this iPhone is deleted when the share sheet closes."
+                        exportURL = url
                     } catch { status = "Backup failed: \(error)" }
                 }
+                let legacy = AuthorityRuntime.legacyExports()
+                if !legacy.isEmpty {
+                    Button("Delete \(legacy.count) earlier backup file\(legacy.count == 1 ? "" : "s") kept on this iPhone", role: .destructive) {
+                        AuthorityRuntime.removeExports(includingLegacy: true); refresh += 1
+                    }
+                }
+                Button("Erase Local Authority", role: .destructive) { confirmErase = true }
             } else {
                 Text("Local Authority store unavailable: \(AuthorityRuntime.openError ?? "unknown"). Governed actions are blocked.").font(.caption).foregroundStyle(.red)
+                Button("Erase Local Authority", role: .destructive) { confirmErase = true }
             }
+            if !status.isEmpty, pair == nil { Text(status).font(.caption) }
         }
+        .sheet(isPresented: Binding(get: { exportURL != nil }, set: { if !$0 { finishExport() } })) {
+            if let exportURL { NRExportShareSheet(url: exportURL) { finishExport() } }
+        }
+        .confirmationDialog("Remove this account key from this iPhone?", isPresented: Binding(get: { forgetRef != nil }, set: { if !$0 { forgetRef = nil } }),
+                            titleVisibility: .visible) {
+            Button("Forget key", role: .destructive) { if let ref = forgetRef { forget(ref) }; forgetRef = nil }
+        } message: {
+            Text("Sends from this account stop until a key is verified again. The app password stays valid at the provider until you revoke it there.")
+        }
+        .confirmationDialog("Erase the Local Authority?", isPresented: $confirmErase, titleVisibility: .visible) {
+            Button("Erase everything", role: .destructive) { erase() }
+        } message: {
+            Text("Projects, identities, rules, relationships, the audit log, the action journal, every account key and every backup file on this iPhone are removed. This cannot be undone.")
+        }
+    }
+
+    private func finishExport() {
+        if let url = exportURL { try? FileManager.default.removeItem(at: url) }
+        exportURL = nil
     }
 
     private func registerCorporateSender(pair: (store: AuthorityStore, gateway: AuthorityGateway)) async {
@@ -309,4 +426,19 @@ struct StellaAuthoritySettings: View {
             refresh += 1
         } catch { status = "Verification failed: \(error)" }
     }
+}
+
+/// The system share sheet for one exported file; `onDone` runs when it closes, whatever the
+/// user chose, so the caller can delete the file.
+struct NRExportShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    let onDone: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in onDone() }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
