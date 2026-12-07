@@ -105,14 +105,17 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(binding.contains("copy.secret = \"\""))
         XCTAssertTrue(binding.contains("RemoteBindingCredentialStore.deleteBindingSecret"))
 
-        XCTAssertTrue(gateway.contains("import Security"))
-        // The gateway persists only a SHA-256 of each device token (no raw token in
-        // UserDefaults, and no Keychain read that could block a login-item launch).
-        XCTAssertTrue(gateway.contains("GatewayCredentialStore.randomToken()"))
-        XCTAssertTrue(gateway.contains("tokenHash: PairedDevice.hash(token)"))
-        XCTAssertTrue(gateway.contains("SHA256.hash(data: Data(token.utf8))"))
+        // GatewayChannel v1: no bearer token exists. The gateway stores each device's public key
+        // and expiry only, refuses anything not sealed by a paired key, and refuses pairing when
+        // no owner is there to approve it.
+        XCTAssertFalse(gateway.contains("Bearer"))
+        XCTAssertFalse(gateway.contains("randomToken"))
         XCTAssertFalse(gateway.contains("var token: String"))
-        XCTAssertFalse(gateway.contains("GatewayCredentialStore.loadPairedDeviceToken(macID"))
+        XCTAssertTrue(gateway.contains("GatewayChannel.open("))
+        XCTAssertTrue(gateway.contains("replay.admit(opened, now: now)"))
+        XCTAssertTrue(gateway.contains("onPairRequest?(GatewayPairRequest(name: attempt.name, peer: peer, code: code)) ?? false"))
+        XCTAssertTrue(gateway.contains("let usable = list.filter(\\.isChannelV1)"))
+        XCTAssertFalse(binding.contains("Bearer"))
 
         XCTAssertTrue(gateway.contains("isAllowedPairOrigin(req)"))
         XCTAssertTrue(gateway.contains("Pairing origin denied"))

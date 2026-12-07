@@ -48,6 +48,7 @@ cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift
 cpal Agent/Engine/QuickDialogueAct.swift
 cpal Docs/NETRUNNER_KEY_SERVICE.md
+cpal Docs/GATEWAY_CHANNEL.md
 cpal Docs/NETRUNNER_ACCEPTANCE_LEDGER.md
 cpal Docs/NETRUNNER_ARC.md
 cpal Docs/NETRUNNER_ARC_IML_MASTER_CONTRACT.md
@@ -79,6 +80,10 @@ cpal MacGateway/Sources/NetRunnerBuildWorker/main.swift
 cpal MacGateway/Sources/PhoneClawGateway/AgentSession.swift
 cpal MacGateway/Sources/PhoneClawGateway/NetRunnerKeyService.swift
 cpal LLM/Backends/Remote/NetRunnerKeyService.swift
+cpal LLM/Backends/Remote/GatewayChannel.swift
+cpal LLM/Backends/Remote/GatewayClient.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayChannel.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayClient.swift
 cpal MacGateway/Sources/PhoneClawGateway/CodexAgentDialect.swift
 cpal MacGateway/Sources/PhoneClawGateway/ClaudeCodeProvider.swift
 cpal MacGateway/Tests/NetRunnerBuildWorkerTests/BuildWorkerTests.swift

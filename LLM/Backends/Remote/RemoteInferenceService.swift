@@ -43,11 +43,14 @@ final class RemoteInferenceService: InferenceService {
     var baseURL: URL?
     /// 发给网关的 `model` 字段 (Ollama tag)，跟手机侧 descriptor.id 解耦。
     var remoteModelName: String
-    /// 配对握手拿到的 token;非 nil 时所有请求带 `Authorization: Bearer`。
+    /// An API key for a hand-entered OpenAI-compatible endpoint (`Authorization: Bearer`).
+    /// Never used for a paired Mac: that goes through `gateway` (GatewayChannel v1, sealed).
     var authToken: String?
-    /// 注入的端点解析器: 给 modelID 返回 (绑定解析出的 url, token, 远程模型名)。
+    /// The paired Mac's channel client, when the model lives on a paired NetRunner Gateway.
+    @ObservationIgnored var gateway: GatewayClient?
+    /// 注入的端点解析器: 给 modelID 返回 (绑定解析出的 url, gateway client, 远程模型名)。
     /// AgentEngine 用它把"选中的远程模型"映射到对应 Mac;nil 则回退 UserDefaults (P0)。
-    @ObservationIgnored var endpointResolver: (@Sendable (String) async -> (url: URL, token: String?, modelName: String)?)?
+    @ObservationIgnored var endpointResolver: (@Sendable (String) async -> (url: URL, gateway: GatewayClient?, modelName: String)?)?
 
     // MARK: - Observable State
 
@@ -125,9 +128,11 @@ final class RemoteInferenceService: InferenceService {
 
         // P0：用户可能刚在设置里改了地址 / 模型名，每次 load 重新取。
         // 优先用注入的 resolver (从绑定解析 endpoint/token/model);否则回退 UserDefaults (P0)。
+        gateway = nil
         if let resolver = endpointResolver, let r = await resolver(modelID) {
             baseURL = r.url
-            authToken = r.token
+            gateway = r.gateway
+            authToken = nil
             remoteModelName = r.modelName
         } else {
             baseURL = RemoteInferenceService.storedEndpoint() ?? baseURL
@@ -280,6 +285,14 @@ final class RemoteInferenceService: InferenceService {
     // MARK: - Reachability
 
     private func pingReachable(_ base: URL) async throws {
+        if let gateway {
+            do { _ = try await gateway.hello() } catch GatewayClientError.rejected(let code, _) {
+                throw RemoteInferenceError.httpStatus(code)
+            } catch {
+                throw RemoteInferenceError.unreachable
+            }
+            return
+        }
         var req = URLRequest(url: base.appendingPathComponent("models"))
         req.httpMethod = "GET"
         req.timeoutInterval = 6
@@ -302,6 +315,21 @@ final class RemoteInferenceService: InferenceService {
         guard !cleanModel.isEmpty else { return }
 
         statusMessage = tr("正在请求 Mac 加载模型 · \(cleanModel)", "Asking Mac to load · \(cleanModel)", "Mac にモデル読込を要求中 · \(cleanModel)")
+
+        if let gateway {
+            let body = try JSONSerialization.data(withJSONObject: ["model": cleanModel])
+            let response: GatewayResponse
+            do { response = try await gateway.send("POST", "/v1/model/prepare", body: body, timeout: 300) } catch GatewayClientError.rejected(let code, _) {
+                throw RemoteInferenceError.httpStatus(code)
+            } catch {
+                throw RemoteInferenceError.unreachable
+            }
+            guard (200..<300).contains(response.status) else { throw RemoteInferenceError.httpStatus(response.status) }
+            if Self.prepareStatus(from: response.body) == "loaded" {
+                statusMessage = tr("Mac 已加载模型 · \(cleanModel)", "Mac loaded · \(cleanModel)", "Mac が読込済み · \(cleanModel)")
+            }
+            return
+        }
 
         var req = URLRequest(url: base
             .appendingPathComponent("model")

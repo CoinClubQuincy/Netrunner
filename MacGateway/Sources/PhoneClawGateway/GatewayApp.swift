@@ -581,7 +581,7 @@ final class GatewayModel {
             port: port, macID: macID, name: displayName,
             providers: buildProviders(from: normalized),
             defaultProviderID: enabledConfigs.first?.name ?? "ollama",
-            onPairRequest: { [weak self] name in await self?.requestApproval(name) ?? false },
+            onPairRequest: { [weak self] request in await self?.requestApproval(request) ?? false },
             onPairedChanged: { [weak self] in Task { @MainActor in self?.refreshPaired() } },
             onRuntimeEvent: { [weak self] message in
                 Task { @MainActor in self?.handleRuntimeEvent(message) }
@@ -634,15 +634,25 @@ final class GatewayModel {
 
     // MARK: 配对审批 (网关后台 → 这里弹 UI → 用户点 → resume)
 
-    func requestApproval(_ name: String) async -> Bool {
-        // 弹醒目的系统提示 (不藏在菜单栏弹窗里),激活 app 到前台。
+    /// Asks the owner to approve a pairing. The device shows a 6-digit code; the owner allows
+    /// only if it matches the one shown here (GatewayChannel v1, Docs/GATEWAY_CHANNEL.md).
+    func requestApproval(_ request: GatewayPairRequest) async -> Bool {
+        // A prominent system alert (not hidden in the menu-bar popover), app brought to front.
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Allow \(name) to pair with this Mac?"
-        alert.informativeText = "NetRunner on this device will be able to start Claude Code sessions here. Build access stays limited to the workspaces listed as build: in Claude Code settings. Deploy, push and ARC are never allowed."
-        alert.addButton(withTitle: "Allow")
+        alert.messageText = "Pair \u{201C}\(request.name)\u{201D} with this Mac?"
+        let spaced = request.code.prefix(3) + " " + request.code.suffix(3)
+        alert.informativeText = """
+        Code: \(spaced)
+        From: \(request.peer)
+
+        Allow only if the device you are holding shows this same code. If it shows a different code, or you did not just start pairing, choose Deny.
+
+        NetRunner on that device will be able to use the models on this Mac and start Claude Code sessions here. Build access stays limited to the workspaces listed as build: in Claude Code settings. Deploy, push and ARC are never allowed.
+        """
         alert.addButton(withTitle: "Deny")
-        return alert.runModal() == .alertFirstButtonReturn
+        alert.addButton(withTitle: "Codes Match - Allow")
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     func approve(_ req: ApprovalRequest) {
@@ -1308,10 +1318,9 @@ struct GatewayDashboardView: View {
     }
 
     private func deviceSubtitle(_ device: PairedDevice) -> String {
-        if let lastSeenAt = device.lastSeenAt {
-            return "Last used \(relativeTime(lastSeenAt))"
-        }
-        return "Paired \(relativeTime(device.pairedAt))"
+        let used = device.lastSeenAt.map { "Last used \(relativeTime($0))" } ?? "Paired \(relativeTime(device.pairedAt))"
+        guard let expiresAt = device.expiresAt else { return used }
+        return expiresAt <= Date() ? "\(used) · expired, pair again" : "\(used) · key renews by \(relativeTime(expiresAt))"
     }
 }
 
@@ -3984,10 +3993,9 @@ struct GatewayPopover: View {
     }
 
     private func deviceSubtitle(_ device: PairedDevice) -> String {
-        if let lastSeenAt = device.lastSeenAt {
-            return "Last used \(relativeTime(lastSeenAt))"
-        }
-        return "Paired \(relativeTime(device.pairedAt))"
+        let used = device.lastSeenAt.map { "Last used \(relativeTime($0))" } ?? "Paired \(relativeTime(device.pairedAt))"
+        guard let expiresAt = device.expiresAt else { return used }
+        return expiresAt <= Date() ? "\(used) · expired, pair again" : "\(used) · key renews by \(relativeTime(expiresAt))"
     }
 
     private func relativeTime(_ date: Date) -> String {

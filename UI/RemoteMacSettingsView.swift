@@ -333,14 +333,17 @@ struct RemoteMacSettingsView: View {
         let k = key(mac)
         pairingKey = k
         // Mac 名 + 转圈已在列表行里;状态条只说「现在去 Mac 上点允许」这件事。
-        status = tr(
-            "请在 Mac 上点「允许」完成配对",
-            "Approve the request on your Mac",
-            "Mac側で「許可」を押してください"
-        )
+        status = tr("正在连接 Mac…", "Contacting the Mac…", "Mac に接続中…")
         statusOK = false
         Task {
-            let binding = await engine.lan.pair(mac, deviceName: deviceName)
+            let binding = await engine.lan.pair(mac, deviceName: deviceName, showCode: { code in
+                let spaced = code.prefix(3) + " " + code.suffix(3)
+                status = tr(
+                    "配对码 \(spaced)。只有 Mac 上显示同一个码时才点「允许」。",
+                    "Pairing code \(spaced). On your Mac, allow only if it shows this same code.",
+                    "ペアリングコード \(spaced)。Mac に同じコードが表示されたときだけ「許可」を押してください。"
+                )
+            })
             await engine.refreshRemoteModels()
             pairingKey = nil
             if let binding { checks[binding.macID] = .verified }
@@ -367,8 +370,9 @@ struct RemoteMacSettingsView: View {
         let k = key(mac)
         // 解除的若正是当前在用的 Mac, 它的远程模型随即失效 → 记下, 稍后回退。
         let wasActive = engine.config.selectedModelID.hasPrefix("remote::\(k)::")
-        engine.lan.bindings.remove(macID: k)
         Task {
+            // Tells the Mac to forget this phone (best effort) and deletes the key here.
+            await engine.lan.forget(macID: k)
             await engine.refreshRemoteModels()
             if wasActive {
                 // 回退到已装本地模型;一个都没有就落到默认(自然触发顶栏「请先下载模型」)。

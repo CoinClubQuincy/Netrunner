@@ -3,18 +3,24 @@ import Network
 import Security
 import CryptoKit
 
-// MARK: - Mac Gateway (② 连接链路服务端 · CLI 可跑版)
+// MARK: - Mac Gateway
 //
-// 局域网 Mac 网关:广播自己 + OpenAI 兼容反向代理转发本机 Ollama。
-//   - NWListener 收手机的 HTTP (原生, 无依赖, 跟发现层同一套 Network 框架)
-//   - /v1/* 转发给 upstream (默认 localhost:11434 Ollama), 流式 SSE 原样透传回手机
-//   - LANAdvertiser 广播 _phoneclaw-llm._tcp + macID (复用发现层)
+// The LAN gateway on the Mac: advertises itself over Bonjour and routes a paired device's
+// requests to the configured providers (Ollama, Claude Code, ...).
 //
-// 现放 CLI 测全链路;以后移进菜单栏 app。/pair 握手 + 鉴权下一步加。
-// 简化前提 (受控客户端 RemoteInferenceService): 请求带 Content-Length (非 chunked);
-// 响应一律 Connection: close (每请求一连接), 流式 body 靠关连接收尾。
+// Pairing and every request after it follow GatewayChannel v1 (Docs/GATEWAY_CHANNEL.md):
+//   POST /pair/start, /pair/finish  - key exchange; the owner approves on the Mac after comparing
+//                                     a 6-digit code with the one on the device
+//   POST /v1/sealed                 - one HPKE-sealed request from a paired device; the answer is
+//                                     a stream of AES-GCM frames only that device can read
+// There is no bearer token. The Mac keeps a long-term P-256 identity key in the NetRunner Key
+// Service and, for each device, only its public key and expiry.
+//
+// The listener accepts local peers only (loopback, private, link-local, CGNAT and ULA ranges),
+// never over a cellular interface, with per-peer and total connection limits, header and body
+// size limits and a receive deadline. Responses are Connection: close, one request per connection.
 
-// MARK: - 极简 HTTP 请求解析
+// MARK: - Minimal HTTP request parsing
 
 struct GatewayHTTPRequest {
     let method: String
@@ -22,17 +28,36 @@ struct GatewayHTTPRequest {
     let headers: [String: String]
     let body: Data
 
-    /// 从累积 buffer 解析;不完整 (header 没收全 / body 没收全) 返回 nil 让调用方继续收。
+    static let maxHeaderBytes = 16 * 1024
+    static let maxBodyBytes = 8 * 1024 * 1024
+
+    enum Problem: Equatable { case headerTooLarge, bodyTooLarge, chunked, malformed }
+
+    /// Parses an accumulated buffer; nil while the header or body is still incomplete.
     static func parse(_ buffer: Data) -> GatewayHTTPRequest? {
+        guard case .complete(let request)? = try? scan(buffer) else { return nil }
+        return request
+    }
+
+    enum Scan { case incomplete, complete(GatewayHTTPRequest) }
+
+    /// Like `parse`, but reports a request that can never be accepted.
+    static func scan(_ buffer: Data) throws -> Scan {
         let sep = Data("\r\n\r\n".utf8)
-        guard let headerEnd = buffer.range(of: sep) else { return nil }
+        guard let headerEnd = buffer.range(of: sep) else {
+            if buffer.count > maxHeaderBytes { throw ProblemError(problem: .headerTooLarge) }
+            return .incomplete
+        }
+        guard buffer.distance(from: buffer.startIndex, to: headerEnd.lowerBound) <= maxHeaderBytes else {
+            throw ProblemError(problem: .headerTooLarge)
+        }
         let headerData = buffer.subdata(in: buffer.startIndex..<headerEnd.lowerBound)
-        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
+        guard let headerText = String(data: headerData, encoding: .utf8) else { throw ProblemError(problem: .malformed) }
 
         let lines = headerText.components(separatedBy: "\r\n")
-        guard let requestLine = lines.first else { return nil }
+        guard let requestLine = lines.first else { throw ProblemError(problem: .malformed) }
         let parts = requestLine.split(separator: " ")
-        guard parts.count >= 2 else { return nil }
+        guard parts.count >= 2 else { throw ProblemError(problem: .malformed) }
 
         var headers: [String: String] = [:]
         for line in lines.dropFirst() {
@@ -41,100 +66,86 @@ struct GatewayHTTPRequest {
             let v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             headers[k] = v
         }
+        if headers["transfer-encoding"] != nil { throw ProblemError(problem: .chunked) }
 
         let bodyStart = headerEnd.upperBound
-        let contentLength = headers["content-length"].flatMap { Int($0) } ?? 0
+        let lengthText = headers["content-length"] ?? "0"
+        guard let contentLength = Int(lengthText), contentLength >= 0 else { throw ProblemError(problem: .malformed) }
+        guard contentLength <= maxBodyBytes else { throw ProblemError(problem: .bodyTooLarge) }
         let available = buffer.distance(from: bodyStart, to: buffer.endIndex)
-        guard available >= contentLength else { return nil }   // body 还没收全
+        guard available >= contentLength else { return .incomplete }
         let body = contentLength > 0
             ? buffer.subdata(in: bodyStart..<buffer.index(bodyStart, offsetBy: contentLength))
             : Data()
-        return GatewayHTTPRequest(
-            method: String(parts[0]), path: String(parts[1]),
-            headers: headers, body: body
-        )
+        return .complete(GatewayHTTPRequest(method: String(parts[0]), path: String(parts[1]),
+                                            headers: headers, body: body))
     }
+
+    struct ProblemError: Error { let problem: Problem }
 }
 
-// MARK: - 已配对设备
+// MARK: - Paired devices
 
-/// 已配对的手机设备 (给 UI 列表)。
+/// A paired device as the Mac knows it: its public key and when that key expires. No secret.
 struct PairedDevice: Identifiable, Sendable, Hashable, Codable {
-    let id: String        // stable device id
+    let id: String
     let name: String
     let pairedAt: Date
     var lastSeenAt: Date? = nil
-    /// SHA-256 of the device's bearer token. The gateway stores only this, never the token,
-    /// so verifying a phone needs no Keychain read (no access prompt blocking a login item).
+    /// The device's P-256 key-agreement public key (x9.63, base64).
+    var publicKey: String? = nil
+    var expiresAt: Date? = nil
+    /// The key replaced by the last rotation, accepted until `previousValidUntil`.
+    var previousPublicKey: String? = nil
+    var previousValidUntil: Date? = nil
+    /// Pre-v1 rows carried a bearer-token hash. Decoded only so those rows can be dropped.
     var tokenHash: String? = nil
 
-    init(id: String, name: String, pairedAt: Date, lastSeenAt: Date? = nil, tokenHash: String? = nil) {
+    init(id: String, name: String, pairedAt: Date, lastSeenAt: Date? = nil, publicKey: String? = nil,
+         expiresAt: Date? = nil) {
         self.id = id
         self.name = name
         self.pairedAt = pairedAt
         self.lastSeenAt = lastSeenAt
-        self.tokenHash = tokenHash
+        self.publicKey = publicKey
+        self.expiresAt = expiresAt
     }
 
-    static func hash(_ token: String) -> String {
-        SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
+    var isChannelV1: Bool { publicKey != nil && expiresAt != nil && tokenHash == nil }
 
-    func accepts(_ token: String) -> Bool {
-        guard let stored = tokenHash, !token.isEmpty else { return false }
-        let a = Array(Self.hash(token).utf8), b = Array(stored.utf8)
-        guard a.count == b.count else { return false }
-        var diff: UInt8 = 0
-        for i in a.indices { diff |= a[i] ^ b[i] }
-        return diff == 0
-    }
+    func expired(at now: Date = Date()) -> Bool { (expiresAt ?? .distantPast) <= now }
 }
 
-enum GatewayCredentialStore {
-    private static let pairedDeviceService = "ai.phoneclaw.gateway.pairedDevices"
+/// What the owner is asked to approve: the device's name as it gave it, where the request came
+/// from, and the code its screen should be showing.
+struct GatewayPairRequest: Sendable, Equatable {
+    let name: String
+    let peer: String
+    let code: String
+}
 
-    static func loadPairedDeviceToken(macID: String, deviceID: String) -> String? {
-        load(service: pairedDeviceService, account: "\(macID)::\(deviceID)")
+/// The Mac's long-term channel identity, kept in the NetRunner Key Service.
+enum GatewayIdentity {
+    static let service = "ai.phoneclaw.gateway.identity"
+
+    static func slot(macID: String) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: service, account: macID, access: .afterFirstUnlock)
     }
 
-    @discardableResult
-    static func savePairedDeviceToken(_ token: String, macID: String, deviceID: String) -> Bool {
-        save(token, service: pairedDeviceService, account: "\(macID)::\(deviceID)")
-    }
-
-    @discardableResult
-    static func deletePairedDeviceToken(macID: String, deviceID: String) -> Bool {
-        delete(service: pairedDeviceService, account: "\(macID)::\(deviceID)")
-    }
-
-    static func randomToken(byteCount: Int = 32) -> String {
-        var bytes = [UInt8](repeating: 0, count: byteCount)
-        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        if status == errSecSuccess {
-            return Data(bytes).base64EncodedString()
+    static func loadOrCreate(macID: String, keys: NetRunnerKeyService = .shared) throws -> P256.KeyAgreement.PrivateKey {
+        let slot = slot(macID: macID)
+        if let raw = try keys.reveal(slot, actor: "gateway.identity"),
+           let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) {
+            return key
         }
-        return UUID().uuidString + "." + UUID().uuidString
+        let key = P256.KeyAgreement.PrivateKey()
+        try keys.store(key.rawRepresentation, in: slot, actor: "gateway.identity")
+        return key
     }
 
-    // Held by the NetRunner Key Service (Secure Enclave-sealed where available).
-    private static func slot(_ service: String, _ account: String) -> NetRunnerKeySlot {
-        NetRunnerKeySlot(service: service, account: account, access: .afterFirstUnlock)
-    }
-
-    private static func load(service: String, account: String) -> String? {
-        try? NetRunnerKeyService.shared.revealString(slot(service, account), actor: "gateway.pairing")
-    }
-
-    @discardableResult
-    private static func save(_ value: String, service: String, account: String) -> Bool {
-        let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return delete(service: service, account: account) }
-        return (try? NetRunnerKeyService.shared.store(clean, in: slot(service, account), actor: "gateway.pairing")) != nil
-    }
-
-    @discardableResult
-    private static func delete(service: String, account: String) -> Bool {
-        (try? NetRunnerKeyService.shared.forget(slot(service, account), actor: "gateway.pairing")) != nil
+    /// Forgets the identity: every paired device must pair again.
+    static func forget(macID: String, keys: NetRunnerKeyService = .shared) throws {
+        try keys.forget(slot(macID: macID), actor: "gateway.identity")
     }
 }
 
@@ -153,58 +164,147 @@ enum PairOriginPolicy {
     }
 }
 
-// MARK: - 网关
+/// Which peers may talk to the gateway at all: the same machine and local networks.
+enum GatewayPeerPolicy {
+    static func isLocal(_ host: NWEndpoint.Host) -> Bool {
+        switch host {
+        case .ipv4(let address): return isLocal(ipv4: [UInt8](address.rawValue))
+        case .ipv6(let address): return isLocal(ipv6: [UInt8](address.rawValue))
+        default: return false
+        }
+    }
 
-final class MacGateway {
+    static func isLocal(_ text: String) -> Bool {
+        let bare = text.split(separator: "%").first.map(String.init) ?? text
+        if let v4 = IPv4Address(bare) { return isLocal(ipv4: [UInt8](v4.rawValue)) }
+        if let v6 = IPv6Address(bare) { return isLocal(ipv6: [UInt8](v6.rawValue)) }
+        return false
+    }
+
+    static func isLocal(ipv4 b: [UInt8]) -> Bool {
+        guard b.count == 4 else { return false }
+        return b[0] == 127                                  // loopback
+            || b[0] == 10                                   // 10/8
+            || (b[0] == 172 && (b[1] & 0xf0) == 16)         // 172.16/12
+            || (b[0] == 192 && b[1] == 168)                 // 192.168/16
+            || (b[0] == 169 && b[1] == 254)                 // link-local
+            || (b[0] == 100 && (b[1] & 0xc0) == 64)         // 100.64/10 (CGNAT, Tailscale)
+    }
+
+    static func isLocal(ipv6 b: [UInt8]) -> Bool {
+        guard b.count == 16 else { return false }
+        if b[0..<15].allSatisfy({ $0 == 0 }) && b[15] == 1 { return true }               // ::1
+        if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff {          // ::ffff:a.b.c.d
+            return isLocal(ipv4: Array(b[12..<16]))
+        }
+        return (b[0] & 0xfe) == 0xfc                                                       // fc00::/7
+            || (b[0] == 0xfe && (b[1] & 0xc0) == 0x80)                                     // fe80::/10
+    }
+
+    static func describe(_ endpoint: NWEndpoint) -> (host: NWEndpoint.Host?, text: String) {
+        guard case .hostPort(let host, _) = endpoint else { return (nil, "unknown") }
+        switch host {
+        case .ipv4(let a): return (host, "\(a)")
+        case .ipv6(let a): return (host, "\(a)".split(separator: "%").first.map(String.init) ?? "\(a)")
+        case .name(let n, _): return (host, n)
+        @unknown default: return (host, "unknown")
+        }
+    }
+
+    /// A device name as shown to the owner: printable, single line, at most 64 characters.
+    static func sanitizedName(_ raw: String?) -> String {
+        let scalars = (raw ?? "").unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) && !CharacterSet.illegalCharacters.contains($0)
+                && $0.properties.generalCategory != .format
+        }
+        let clean = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "Unknown device" : String(clean.prefix(64))
+    }
+}
+
+// MARK: - Gateway
+
+final class MacGateway: @unchecked Sendable {
+    static let maxConnections = 64
+    static let maxConnectionsPerPeer = 16
+    static let receiveDeadline: TimeInterval = 30
+    static let pairingWindow: TimeInterval = 120
+    static let pairingAttemptsPerTenMinutes = 10
+
     let port: UInt16
-    private let macID: String
+    let macID: String
     private let name: String
     private let providers: [GatewayProvider]
     private let defaultProviderID: String
-    /// 配对审批: 手机请求配对时调用 (传设备名, 返回是否允许)。nil = 自动允许 (CLI / 无 UI)。
-    private let onPairRequest: (@Sendable (String) async -> Bool)?
-    /// 配对设备列表变化时通知 (给 UI 刷新)。
+    /// Asked to approve each pairing. nil means every pairing is refused.
+    private let onPairRequest: (@Sendable (GatewayPairRequest) async -> Bool)?
     private let onPairedChanged: (@Sendable () -> Void)?
-    /// listener 状态变化时通知 (给 UI 展示 ready / failed / stopped)。
     private let onRuntimeEvent: (@Sendable (String) -> Void)?
+    private let identityOverride: P256.KeyAgreement.PrivateKey?
+    private let allowPeer: @Sendable (NWEndpoint.Host?) -> Bool
+    private var identity: P256.KeyAgreement.PrivateKey?
     private var listener: NWListener?
     private let lock = NSLock()
     private var paired: [PairedDevice]
+    private let replay = GatewayChannel.ReplayGuard()
+    private var connectionsByPeer: [String: Int] = [:]
+    private var connectionCount = 0
+    private var pending: PendingPairing?
+    private var pairingAttempts: [Date] = []
+    private var stopped = false
 
+    private struct PendingPairing {
+        let id: String
+        let name: String
+        let commitment: String
+        let macNonce: Data
+        let peer: String
+        let created: Date
+        var finishing = false
+    }
+
+    /// - identity: the Mac's channel key; when nil it is loaded from (or created in) the
+    ///   NetRunner Key Service at start.
+    /// - allowPeer: which peers may connect; defaults to `GatewayPeerPolicy.isLocal`.
     init(
         port: UInt16, macID: String, name: String,
         providers: [GatewayProvider], defaultProviderID: String,
-        onPairRequest: (@Sendable (String) async -> Bool)? = nil,
+        identity: P256.KeyAgreement.PrivateKey? = nil,
+        onPairRequest: (@Sendable (GatewayPairRequest) async -> Bool)? = nil,
         onPairedChanged: (@Sendable () -> Void)? = nil,
-        onRuntimeEvent: (@Sendable (String) -> Void)? = nil
+        onRuntimeEvent: (@Sendable (String) -> Void)? = nil,
+        allowPeer: (@Sendable (NWEndpoint.Host?) -> Bool)? = nil
     ) {
         self.port = port; self.macID = macID; self.name = name
         self.providers = providers; self.defaultProviderID = defaultProviderID
+        self.identityOverride = identity
         self.onPairRequest = onPairRequest
         self.onPairedChanged = onPairedChanged
         self.onRuntimeEvent = onRuntimeEvent
+        self.allowPeer = allowPeer ?? { host in host.map(GatewayPeerPolicy.isLocal) ?? false }
         self.paired = Self.loadPaired(macID: macID)
     }
 
-    private var stopped = false
+    /// The Mac's channel public key, for display and tests.
+    var publicKey: P256.KeyAgreement.PublicKey? { lock.lock(); defer { lock.unlock() }; return identity?.publicKey }
 
-    /// Starts listening. Binding can fail transiently (the previous instance's socket still
-    /// closing after a restart, or the network not ready at login); the listener then retries
-    /// with backoff instead of staying down until someone relaunches the app.
+    /// Starts listening. Binding can fail transiently (the previous socket still closing after
+    /// a restart, or the network not ready at login); the listener then retries with backoff.
     func start() throws {
         guard NWEndpoint.Port(rawValue: port) != nil else {
             throw NSError(domain: "MacGateway", code: 1, userInfo: [NSLocalizedDescriptionKey: "bad port"])
         }
-        stopped = false
+        let key = try identityOverride ?? GatewayIdentity.loadOrCreate(macID: macID)
+        lock.lock(); identity = key; stopped = false; lock.unlock()
         try listen(attempt: 0)
-        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type) id=\(macID)")
+        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type)")
     }
 
     private func listen(attempt: Int) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
+        params.prohibitedInterfaceTypes = [.cellular]
         let listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
-        // 同一个 listener 既 serve HTTP 又广播 Bonjour —— 不能再开第二个 listener 抢同端口。
         listener.service = NWListener.Service(
             name: name, type: LANService.type, domain: nil,
             txtRecord: LANService.txtData(macID: macID)
@@ -219,11 +319,11 @@ final class MacGateway {
             case .failed(let e):
                 print("[gateway] listener failed (attempt \(attempt + 1)): \(e)")
                 listener?.cancel()
-                guard let self, !self.stopped else { return }
+                guard let self, !self.isStopped else { return }
                 let delay = min(30.0, 0.5 * pow(2.0, Double(min(attempt, 6))))
                 runtimeEvent?("Port \(port) busy; retrying in \(Int(delay.rounded(.up))) s")
                 DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
-                    guard let self, !self.stopped else { return }
+                    guard let self, !self.isStopped else { return }
                     try? self.listen(attempt: attempt + 1)
                 }
             default:
@@ -234,229 +334,388 @@ final class MacGateway {
         self.listener = listener
     }
 
+    private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+
     func stop() {
-        stopped = true
+        lock.lock(); stopped = true; pending = nil; lock.unlock()
         listener?.cancel(); listener = nil
     }
 
-    // MARK: - 每连接: 收完整请求 → 代理 → 流式回 → 关
+    // MARK: Connections
 
-    private func accept(_ conn: NWConnection) {
-        conn.start(queue: .global())
-        receive(conn, buffer: Data())
+    private final class ConnectionState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func markDone() -> Bool { lock.lock(); defer { lock.unlock() }; let was = done; done = true; return !was }
     }
 
-    private func receive(_ conn: NWConnection, buffer: Data) {
+    private func accept(_ conn: NWConnection) {
+        let (host, peer) = GatewayPeerPolicy.describe(conn.endpoint)
+        guard allowPeer(host) else { conn.cancel(); return }
+        lock.lock()
+        let admitted = connectionCount < Self.maxConnections && (connectionsByPeer[peer] ?? 0) < Self.maxConnectionsPerPeer
+        if admitted { connectionCount += 1; connectionsByPeer[peer, default: 0] += 1 }
+        lock.unlock()
+        guard admitted else { conn.cancel(); return }
+
+        let released = ConnectionState()
+        conn.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .cancelled, .failed:
+                guard released.markDone(), let self else { return }
+                self.lock.lock()
+                self.connectionCount -= 1
+                let left = (self.connectionsByPeer[peer] ?? 1) - 1
+                self.connectionsByPeer[peer] = left > 0 ? left : nil
+                self.lock.unlock()
+            default: break
+            }
+        }
+        conn.start(queue: .global())
+        let received = ConnectionState()
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.receiveDeadline) {
+            if received.markDone() { conn.cancel() }
+        }
+        receive(conn, buffer: Data(), peer: peer, received: received)
+    }
+
+    private func receive(_ conn: NWConnection, buffer: Data, peer: String, received: ConnectionState) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else { conn.cancel(); return }
             var buf = buffer
             if let data, !data.isEmpty { buf.append(data) }
-            if let req = GatewayHTTPRequest.parse(buf) {
-                Task { await self.proxy(req, to: conn) }
-            } else if isComplete || error != nil || buf.count > 8_000_000 {
+            do {
+                switch try GatewayHTTPRequest.scan(buf) {
+                case .complete(let req):
+                    guard received.markDone() else { return }   // deadline already fired
+                    Task { await self.route(req, peer: peer, conn: conn) }
+                case .incomplete:
+                    if isComplete || error != nil { conn.cancel() } else {
+                        self.receive(conn, buffer: buf, peer: peer, received: received)
+                    }
+                }
+            } catch let problem as GatewayHTTPRequest.ProblemError {
+                guard received.markDone() else { return }
+                switch problem.problem {
+                case .headerTooLarge: self.sendStatus(conn, 431, "Request header too large")
+                case .bodyTooLarge: self.sendStatus(conn, 413, "Request body too large")
+                case .chunked: self.sendStatus(conn, 411, "Content-Length required")
+                case .malformed: self.sendStatus(conn, 400, "Bad request")
+                }
+            } catch {
                 conn.cancel()
-            } else {
-                self.receive(conn, buffer: buf)   // 还要更多
             }
         }
     }
 
-    private func proxy(_ req: GatewayHTTPRequest, to conn: NWConnection) async {
-        // 配对端点: 经审批 (onPairRequest; nil 则自动允许) → 记录设备 + 签发 token。
-        if req.method == "POST", req.path == "/pair" {
-            guard isAllowedPairOrigin(req) else {
-                sendStatus(conn, 403, "Pairing origin denied")
-                return
-            }
-            let deviceName = GatewayBody.deviceName(req.body) ?? "Unknown device"
-            let approved = await (onPairRequest?(deviceName) ?? true)
-            guard approved else { sendStatus(conn, 403, "Pairing denied"); return }
-            let token = GatewayCredentialStore.randomToken()
-            guard recordPairedDevice(name: deviceName, token: token) else {
-                sendStatus(conn, 500, "Failed to persist pairing token")
-                return
-            }
-            onPairedChanged?()
-            sendJSON(conn, 200, "{\"token\":\"\(token)\"}")
-            return
-        }
-        // /v1/* 要 Bearer 鉴权
-        guard isAuthorized(req) else { sendStatus(conn, 401, "Unauthorized"); return }
+    private func route(_ req: GatewayHTTPRequest, peer: String, conn: NWConnection) async {
         switch (req.method, req.path) {
-        case ("GET", "/v1/models"):
-            await handleModels(conn)
-        case ("POST", "/v1/model/prepare"):
-            await handlePrepare(req, conn)
-        case ("POST", "/v1/chat/completions"):
-            await handleChat(req, conn)
+        case ("POST", "/pair/start"):
+            guard isAllowedPairOrigin(req) else { sendStatus(conn, 403, "Pairing origin denied"); return }
+            startPairing(req, peer: peer, conn: conn)
+        case ("POST", "/pair/finish"):
+            guard isAllowedPairOrigin(req) else { sendStatus(conn, 403, "Pairing origin denied"); return }
+            await finishPairing(req, peer: peer, conn: conn)
+        case ("POST", "/v1/sealed"):
+            await handleSealed(req, conn: conn)
+        case ("GET", "/health"):
+            sendJSON(conn, 200, gatewayJSONString(["ok": true, "version": GatewayChannel.version]))
+        case (_, "/pair"), (_, "/v1/models"), (_, "/v1/model/prepare"), (_, "/v1/chat/completions"):
+            // Pre-v1 clients: tell them to update rather than that they are unauthorised.
+            sendStatus(conn, 426, "This gateway needs a newer NetRunner app")
         default:
             sendStatus(conn, 404, "Not Found")
         }
     }
 
-    /// 聚合各 provider 的模型, id 加 "provider/" 前缀去歧义。
-    private func handleModels(_ conn: NWConnection) async {
+    // MARK: Pairing
+
+    private func startPairing(_ req: GatewayHTTPRequest, peer: String, conn: NWConnection) {
+        guard let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any],
+              let commitment = json["commitment"] as? String, commitment.count == 64,
+              commitment.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
+            sendStatus(conn, 400, "Bad pairing request"); return
+        }
+        guard let identity = lockedIdentity() else { sendStatus(conn, 503, "Gateway not ready"); return }
+        let now = Date()
+        lock.lock()
+        pairingAttempts.removeAll { now.timeIntervalSince($0) > 600 }
+        if let current = pending, now.timeIntervalSince(current.created) < Self.pairingWindow {
+            lock.unlock(); sendStatus(conn, 429, "Another pairing is in progress"); return
+        }
+        guard pairingAttempts.count < Self.pairingAttemptsPerTenMinutes else {
+            lock.unlock(); sendStatus(conn, 429, "Too many pairing attempts; try again later"); return
+        }
+        pairingAttempts.append(now)
+        let attempt = PendingPairing(id: GatewayChannel.randomBytes(16).base64EncodedString(),
+                                     name: GatewayPeerPolicy.sanitizedName(json["name"] as? String),
+                                     commitment: commitment, macNonce: GatewayChannel.randomBytes(16),
+                                     peer: peer, created: now)
+        pending = attempt
+        lock.unlock()
+        sendJSON(conn, 200, gatewayJSONString([
+            "version": GatewayChannel.version,
+            "pairing_id": attempt.id,
+            "mac_id": macID,
+            "mac_public_key": GatewayChannel.encode(identity.publicKey),
+            "mac_nonce": attempt.macNonce.base64EncodedString(),
+        ]))
+    }
+
+    private func finishPairing(_ req: GatewayHTTPRequest, peer: String, conn: NWConnection) async {
+        guard let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any],
+              let pairingID = json["pairing_id"] as? String,
+              let keyText = json["device_public_key"] as? String,
+              let deviceKey = try? GatewayChannel.publicKey(keyText),
+              let nonceText = json["device_nonce"] as? String,
+              let deviceNonce = Data(base64Encoded: nonceText), deviceNonce.count >= 16,
+              let identity = lockedIdentity() else {
+            sendStatus(conn, 400, "Bad pairing request"); return
+        }
+        let started = Date()
+        let claimed: PendingPairing? = locked {
+            guard var attempt = pending, attempt.id == pairingID, !attempt.finishing, attempt.peer == peer,
+                  started.timeIntervalSince(attempt.created) < Self.pairingWindow else { return nil }
+            attempt.finishing = true
+            pending = attempt
+            return attempt
+        }
+        guard let attempt = claimed else { sendStatus(conn, 403, "Pairing expired; start again"); return }
+
+        let raw = deviceKey.x963Representation
+        guard GatewayChannel.commitment(devicePublicKey: raw, deviceNonce: deviceNonce) == attempt.commitment else {
+            clearPending(attempt.id)
+            sendStatus(conn, 403, "Pairing refused"); return
+        }
+        let code = GatewayChannel.comparisonCode(macID: macID, macPublicKey: identity.publicKey.x963Representation,
+                                                 devicePublicKey: raw, deviceNonce: deviceNonce,
+                                                 macNonce: attempt.macNonce)
+        let approved = await (onPairRequest?(GatewayPairRequest(name: attempt.name, peer: peer, code: code)) ?? false)
+        clearPending(attempt.id)
+        guard approved else { sendStatus(conn, 403, "Pairing denied"); return }
+        // The device stops waiting after 150 s; an approval after that would pair a device that
+        // never learns it was paired.
+        guard Date().timeIntervalSince(started) < 140, !isStopped else {
+            sendStatus(conn, 408, "Pairing approval came too late; start again"); return
+        }
+        let now = Date()
+        let device = PairedDevice(id: "device-\(UUID().uuidString)", name: attempt.name, pairedAt: now, lastSeenAt: now,
+                                  publicKey: GatewayChannel.encode(deviceKey),
+                                  expiresAt: now.addingTimeInterval(GatewayChannel.credentialLifetime))
+        locked { paired.append(device); persistPairedLocked() }
+        onPairedChanged?()
+        sendJSON(conn, 200, gatewayJSONString([
+            "device_id": device.id,
+            "expires_at": Int64(device.expiresAt!.timeIntervalSince1970),
+        ]))
+    }
+
+    private func clearPending(_ id: String) {
+        locked { if pending?.id == id { pending = nil } }
+    }
+
+    private func lockedIdentity() -> P256.KeyAgreement.PrivateKey? {
+        locked { identity }
+    }
+
+    private func locked<T>(_ body: () throws -> T) rethrows -> T {
+        lock.lock(); defer { lock.unlock() }
+        return try body()
+    }
+
+    // MARK: Sealed requests
+
+    private func handleSealed(_ req: GatewayHTTPRequest, conn: NWConnection) async {
+        guard let deviceID = req.headers["x-netrunner-device"], !deviceID.isEmpty, deviceID.count <= 128,
+              let identity = lockedIdentity() else {
+            sendStatus(conn, 401, "Unknown device"); return
+        }
+        let now = Date()
+        let device = locked { paired.first { $0.id == deviceID && $0.isChannelV1 } }
+        guard let device, !device.expired(at: now) else {
+            sendStatus(conn, 401, "Unknown or expired device; pair again"); return
+        }
+        var keys: [(P256.KeyAgreement.PublicKey, Bool)] = []
+        if let current = device.publicKey.flatMap({ try? GatewayChannel.publicKey($0) }) { keys.append((current, true)) }
+        if let previous = device.previousPublicKey.flatMap({ try? GatewayChannel.publicKey($0) }),
+           (device.previousValidUntil ?? .distantPast) > now {
+            keys.append((previous, false))
+        }
+        var opened: GatewayChannel.Opened?
+        for (key, _) in keys {
+            if let o = try? GatewayChannel.open(req.body, macKey: identity, deviceKey: key, macID: macID, deviceID: deviceID) {
+                opened = o; break
+            }
+        }
+        guard let opened else { sendStatus(conn, 401, "Request not sealed by a paired device"); return }
+
+        let responder = SealedResponder(conn: conn, key: opened.responseKey)
+        do {
+            try replay.admit(opened, now: now)
+        } catch GatewayChannel.Failure.staleClock {
+            responder.whole(400, ["error": "This device's clock differs from the Mac's by more than two minutes"]); return
+        } catch {
+            sendStatus(conn, 401, "Request refused"); return
+        }
+        markSeen(deviceID, at: now)
+
+        let envelope = opened.envelope
+        let body = envelope.body ?? Data()
+        switch (envelope.method, envelope.path) {
+        case ("GET", "/v1/hello"):
+            responder.whole(200, [
+                "version": GatewayChannel.version, "mac_id": macID, "device_id": deviceID, "name": name,
+                "expires_at": Int64((device.expiresAt ?? now).timeIntervalSince1970),
+            ])
+        case ("GET", "/v1/models"):
+            responder.whole(200, await modelList())
+        case ("POST", "/v1/model/prepare"):
+            await handlePrepare(body, responder)
+        case ("POST", "/v1/chat/completions"):
+            await handleChat(body, responder)
+        case ("POST", "/v1/device/rotate"):
+            rotate(deviceID, body: body, now: now, responder)
+        case ("POST", "/v1/device/revoke"):
+            revoke(deviceID: deviceID)
+            responder.whole(200, ["revoked": true])
+        default:
+            responder.whole(404, ["error": "Not Found"])
+        }
+    }
+
+    private func rotate(_ deviceID: String, body: Data, now: Date, _ responder: SealedResponder) {
+        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let text = json["device_public_key"] as? String,
+              let key = try? GatewayChannel.publicKey(text) else {
+            responder.whole(400, ["error": "Bad rotation request"]); return
+        }
+        let encoded = GatewayChannel.encode(key)
+        lock.lock()
+        guard let idx = paired.firstIndex(where: { $0.id == deviceID }) else {
+            lock.unlock(); responder.whole(401, ["error": "Unknown device"]); return
+        }
+        var device = paired[idx]
+        if device.publicKey != encoded {
+            // A retry after a lost reply arrives under the previous key; keep its original grace.
+            let gracePeriodRunning = device.previousPublicKey != nil && (device.previousValidUntil ?? .distantPast) > now
+            if !gracePeriodRunning {
+                device.previousPublicKey = device.publicKey
+                device.previousValidUntil = now.addingTimeInterval(GatewayChannel.rotationGrace)
+            }
+            device.publicKey = encoded
+        }
+        device.expiresAt = now.addingTimeInterval(GatewayChannel.credentialLifetime)
+        paired[idx] = device
+        persistPairedLocked()
+        lock.unlock()
+        onPairedChanged?()
+        responder.whole(200, ["expires_at": Int64(device.expiresAt!.timeIntervalSince1970)])
+    }
+
+    private func modelList() async -> [String: Any] {
         var data: [[String: Any]] = []
         for p in providers {
             for model in await p.listModelInfo() {
-                var item: [String: Any] = [
-                    "id": "\(p.id)/\(model.id)",
-                    "object": "model",
-                    "owned_by": p.id,
-                ]
-                if let displayName = model.displayName, !displayName.isEmpty {
-                    item["display_name"] = displayName
-                }
+                var item: [String: Any] = ["id": "\(p.id)/\(model.id)", "object": "model", "owned_by": p.id]
+                if let displayName = model.displayName, !displayName.isEmpty { item["display_name"] = displayName }
                 if let agent = model.agent { item["netrunner_agent"] = agent.json }
                 data.append(item)
             }
         }
-        let body = (try? JSONSerialization.data(withJSONObject: ["object": "list", "data": data]))
-            .flatMap { String(data: $0, encoding: .utf8) } ?? "{\"object\":\"list\",\"data\":[]}"
-        sendJSON(conn, 200, body)
+        return ["object": "list", "data": data]
     }
 
-    /// 选择模型时由 iOS 调用。Ollama 本地模型会在 provider 层触发真实加载;其它 provider no-op。
-    private func handlePrepare(_ req: GatewayHTTPRequest, _ conn: NWConnection) async {
-        let requested = GatewayBody.model(req.body) ?? ""
-        let (providerID, bareModel) = routeModel(requested)
+    /// Called when a model is selected. Ollama loads it; other providers do nothing.
+    private func handlePrepare(_ body: Data, _ responder: SealedResponder) async {
+        let (providerID, bareModel) = routeModel(GatewayBody.model(body) ?? "")
         guard let provider = providers.first(where: { $0.id == providerID }) else {
-            sendStatus(conn, 404, "Unknown provider"); return
+            responder.whole(404, ["error": "Unknown provider"]); return
         }
         guard !bareModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            sendStatus(conn, 400, "Missing model")
-            return
+            responder.whole(400, ["error": "Missing model"]); return
         }
         do {
             let result = try await provider.prepare(model: bareModel)
-            let payload: [String: Any] = [
-                "ok": true,
-                "provider": providerID,
-                "model": bareModel,
-                "status": result.status,
-                "loaded": result.loaded,
-                "detail": result.detail ?? "",
-            ]
-            sendJSON(conn, 200, gatewayJSONString(payload))
+            responder.whole(200, ["ok": true, "provider": providerID, "model": bareModel, "status": result.status,
+                                  "loaded": result.loaded, "detail": result.detail ?? ""])
         } catch {
             print("[gateway] provider \(providerID) prepare error: \(error.localizedDescription)")
-            sendStatus(conn, 502, "Provider \(providerID) prepare error: \(error.localizedDescription)")
+            responder.whole(502, ["error": "Provider \(providerID) prepare error: \(error.localizedDescription)"])
         }
     }
 
-    /// 按 model 前缀路由到对应 provider;无前缀走默认 provider。
-    private func handleChat(_ req: GatewayHTTPRequest, _ conn: NWConnection) async {
-        let requested = GatewayBody.model(req.body) ?? ""
-        let (providerID, bareModel) = routeModel(requested)
+    /// Routes by the model's provider prefix; no prefix means the default provider.
+    private func handleChat(_ body: Data, _ responder: SealedResponder) async {
+        let (providerID, bareModel) = routeModel(GatewayBody.model(body) ?? "")
         guard let provider = providers.first(where: { $0.id == providerID }) else {
-            sendStatus(conn, 404, "Unknown provider"); return
+            responder.whole(404, ["error": "Unknown provider"]); return
         }
         guard !bareModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            sendStatus(conn, 400, "Missing model")
-            return
+            responder.whole(400, ["error": "Missing model"]); return
         }
         let health = await provider.health()
         guard health.reachable else {
-            sendStatus(conn, 502, "Provider \(providerID) unavailable: \(health.detail ?? "unknown error")")
-            return
+            responder.whole(502, ["error": "Provider \(providerID) unavailable: \(health.detail ?? "unknown error")"]); return
         }
         if !health.models.isEmpty, !health.models.contains(bareModel) {
-            sendStatus(conn, 404, "Model \(bareModel) not found on provider \(providerID)")
-            return
+            responder.whole(404, ["error": "Model \(bareModel) not found on provider \(providerID)"]); return
         }
-        let body = GatewayBody.rewriteModel(req.body, to: bareModel)
-        sendChunk(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+        responder.head(200, "text/event-stream")
         do {
-            try await provider.chat(model: bareModel, body: body, yield: { [weak self] line in self?.sendChunk(conn, line) })
-            finish(conn)
+            try await provider.chat(model: bareModel, body: GatewayBody.rewriteModel(body, to: bareModel),
+                                    yield: { line in responder.chunk(Data(line.utf8)) })
         } catch {
             print("[gateway] provider \(providerID) error: \(error.localizedDescription)")
-            sendSSEContent(conn, "Provider \(providerID) error: \(error.localizedDescription)")
-            finish(conn)
+            let payload: [String: Any] = ["choices": [["delta": ["content": "\nProvider \(providerID) error: \(error.localizedDescription)"]]]]
+            responder.chunk(Data("data: \(gatewayJSONString(payload))\n\n".utf8))
         }
+        responder.end()
     }
 
     private func routeModel(_ requested: String) -> (providerID: String, bareModel: String) {
         if let slash = requested.firstIndex(of: "/") {
-            return (
-                String(requested[..<slash]),
-                String(requested[requested.index(after: slash)...])
-            )
+            return (String(requested[..<slash]), String(requested[requested.index(after: slash)...]))
         }
         return (defaultProviderID, requested)
     }
 
-    // MARK: - 发送 helpers
-
-    private func sendChunk(_ conn: NWConnection, _ s: String) {
-        conn.send(content: Data(s.utf8), isComplete: false, completion: .contentProcessed { _ in })
-    }
-
-    private func finish(_ conn: NWConnection) {
-        conn.send(content: nil, isComplete: true, completion: .contentProcessed { _ in conn.cancel() })
-    }
+    // MARK: Plain responses (pairing and refusals only; nothing a device relies on)
 
     private func sendStatus(_ conn: NWConnection, _ code: Int, _ text: String) {
-        let body = gatewayJSONString(["error": text])
-        sendJSON(conn, code, body, reason: HTTPReason.phrase(for: code))
+        sendJSON(conn, code, gatewayJSONString(["error": text]), reason: HTTPReason.phrase(for: code))
     }
 
     private func sendJSON(_ conn: NWConnection, _ code: Int, _ body: String, reason: String = "OK") {
-        let head = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n"
+        let head = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         conn.send(content: Data((head + body).utf8), isComplete: true, completion: .contentProcessed { _ in conn.cancel() })
     }
 
-    private func sendSSEContent(_ conn: NWConnection, _ text: String) {
-        let payload: [String: Any] = ["choices": [["delta": ["content": "\n\(text)"]]]]
-        sendChunk(conn, "data: \(gatewayJSONString(payload))\n\n")
-    }
-
-    private func isAuthorized(_ req: GatewayHTTPRequest) -> Bool {
-        guard let auth = req.headers["authorization"], auth.hasPrefix("Bearer ") else { return false }
-        let token = String(auth.dropFirst(7))
-        return markDeviceSeenIfAuthorized(token: token)
-    }
-
     private func isAllowedPairOrigin(_ req: GatewayHTTPRequest) -> Bool {
-        PairOriginPolicy.allows(
-            origin: req.headers["origin"],
-            referer: req.headers["referer"]
-        )
+        PairOriginPolicy.allows(origin: req.headers["origin"], referer: req.headers["referer"])
     }
 
-    private func markDeviceSeenIfAuthorized(token: String) -> Bool {
-        let now = Date()
+    // MARK: Paired-device store
+
+    private func markSeen(_ deviceID: String, at now: Date) {
         var changed = false
         lock.lock()
-        guard let idx = paired.firstIndex(where: { $0.accepts(token) }) else {
-            lock.unlock()
-            return false
-        }
-        if paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) ?? true {
+        if let idx = paired.firstIndex(where: { $0.id == deviceID }),
+           paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) ?? true {
             paired[idx].lastSeenAt = now
             persistPairedLocked()
             changed = true
         }
         lock.unlock()
         if changed { onPairedChanged?() }
-        return true
     }
 
-    /// 当前已配对设备 (给 UI)。
+    /// Paired devices, most recently seen first.
     func pairedDevicesSnapshot() -> [PairedDevice] {
         lock.lock(); defer { lock.unlock() }
         return paired.sorted { ($0.lastSeenAt ?? $0.pairedAt) > ($1.lastSeenAt ?? $1.pairedAt) }
     }
 
-    /// 撤销一台设备的配对 (其 token 立即失效)。
-    func revoke(token: String) {
-        lock.lock()
-        paired.removeAll { $0.accepts(token) }
-        persistPairedLocked()
-        lock.unlock()
-        onPairedChanged?()
-    }
-
+    /// Forgets a device. Its key stops working for the next request.
     func revoke(deviceID: String) {
         lock.lock()
         paired.removeAll { $0.id == deviceID }
@@ -465,36 +724,21 @@ final class MacGateway {
         onPairedChanged?()
     }
 
-    @discardableResult
-    private func recordPairedDevice(name: String, token: String) -> Bool {
-        let now = Date()
-        let deviceID = "device-\(UUID().uuidString)"
-        let device = PairedDevice(id: deviceID, name: name, pairedAt: now, lastSeenAt: now, tokenHash: PairedDevice.hash(token))
-        lock.lock()
-        paired.removeAll { $0.name == name }
-        paired.append(device)
-        persistPairedLocked()
-        lock.unlock()
-        return true
-    }
-
     private func persistPairedLocked() {
         Self.savePaired(paired, macID: macID)
     }
 
-    private static func pairedDefaultsKey(macID: String) -> String {
+    static func pairedDefaultsKey(macID: String) -> String {
         "PhoneClaw.gateway.pairedDevices.\(macID)"
     }
 
-    /// Loads pairings without touching the Keychain. Rows from before token hashing (token in
-    /// Keychain) are dropped: reading them could block launch on an access prompt, and the
-    /// phone detects the refusal and re-pairs in one tap.
+    /// Loads channel-v1 pairings. Pre-v1 bearer-token rows are dropped: those devices pair again.
     private static func loadPaired(macID: String) -> [PairedDevice] {
         guard let data = UserDefaults.standard.data(forKey: pairedDefaultsKey(macID: macID)),
               let list = try? JSONDecoder().decode([PairedDevice].self, from: data) else {
             return []
         }
-        let usable = list.filter { ($0.tokenHash?.count ?? 0) == 64 }
+        let usable = list.filter(\.isChannelV1)
         if usable.count != list.count { savePaired(usable, macID: macID) }
         return usable
     }
@@ -506,6 +750,57 @@ final class MacGateway {
     }
 }
 
+/// Writes one sealed response: HTTP 200 framing on the outside, the real status inside.
+private final class SealedResponder: @unchecked Sendable {
+    private let conn: NWConnection
+    private var sealer: GatewayChannel.FrameSealer
+    private let lock = NSLock()
+    private var started = false
+
+    init(conn: NWConnection, key: SymmetricKey) {
+        self.conn = conn
+        self.sealer = GatewayChannel.FrameSealer(key: key)
+    }
+
+    func head(_ status: Int, _ contentType: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard !started else { return }
+        started = true
+        let outer = "HTTP/1.1 200 OK\r\nContent-Type: \(GatewayChannel.framedContentType)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        let head = (try? JSONEncoder().encode(GatewayChannel.ResponseHead(status: status, contentType: contentType))) ?? Data()
+        var out = Data(outer.utf8)
+        if let frame = try? sealer.seal(head) { out.append(frame) }
+        conn.send(content: out, isComplete: false, completion: .contentProcessed { _ in })
+    }
+
+    func chunk(_ data: Data) {
+        guard !data.isEmpty else { return }
+        lock.lock(); defer { lock.unlock() }
+        var offset = 0
+        var out = Data()
+        while offset < data.count {
+            let end = min(data.count, offset + GatewayChannel.maxFrame)
+            guard let frame = try? sealer.seal(data.subdata(in: offset..<end)) else { break }
+            out.append(frame)
+            offset = end
+        }
+        conn.send(content: out, isComplete: false, completion: .contentProcessed { _ in })
+    }
+
+    func end() {
+        lock.lock(); defer { lock.unlock() }
+        let frame = (try? sealer.seal(Data(), final: true)) ?? Data()
+        let conn = conn
+        conn.send(content: frame, isComplete: true, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    func whole(_ status: Int, _ json: [String: Any]) {
+        head(status, "application/json")
+        chunk(Data(gatewayJSONString(json).utf8))
+        end()
+    }
+}
+
 private enum HTTPReason {
     static func phrase(for code: Int) -> String {
         switch code {
@@ -514,7 +809,14 @@ private enum HTTPReason {
         case 401: return "Unauthorized"
         case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 408: return "Request Timeout"
+        case 411: return "Length Required"
+        case 413: return "Content Too Large"
+        case 426: return "Upgrade Required"
+        case 429: return "Too Many Requests"
+        case 431: return "Request Header Fields Too Large"
         case 502: return "Bad Gateway"
+        case 503: return "Service Unavailable"
         default: return "Error"
         }
     }

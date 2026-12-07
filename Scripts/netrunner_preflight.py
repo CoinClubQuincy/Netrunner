@@ -85,6 +85,31 @@ def test_unlock_failures(root):
     return failures
 
 
+def gateway_channel_failures(root, project):
+    """Phone and Mac speak GatewayChannel v1 only: no bearer token on the gateway path."""
+    failures = []
+    remote = root / "LLM/Backends/Remote"
+    for name in ("GatewayChannel.swift", "GatewayClient.swift"):
+        if not (remote / name).is_file() or name + " in Sources" not in project:
+            failures.append(name + " (app target)")
+        link = root / "MacGateway/Sources/PhoneClawGateway" / name
+        if not link.is_symlink() or link.resolve() != (remote / name).resolve():
+            failures.append(name + " (gateway package link)")
+    gateway = (remote / "MacGateway.swift").read_text()
+    for needle in ("Authorization", "Bearer", "randomToken", "?? true)"):
+        if needle in gateway:
+            failures.append("MacGateway.swift must not contain " + repr(needle))
+    for required in ('case ("POST", "/v1/sealed")', "GatewayChannel.open(", "replay.admit(", "?? false)",
+                     "prohibitedInterfaceTypes = [.cellular]", "GatewayPeerPolicy.isLocal"):
+        if required not in gateway:
+            failures.append("MacGateway.swift missing " + repr(required))
+    for path in ("LLM/Backends/Remote/LANBinding.swift", "Tools/NetRunnerAgentSessions.swift"):
+        text = (root / path).read_text()
+        if "Bearer" in text or "Authorization" in text:
+            failures.append(path + " must reach the gateway only through GatewayClient")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--xcode-build", action="store_true", help="Run an unsigned device build on macOS after dependencies are installed.")
@@ -130,6 +155,7 @@ def main():
         failures.append("StellaPlanRules.swift")
     if not (root / "Tools/NetRunnerAgentRoster.swift").is_file() or "NetRunnerAgentRoster.swift in Sources" not in project:
         failures.append("NetRunnerAgentRoster.swift")
+    failures += gateway_channel_failures(root, project)
     if "NetRunnerEndpoints.register(into: self)" not in registry or "NetRunnerShortcuts.register(into: self)" not in registry:
         failures.append("native tool registration")
     for name in ("arc-status", "offline-workspace", "approved-shortcuts", "configured-api", "local-operations", "stella-knowledge", "stella-device", "stella-system", "stella-plans", "stella-arc-discovery", "stella-media-motion", "stella-ble", "stella-app-actions", "stella-communications", "stella-home", "stella-nfc", "stella-mcp", "netrunner-cyberdeck", "netrunner-claude-code", "netrunner-quickhack"):
@@ -311,6 +337,17 @@ def main():
             sources = sorted(str(p) for p in (root / "Authority").glob("*.swift"))
             result = subprocess.run([swiftc, "-parse-as-library", *sources,
                                      str(root / "Tests/NetRunnerStandalone/AuthorityTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        # Gateway channel v1: sealing, framing, replay and the fixed cross-implementation vectors.
+        with tempfile.TemporaryDirectory(prefix="netrunner-gateway-channel-tests-") as tmp:
+            binary = Path(tmp) / "gateway-channel-tests"
+            remote = root / "LLM/Backends/Remote"
+            result = subprocess.run([swiftc, str(remote / "GatewayChannel.swift"), str(remote / "GatewayClient.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/GatewayChannelTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)

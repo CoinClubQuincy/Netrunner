@@ -12,15 +12,22 @@ import Security
 //   - 传输无关:现在在同一局域网 → 发现层 resolve 直连;未来不在同网 → 云 relay
 //     复用同一条 binding (secret 做鉴权)。所以 binding 里不绑死任何 transport。
 //
-// secret:配对握手时跟 Mac 换得。持久化时只进 Keychain,UserDefaults 只保留
-// macID/name/endpoint 这些非秘密元数据。
+// secret: the GatewayChannel v1 credential from pairing (this device's private key and the
+// Mac's public key, `GatewayCredentials.encoded()`). It lives only in the NetRunner Key Service;
+// UserDefaults keeps macID/name/endpoint, which are not secret. A pre-v1 bearer token is not a
+// credential: such a binding verifies as rejected and is removed, and the owner pairs again.
 
 struct MacBinding: Codable, Equatable, Sendable {
     let macID: String
     var name: String
-    var secret: String        // 配对握手得来 (现阶段占位 pending-handshake)
+    var secret: String        // GatewayCredentials.encoded(); empty in UserDefaults
     var boundAt: Date
     var endpoint: String? = nil   // 配对时 resolve 到的直连根 http://ip:port;之后不靠发现层也能连
+
+    /// The channel-v1 credential, or nil for an empty or pre-v1 secret.
+    var credentials: GatewayCredentials? {
+        GatewayCredentials(encoded: secret.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 }
 
 /// 绑定持久化。UserDefaults JSON 只保存非秘密元数据;secret/token 存 Keychain。
@@ -176,14 +183,15 @@ final class LANConnectionManager {
 
     /// Root (http://host:port) that answers for this binding now. The saved address is checked
     /// first; when it no longer answers (new network, new DHCP lease) the same Mac is found by
-    /// macID over Bonjour, adopted only after it accepts this phone's token, and saved.
+    /// macID over Bonjour, adopted only after it answers a sealed request only that paired Mac
+    /// can open, and saved.
     @MainActor
     func liveRoot(for binding: MacBinding, browse: TimeInterval = 5) async -> URL? {
-        let token = binding.secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let credentials = binding.credentials else { return nil }
         let out = await MacEndpointHealing.resolve(
             stored: binding.endpoint.flatMap { URL(string: $0) },
             check: { root in
-                switch await Self.check(root: root, token: token) {
+                switch await Self.check(root: root, credentials: credentials) {
                 case .verified: return .verified
                 case .rejected: return .rejected
                 case .unreachable: return .unreachable
@@ -215,29 +223,28 @@ final class LANConnectionManager {
 
     // MARK: 远程模型 ↔ 绑定
 
-    /// modelID "remote::<macID>::<modelName>" → (endpoint /v1, token, 模型名)。给 RemoteInferenceService 的 resolver。
-    func resolveRemoteModel(_ modelID: String) async -> (url: URL, token: String?, modelName: String)? {
+    /// A channel-v1 client for a binding at its saved (or rediscovered) address.
+    func client(for binding: MacBinding) async -> GatewayClient? {
+        guard let credentials = binding.credentials, !credentials.expired,
+              let base = await resolveEndpoint(for: binding) else { return nil }
+        return GatewayClient(root: base.deletingLastPathComponent(), credentials: credentials)
+    }
+
+    /// modelID "remote::<macID>::<modelName>" → (endpoint /v1, gateway client, 模型名)。给 RemoteInferenceService 的 resolver。
+    func resolveRemoteModel(_ modelID: String) async -> (url: URL, gateway: GatewayClient?, modelName: String)? {
         let parts = modelID.components(separatedBy: "::")
         guard parts.count == 3, parts[0] == "remote" else { return nil }
         guard let binding = bindings.binding(macID: parts[1]),
-              let base = await resolveEndpoint(for: binding) else { return nil }
-        let token = binding.secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else { return nil }
-        return (base, token, parts[2])
+              let client = await client(for: binding) else { return nil }
+        return (client.root.appendingPathComponent("v1"), client, parts[2])
     }
 
     /// 拉一台已绑定 Mac 的 /v1/models, 转成远程 ModelDescriptor (给 catalog 列进选择器)。
     func remoteModels(for binding: MacBinding) async -> [ModelDescriptor] {
-        guard let base = await resolveEndpoint(for: binding) else { return [] }
-        let token = binding.secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else { return [] }
-        var req = URLRequest(url: base.appendingPathComponent("models"))
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = 8
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let arr = json["data"] as? [[String: Any]] else { return [] }
+        guard let client = await client(for: binding),
+              let response = try? await client.send("GET", "/v1/models", timeout: 8),
+              response.status == 200,
+              let arr = response.json?["data"] as? [[String: Any]] else { return [] }
         return arr.compactMap { item -> ModelDescriptor? in
             guard let id = item["id"] as? String else { return nil }
             return Self.remoteModelDescriptor(
@@ -316,47 +323,71 @@ final class LANConnectionManager {
 
     enum PairCheck: Equatable { case verified, rejected, unreachable }
 
-    /// Asks the gateway whether it still accepts this phone's token. A local binding alone
-    /// never counts as paired: a reinstalled or reset gateway keeps its identity but forgets
-    /// tokens, and the phone must not show a stale "Paired".
-    static func check(root: URL, token: String, session: URLSession = .shared) async -> PairCheck {
-        var req = URLRequest(url: root.appendingPathComponent("v1").appendingPathComponent("models"))
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = 6
-        guard let (_, resp) = try? await session.data(for: req), let code = (resp as? HTTPURLResponse)?.statusCode else {
+    /// Asks the gateway, with a sealed request only the paired Mac can open, whether it still
+    /// accepts this device. A local binding alone never counts as paired: a reset gateway forgets
+    /// its devices, and the phone must not show a stale "Paired". A different machine at the same
+    /// address cannot answer at all, so it reads as unreachable rather than as the Mac.
+    static func check(root: URL, credentials: GatewayCredentials,
+                      session: URLSession = GatewayClient.makeSession()) async -> PairCheck {
+        guard !credentials.expired else { return .rejected }
+        do {
+            _ = try await GatewayClient(root: root, credentials: credentials, session: session).hello()
+            return .verified
+        } catch GatewayClientError.rejected(let code, _) {
+            return pairCheck(statusCode: code)
+        } catch {
             return .unreachable
         }
-        return Self.pairCheck(statusCode: code)
     }
 
     static func pairCheck(statusCode code: Int) -> PairCheck {
         switch code {
         case 200: return .verified
-        case 401, 403: return .rejected
+        case 401, 403, 426: return .rejected
         default: return .unreachable
         }
     }
 
-    /// Verifies a saved binding; a binding the gateway rejects is removed so the Mac shows
-    /// as unpaired and can be paired again in one tap.
+    /// Verifies a saved binding; a binding the gateway rejects (or a pre-v1 token) is removed so
+    /// the Mac shows as unpaired and can be paired again in one tap. A verified binding whose key
+    /// is in its last week is rotated and the new key saved.
     func verify(_ binding: MacBinding) async -> PairCheck {
-        let token = binding.secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty, token != "(pending-handshake)" else { bindings.remove(macID: binding.macID); return .rejected }
+        guard let credentials = binding.credentials else { bindings.remove(macID: binding.macID); return .rejected }
         var root: URL?
         if let ep = binding.endpoint { root = URL(string: ep) }
         if root == nil, let mac = discovery.discovered.first(where: { $0.macID == binding.macID || $0.id == binding.macID }) {
             root = await resolveRoot(mac.endpoint)
         }
-        guard let root else { return .unreachable }
-        var result = await Self.check(root: root, token: token)
+        guard var root else { return .unreachable }
+        var result = await Self.check(root: root, credentials: credentials)
         // The Mac's address may have changed (DHCP); re-resolve once through discovery.
         if result == .unreachable, let mac = discovery.discovered.first(where: { $0.macID == binding.macID || $0.id == binding.macID }),
            let fresh = await resolveRoot(mac.endpoint), fresh != root {
-            result = await Self.check(root: fresh, token: token)
-            if result == .verified { var healed = binding; healed.endpoint = fresh.absoluteString; bindings.save(healed) }
+            result = await Self.check(root: fresh, credentials: credentials)
+            if result == .verified { var healed = binding; healed.endpoint = fresh.absoluteString; bindings.save(healed); root = fresh }
         }
         if result == .rejected { bindings.remove(macID: binding.macID) }
+        if result == .verified, credentials.needsRotation { await rotate(binding, root: root, credentials: credentials) }
         return result
+    }
+
+    /// Replaces this device's key for one Mac and saves the new one. Failure leaves the old key,
+    /// which keeps working until it expires.
+    func rotate(_ binding: MacBinding, root: URL, credentials: GatewayCredentials) async {
+        guard let rotated = try? await GatewayClient(root: root, credentials: credentials).rotate() else { return }
+        var updated = bindings.binding(macID: binding.macID) ?? binding
+        updated.secret = rotated.encoded()
+        bindings.save(updated)
+    }
+
+    /// Unpairs: asks the Mac to forget this device (best effort, it may be off) and deletes the
+    /// key from this device either way.
+    func forget(macID: String) async {
+        if let binding = bindings.binding(macID: macID), let credentials = binding.credentials,
+           let root = binding.endpoint.flatMap({ URL(string: $0) }) {
+            await GatewayClient(root: root, credentials: credentials).unpair()
+        }
+        bindings.remove(macID: macID)
     }
 
     /// 解析一台发现到的 Mac 的网关根地址 http://host:port (去掉 IPv4 的 %scope)。
@@ -373,46 +404,42 @@ final class LANConnectionManager {
         return raw.contains("%") ? String(raw.prefix { $0 != "%" }) : raw
     }
 
-    /// 配对握手:resolve → POST /pair 拿 token → 存绑定 (secret=token)。需要 Mac 网关在跑。
+    /// Pairing (GatewayChannel v1): resolve → key exchange → `showCode` with the 6-digit code the
+    /// Mac also shows → the owner allows on the Mac → a sealed request confirms it → save.
     static let defaultDeviceName = ProcessInfo.processInfo.hostName   // 跨平台 (iOS 无 Host/NSHost);UI 会传真实 UIDevice.current.name 覆盖
 
     @discardableResult
-    func pair(_ mac: DiscoveredMac, deviceName: String = LANConnectionManager.defaultDeviceName) async -> MacBinding? {
-        let key = mac.macID ?? mac.id   // 优先 TXT 稳定 id;没读到就用 Bonjour 服务名 (始终有)
+    func pair(_ mac: DiscoveredMac, deviceName: String = LANConnectionManager.defaultDeviceName,
+              showCode: @escaping @MainActor (String) -> Void = { _ in }) async -> MacBinding? {
         guard let root = await resolveRoot(mac.endpoint) else {
-            lastPairError = "解析 Mac 地址失败(resolve 不到 host)"
+            lastPairError = "could not resolve the Mac's address"
             return nil
         }
-        guard let token = await requestPairToken(root, deviceName: deviceName) else {
-            lastPairError = "握手失败:\(root.absoluteString)/pair 没返回 token(Mac 没弹窗/未允许/连不上)"
+        let pairing: GatewayPairing
+        do {
+            pairing = try await GatewayPairing.begin(root: root, deviceName: deviceName)
+        } catch {
+            lastPairError = (error as? LocalizedError)?.errorDescription ?? "the Mac did not answer"
             return nil
         }
-        // Success only after an authenticated request with the new token works.
-        let confirmed = await Self.check(root: root, token: token)
-        guard confirmed == .verified else {
-            lastPairError = confirmed == .rejected
-                ? "the Mac issued a token but then refused it; pair again"
-                : "paired, but an authenticated request to \(root.absoluteString) failed"
+        // The Mac reports its own id; it must be the one Bonjour advertised, if any.
+        if let advertised = mac.macID, advertised != pairing.macID {
+            lastPairError = "the Mac at \(root.absoluteString) is not the one selected"
+            return nil
+        }
+        await showCode(pairing.code)
+        let credentials: GatewayCredentials
+        do {
+            credentials = try await pairing.finish()   // waits for the owner, then verifies sealed
+        } catch {
+            lastPairError = (error as? LocalizedError)?.errorDescription ?? "pairing did not complete"
             return nil
         }
         lastPairError = nil
-        let binding = MacBinding(macID: key, name: mac.name, secret: token, boundAt: Date(), endpoint: root.absoluteString)
+        // Keyed as the UI and discovery key the Mac (TXT id, else the Bonjour name).
+        let binding = MacBinding(macID: mac.macID ?? mac.id, name: mac.name, secret: credentials.encoded(),
+                                 boundAt: Date(), endpoint: root.absoluteString)
         bindings.save(binding)
         return binding
-    }
-
-    private func requestPairToken(_ root: URL, deviceName: String) async -> String? {
-        var req = URLRequest(url: root.appendingPathComponent("pair"))
-        req.httpMethod = "POST"
-        req.timeoutInterval = 60   // 给 Mac 端点「允许」留足时间
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["name": deviceName])
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let token = json["token"] as? String else { return nil }
-            return token
-        } catch { return nil }
     }
 }

@@ -95,12 +95,12 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         try? data.write(to: url, options: [.atomic, .completeFileProtection])
     }
 
-    static func pairedMac(id: String? = nil) -> (binding: MacBinding, base: URL, token: String)? {
+    /// A paired Mac with a usable channel-v1 credential (`root` is http://host:port).
+    static func pairedMac(id: String? = nil) -> (binding: MacBinding, root: URL, credentials: GatewayCredentials)? {
         for b in BindingStore().all() {
             if let id, b.macID != id { continue }
-            let token = b.secret.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let ep = b.endpoint, let root = URL(string: ep), !token.isEmpty, token != "(pending-handshake)" else { continue }
-            return (b, root.appendingPathComponent("v1"), token)
+            guard let ep = b.endpoint, let root = URL(string: ep), let credentials = b.credentials, !credentials.expired else { continue }
+            return (b, root, credentials)
         }
         return nil
     }
@@ -150,17 +150,17 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
         guard let mac = Self.pairedMac(id: session.macID) else { throw StellaDeviceError.unavailable }
         // The paired address may be stale after a network change; find the Mac again first.
-        let base = await LANConnectionManager().liveRoot(for: mac.binding)?.appendingPathComponent("v1") ?? mac.base
+        let root = await LANConnectionManager().liveRoot(for: mac.binding) ?? mac.root
         try StellaAppLock.validateTicket(ticket)
-        guard !NetRunnerNetworkPolicy.isolated, Self.pairedMac(id: session.macID)?.token == mac.token else { throw StellaDeviceError.unavailable }
+        guard !NetRunnerNetworkPolicy.isolated, Self.pairedMac(id: session.macID)?.binding.secret == mac.binding.secret else {
+            throw StellaDeviceError.unavailable
+        }
         guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
-        var req = URLRequest(url: base.appendingPathComponent("chat/completions"))
-        req.httpMethod = "POST"
-        req.timeoutInterval = 900
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer " + mac.token, forHTTPHeaderField: "Authorization")
+        // Every request is sealed to the paired Mac (GatewayChannel v1); only it can read the
+        // prompt and only it can produce the reply.
+        let gateway = GatewayClient(root: root, credentials: mac.credentials)
         // Choose the agent by the mode this turn needs. None that can be held to it: nothing is sent.
-        let offers = await Self.agentOffers(base: base, token: mac.token)
+        let offers = await Self.agentOffers(gateway)
         guard let model = NetRunnerAgentRoster.choose(mode: mode, offers: offers, current: session.provider).model else {
             append(sessionID, .init(role: .owner, text: prompt, at: Date(), mode: mode))
             append(sessionID, .init(role: .system, text: NetRunnerAgentRoster.refusal(mode: mode, mac: mac.binding.name), at: Date()))
@@ -177,8 +177,7 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         // The Mac gateway enforces mode, workspace and commands itself; this only requests them.
         body["netrunner_mode"] = mode
         if !operations.isEmpty { body["netrunner_operations"] = operations }
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let request = req
+        let payload = try JSONSerialization.data(withJSONObject: body)
 
         append(sessionID, .init(role: .owner, text: prompt, at: Date(), mode: mode))
         append(sessionID, .init(role: .agent, text: "", at: Date()))
@@ -190,35 +189,45 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         // the caller is a Cyberdeck run rather than `dispatch`.
         let stream = Task<String, Error> { [weak self] in
             var reply = ""
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200 else {
-                if code == 401 || code == 403 {
-                    self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
-                    throw StellaDeviceError.unavailable
-                }
-                self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
-                throw StellaDeviceError.unavailable
-            }
             var pending = ""
             var completion = StellaStreamCompletion()
             var lastUpdate = ContinuousClock.now
             var lastCheckpoint = ContinuousClock.now
             defer { if !pending.isEmpty { self?.extendLast(sessionID, pending) } }
-            for try await line in bytes.lines {
-                try Task.checkCancellation()
-                try StellaAppLock.validateTicket(ticket)
-                guard !NetRunnerNetworkPolicy.isolated else { throw StellaDeviceError.cancelled }
-                if completion.accept(line) { break }
-                if let d = NetRunnerSSE.delta(line) {
-                    guard reply.utf8.count + d.utf8.count <= 512 * 1024 else { throw StellaContinuityError.capacity }
-                    reply += d; pending += d
-                    let now = ContinuousClock.now
-                    if lastUpdate.duration(to: now) >= .milliseconds(50) || pending.utf8.count >= 8192 {
-                        self?.extendLast(sessionID, pending); pending = ""; lastUpdate = now
-                        if lastCheckpoint.duration(to: now) >= .seconds(2) { self?.save(); lastCheckpoint = now }
+            // Frames carry SSE text in arbitrary pieces; reassemble lines before reading them.
+            var partial = Data()
+            var done = false
+            do {
+                frames: for try await frame in gateway.stream("POST", "/v1/chat/completions", body: payload, timeout: 900) {
+                    partial.append(frame)
+                    guard partial.count <= 1024 * 1024 else { throw StellaContinuityError.capacity }
+                    while let newline = partial.firstIndex(of: 0x0A) {
+                        let line = String(decoding: partial[partial.startIndex..<newline], as: UTF8.self)
+                            .trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+                        partial = Data(partial[partial.index(after: newline)...])
+                        try Task.checkCancellation()
+                        try StellaAppLock.validateTicket(ticket)
+                        guard !NetRunnerNetworkPolicy.isolated else { throw StellaDeviceError.cancelled }
+                        if completion.accept(line) { done = true; break frames }
+                        if let d = NetRunnerSSE.delta(line) {
+                            guard reply.utf8.count + d.utf8.count <= 512 * 1024 else { throw StellaContinuityError.capacity }
+                            reply += d; pending += d
+                            let now = ContinuousClock.now
+                            if lastUpdate.duration(to: now) >= .milliseconds(50) || pending.utf8.count >= 8192 {
+                                self?.extendLast(sessionID, pending); pending = ""; lastUpdate = now
+                                if lastCheckpoint.duration(to: now) >= .seconds(2) { self?.save(); lastCheckpoint = now }
+                            }
+                        }
                     }
                 }
+                if !done, !partial.isEmpty { _ = completion.accept(String(decoding: partial, as: UTF8.self)) }
+            } catch GatewayClientError.rejected(let code, _) {
+                if code == 401 || code == 403 || code == 426 {
+                    self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                } else {
+                    self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
+                }
+                throw StellaDeviceError.unavailable
             }
             try Task.checkCancellation()
             try StellaAppLock.validateTicket(ticket)
@@ -246,13 +255,9 @@ final class NetRunnerAgentSessionStore: ObservableObject {
 
     /// Governed agents the Mac lists; nil when the list cannot be read (an older gateway, or the
     /// request failed), which keeps the historical default.
-    static func agentOffers(base: URL, token: String) async -> [NetRunnerAgentOffer]? {
-        var req = URLRequest(url: base.appendingPathComponent("models"))
-        req.timeoutInterval = 10
-        req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        let offers = NetRunnerAgentRoster.offers(fromModelsJSON: data)
+    static func agentOffers(_ gateway: GatewayClient) async -> [NetRunnerAgentOffer]? {
+        guard let response = try? await gateway.send("GET", "/v1/models", timeout: 10), response.status == 200 else { return nil }
+        let offers = NetRunnerAgentRoster.offers(fromModelsJSON: response.body)
         return offers.isEmpty ? nil : offers
     }
 
@@ -335,7 +340,7 @@ enum NetRunnerAgentSessionTools {
             return successPayload(result: rows.isEmpty ? "No agent sessions yet." : rows.joined(separator: "\n"))
         case "start":
             guard !NetRunnerNetworkPolicy.isolated else { return failurePayload(error: "Network isolation is on; the Mac session is an Extended environment.") }
-            guard NetRunnerAgentSessionStore.pairedMac() != nil else { return failurePayload(error: "No paired Mac with a gateway token. Pair one in Settings.") }
+            guard NetRunnerAgentSessionStore.pairedMac() != nil else { return failurePayload(error: "No paired Mac. Pair one in Settings.") }
             let title = (args["title"] as? String).map { String($0.prefix(60)) } ?? "Planning session"
             let s = try store.create(title: title, workdir: nil)
             return successPayload(result: "Started agent session '\(s.title)' on \(s.macName) (read-only plan mode). It appears in Multi-Terminal.")
