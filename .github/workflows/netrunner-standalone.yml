@@ -41,6 +41,22 @@ jobs:
       - name: Verify source registration and standalone tests
         run: python3 Scripts/netrunner_preflight.py --swift-tests
 
+  mac-gateway:
+    name: Mac gateway (governed agent sessions, build worker)
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # Fake agent command-line tools only: no AI provider is called and nothing is signed.
+      - name: Gateway tests
+        working-directory: MacGateway
+        run: swift test
+
   native-build:
     name: Unsigned native iOS build
     runs-on: macos-26

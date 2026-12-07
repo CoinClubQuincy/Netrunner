@@ -3,8 +3,9 @@ import SwiftUI
 
 // Real remote agent sessions for Multi-Terminal (roadmap M5.02-M5.04, M6).
 // Stella stays the only interface the owner talks to; she dispatches into a
-// persistent Claude Code session on the paired Mac (MacGateway provider
-// "claude/claude-code") and the session's actual transcript shows in a column.
+// persistent agent session on the paired Mac and the session's actual transcript shows in a
+// column. Which agent runs a turn is chosen by the mode it needs, from the governed agents the
+// gateway lists (NetRunnerAgentRoster); no agent is required by name.
 // ARC sessions remain held (owner authorization); nothing here contacts ARC.
 
 struct NetRunnerAgentTurn: Codable, Equatable, Sendable {
@@ -18,7 +19,7 @@ struct NetRunnerAgentTurn: Codable, Equatable, Sendable {
 
 struct NetRunnerAgentSession: Codable, Identifiable, Equatable, Sendable {
     var id: UUID
-    var provider: String          // "claude-code"
+    var provider: String          // gateway model of the agent that last ran it, e.g. "claude/claude-code"
     var macID: String
     var macName: String
     var title: String
@@ -158,7 +159,18 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         req.timeoutInterval = 900
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer " + mac.token, forHTTPHeaderField: "Authorization")
-        var body: [String: Any] = ["model": "claude/claude-code", "stream": true,
+        // Choose the agent by the mode this turn needs. None that can be held to it: nothing is sent.
+        let offers = await Self.agentOffers(base: base, token: mac.token)
+        guard let model = NetRunnerAgentRoster.choose(mode: mode, offers: offers, current: session.provider).model else {
+            append(sessionID, .init(role: .owner, text: prompt, at: Date(), mode: mode))
+            append(sessionID, .init(role: .system, text: NetRunnerAgentRoster.refusal(mode: mode, mac: mac.binding.name), at: Date()))
+            save()
+            throw StellaDeviceError.unavailable
+        }
+        try StellaAppLock.validateTicket(ticket)
+        guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
+        if let i = sessions.firstIndex(where: { $0.id == sessionID }), sessions[i].provider != model { sessions[i].provider = model }
+        var body: [String: Any] = ["model": model, "stream": true,
                                    "messages": [["role": "user", "content": prompt]],
                                    "netrunner_session": session.id.uuidString]
         if let w = workdir ?? session.workdir { body["netrunner_workdir"] = w }
@@ -232,6 +244,18 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         }
     }
 
+    /// Governed agents the Mac lists; nil when the list cannot be read (an older gateway, or the
+    /// request failed), which keeps the historical default.
+    static func agentOffers(base: URL, token: String) async -> [NetRunnerAgentOffer]? {
+        var req = URLRequest(url: base.appendingPathComponent("models"))
+        req.timeoutInterval = 10
+        req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        let offers = NetRunnerAgentRoster.offers(fromModelsJSON: data)
+        return offers.isEmpty ? nil : offers
+    }
+
     func dispatch(_ sessionID: UUID, prompt: String) {
         guard tasks[sessionID] == nil, !running.contains(sessionID) else { return }
         tasks[sessionID] = Task { [weak self] in
@@ -255,7 +279,7 @@ final class NetRunnerAgentSessionStore: ObservableObject {
 enum NetRunnerAgentSessionTools {
     static func register(into registry: ToolRegistry) {
         registry.register(RegisteredTool(name: "stella-agent-session",
-            description: "Work with persistent Claude Code planning sessions on the paired Mac. action=start creates a session; action=send requests a READ-ONLY expert plan or a revision and returns the proposal for owner discussion, never build; action=list shows sessions. Always identify the exact session; never guess or reuse an unrelated session.",
+            description: "Work with persistent agent planning sessions on the paired Mac. action=start creates a session; action=send requests a READ-ONLY expert plan or a revision and returns the proposal for owner discussion, never build; action=list shows sessions. Always identify the exact session; never guess or reuse an unrelated session.",
             parameters: "action: start|send|list; title: session name (start); prompt: objective and relevant scoped context or owner feedback (send); session: exact session title or full id (required for send)",
             requiredParameters: ["action"], skipFollowUp: true, execute: { args in
                 guard let action = args["action"] as? String else { throw StellaDeviceError.invalid }
@@ -312,9 +336,9 @@ enum NetRunnerAgentSessionTools {
         case "start":
             guard !NetRunnerNetworkPolicy.isolated else { return failurePayload(error: "Network isolation is on; the Mac session is an Extended environment.") }
             guard NetRunnerAgentSessionStore.pairedMac() != nil else { return failurePayload(error: "No paired Mac with a gateway token. Pair one in Settings.") }
-            let title = (args["title"] as? String).map { String($0.prefix(60)) } ?? "Claude Code"
+            let title = (args["title"] as? String).map { String($0.prefix(60)) } ?? "Planning session"
             let s = try store.create(title: title, workdir: nil)
-            return successPayload(result: "Started Claude Code session '\(s.title)' on \(s.macName) (read-only plan mode). It appears in Multi-Terminal.")
+            return successPayload(result: "Started agent session '\(s.title)' on \(s.macName) (read-only plan mode). It appears in Multi-Terminal.")
         case "send":
             guard !NetRunnerNetworkPolicy.isolated else { return failurePayload(error: "Network isolation is on. Nothing was sent.") }
             guard let prompt = args["prompt"] as? String, (1...8000).contains(prompt.count) else { throw StellaDeviceError.invalid }

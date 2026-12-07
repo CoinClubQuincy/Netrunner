@@ -247,7 +247,7 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
 
     var shortDescription: String {
         switch self {
-        case .codexCLI: return "Codex command on this Mac"
+        case .codexCLI: return "Codex command on this Mac; also a Plan (read-only) agent in the Workspaces you list"
         case .claudeCodeCLI: return "Claude Code sessions on this Mac: plan (read-only), evaluate, and build only in workspaces listed as build:/path"
         case .antigravityCLI: return "Antigravity command on this Mac"
         case .ollama: return "Ollama on this Mac"
@@ -520,25 +520,41 @@ final class GatewayModel {
     @ObservationIgnored private var gateway: MacGateway?
 
     private func buildProviders(from configs: [ProviderConfig]? = nil) -> [any GatewayProvider] {
-        (configs ?? providerConfigs)
+        let all = configs ?? providerConfigs
+        let policy = Self.agentSessionPolicy(from: all)
+        return all
             .filter { $0.enabled && ($0.kind.isMainRuntimeSource || $0.kind == .echo) }
-            .map { makeProvider(from: $0) }
+            .map { makeProvider(from: $0, agentPolicy: policy) }
     }
 
-    private func makeProvider(from config: ProviderConfig) -> any GatewayProvider {
+    /// The owner's rules for agent sessions on this Mac, one set for every agent: the Workspaces
+    /// lines, stored with the Claude Code entry where the editor has always been. Whether that
+    /// entry is enabled does not matter; the rules apply to whichever agents are.
+    static func agentSessionPolicy(from configs: [ProviderConfig]) -> AgentSessionPolicy {
+        let lines = configs
+            .filter { $0.kind == .claudeCodeCLI }
+            .flatMap { configuredModels(from: $0.modelsText) }
+            .filter(AgentSessionPolicy.isPolicyLine)
+        return .configured(lines: lines)
+    }
+
+    private func makeProvider(from config: ProviderConfig, agentPolicy: AgentSessionPolicy? = nil) -> any GatewayProvider {
+        let agentPolicy = agentPolicy ?? Self.agentSessionPolicy(from: providerConfigs)
         let name = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseURL = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         switch config.kind {
         case .codexCLI:
-            return LocalCLIProvider(
+            // Plain Codex chat as before, plus "codex-agent": a governed session held to Plan.
+            let plain = LocalCLIProvider(
                 id: name,
                 command: baseURL,
                 mode: .codex,
-                advertisedModels: Self.configuredModels(from: config.modelsText)
+                advertisedModels: Self.configuredModels(from: config.modelsText).filter { !AgentSessionPolicy.isPolicyLine($0) }
             )
+            return ChatAndAgentProvider(plain: plain,
+                                        agent: CodexSessionProvider(id: name, command: baseURL, policy: agentPolicy, dialect: CodexAgentDialect()))
         case .claudeCodeCLI:
-            return ClaudeCodeSessionProvider.configured(id: name, command: baseURL,
-                                                        lines: Self.configuredModels(from: config.modelsText))
+            return ClaudeCodeSessionProvider(id: name, command: baseURL, policy: agentPolicy, dialect: ClaudeCodeDialect())
         case .antigravityCLI:
             let antigravityModels = Self.configuredModels(from: config.modelsText)
                 .filter { $0 != "antigravity" }

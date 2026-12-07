@@ -39,6 +39,7 @@
 		2F4A6C8E0A1B2C3D4E5F6071 /* AudioCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4A6C8E0A1B2C3D4E5F6070 /* AudioCaptureService.swift */; };
 		32D9B612A8A28256BD2CCA55 /* LiveAudioIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8D921B323B9D6342A22A29E /* LiveAudioIO.swift */; };
 		390FDABC2272732B5908FA09 /* NetRunnerAgentSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */; };
+		D3A1B2C3D4E5F607182900A7 /* NetRunnerAgentRoster.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901A7 /* NetRunnerAgentRoster.swift */; };
 		3F3A3D21B0778E0C22A5E1A1 /* AuthorityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78AE86621D59174CF8414360 /* AuthorityStore.swift */; };
 		41A4AE7307B1AEB76793BDC9 /* ASRBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A5F58AC37EA816ED739551D /* ASRBackend.swift */; };
 		41D5F6BA01C2365F10D7C4EA /* LiveSkillCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83C97FEEC133F40BDEFBD9AE /* LiveSkillCall.swift */; };
@@ -413,6 +414,7 @@
 		8A5F58AC37EA816ED739551D /* ASRBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ASRBackend.swift; path = Shared/Audio/ASRBackend.swift; sourceTree = SOURCE_ROOT; };
 		9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerGraphExecutor.swift; path = Tools/NetRunnerGraphExecutor.swift; sourceTree = SOURCE_ROOT; };
 		97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAgentSessions.swift; path = Tools/NetRunnerAgentSessions.swift; sourceTree = SOURCE_ROOT; };
+		D3A1B2C3D4E5F607182901A7 /* NetRunnerAgentRoster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAgentRoster.swift; path = Tools/NetRunnerAgentRoster.swift; sourceTree = SOURCE_ROOT; };
 		98FA0DB52A0044F4A98B3412 /* QuickDialogueAct.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDialogueAct.swift; sourceTree = "<group>"; };
 		9ABCEF146EDF405D95524F33 /* IOS27FoundationModelsCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = IOS27FoundationModelsCatalog.swift; path = LLM/Backends/FoundationModels/IOS27FoundationModelsCatalog.swift; sourceTree = SOURCE_ROOT; };
 		9B5E6F708293A51DE3456789 /* PromptPipelineHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptPipelineHelpers.swift; sourceTree = "<group>"; };
@@ -1062,6 +1064,7 @@
 				D92BD3B752DB8C8A43020A90 /* SMTPAdapter.swift */,
 				045B5553BA25D009855421D7 /* InterruptedReply.swift */,
 				97A7ED6D8C3BF65B3807CEFC /* NetRunnerAgentSessions.swift */,
+				D3A1B2C3D4E5F607182901A7 /* NetRunnerAgentRoster.swift */,
 				9057B8584D9D111296BBB0F3 /* NetRunnerGraphExecutor.swift */,
 				10E4690D55E3558F6197D9A6 /* StellaAuthority.swift */,
 				46E89C4F40A72F4230B53139 /* StellaWorkspaceReview.swift */,
@@ -1512,6 +1515,7 @@
 				8F0CC0901C6BA82EC29A26F7 /* SMTPAdapter.swift in Sources */,
 				758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */,
 				390FDABC2272732B5908FA09 /* NetRunnerAgentSessions.swift in Sources */,
+				D3A1B2C3D4E5F607182900A7 /* NetRunnerAgentRoster.swift in Sources */,
 				B69C727254AB959B667821BD /* NetRunnerGraphExecutor.swift in Sources */,
 				45AD80B81BED71368BA3630C /* StellaAuthority.swift in Sources */,
 				BCBE10F865C1124DD1BC8663 /* StellaWorkspaceReview.swift in Sources */,

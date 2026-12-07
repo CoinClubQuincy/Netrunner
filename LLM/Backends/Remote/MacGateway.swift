@@ -328,6 +328,7 @@ final class MacGateway {
                 if let displayName = model.displayName, !displayName.isEmpty {
                     item["display_name"] = displayName
                 }
+                if let agent = model.agent { item["netrunner_agent"] = agent.json }
                 data.append(item)
             }
         }

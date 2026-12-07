@@ -1,0 +1,144 @@
+import XCTest
+@testable import PhoneClawGateway
+
+/// Doctrine D03: the owner's rules for agent sessions hold whichever agent fills the role, and an
+/// agent is offered only for the modes it can actually be held to.
+final class AgentSessionTests: XCTestCase {
+    private func body(_ prompt: String, mode: String? = nil, session: String? = nil, workdir: String? = nil,
+                      operations: [String]? = nil) -> Data {
+        var json: [String: Any] = ["model": "x", "messages": [["role": "user", "content": prompt]]]
+        if let mode { json["netrunner_mode"] = mode }
+        if let session { json["netrunner_session"] = session }
+        if let workdir { json["netrunner_workdir"] = workdir }
+        if let operations { json["netrunner_operations"] = operations }
+        return try! JSONSerialization.data(withJSONObject: json)
+    }
+
+    private func tempDir(_ name: String) -> String {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nr-\(name)-" + UUID().uuidString)
+        try? FileManager.default.createDirectory(at: url.appendingPathComponent("repo"), withIntermediateDirectories: true)
+        return url.resolvingSymlinksInPath().path
+    }
+
+    /// A stand-in agent CLI: records its arguments and prints `output`.
+    private func fakeAgent(_ dir: String, output: String) throws -> (path: String, argsFile: String) {
+        let script = dir + "/fake-agent", argsFile = dir + "/args.txt"
+        try "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '\(argsFile)'; done\nprintf '%s\\n' '\(output)'\n"
+            .write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        return (script, argsFile)
+    }
+
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock(); private var parts: [String] = []
+        func append(_ s: String) { lock.lock(); parts.append(s); lock.unlock() }
+        var text: String { lock.lock(); defer { lock.unlock() }; return parts.joined() }
+    }
+
+    func testOnePolicyGovernsEveryAgentTheSameWay() {
+        let root = tempDir("policy"); defer { try? FileManager.default.removeItem(atPath: root) }
+        let policy = AgentSessionPolicy(allowedRoots: [root])
+        let claude = ClaudeCodeSessionProvider(id: "a", command: "x", policy: policy, dialect: ClaudeCodeDialect())
+        let codex = CodexSessionProvider(id: "b", command: "x", policy: policy, dialect: CodexAgentDialect())
+        for dir in [root + "/repo", root + "/../", "/etc", nil] {
+            XCTAssertEqual(claude.workingDirectory(dir), codex.workingDirectory(dir), String(describing: dir))
+        }
+        let plan = AgentSessionRequest(prompt: "x", session: nil, workdir: root + "/repo", mode: .plan, operations: ["swift test"])
+        XCTAssertEqual(try claude.authorize(plan), try codex.authorize(plan))
+        XCTAssertEqual(try codex.authorize(plan).operations, [], "Plan never runs commands, for any agent")
+    }
+
+    func testAnAgentIsRefusedForAModeItCannotBeHeldTo() {
+        let root = tempDir("modes"); defer { try? FileManager.default.removeItem(atPath: root) }
+        let codex = CodexSessionProvider(id: "b", command: "x", policy: AgentSessionPolicy(buildRoots: [root]), dialect: CodexAgentDialect())
+        for mode in [AgentWorkMode.build, .evaluate] {
+            let r = AgentSessionRequest(prompt: "x", session: nil, workdir: root + "/repo", mode: mode, operations: ["swift test"])
+            XCTAssertThrowsError(try codex.authorize(r)) {
+                XCTAssertEqual($0 as? AgentSessionRefusal, .modeNotEnforceable(mode, agent: "Codex CLI"))
+            }
+        }
+        XCTAssertTrue(AgentSessionRefusal.modeNotEnforceable(.build, agent: "Codex CLI").description.contains("Nothing ran"))
+    }
+
+    func testCapabilitiesAreAdvertisedByRoleNotBrand() async {
+        let claude = ClaudeCodeSessionProvider(id: "a", command: "x")
+        let codex = CodexSessionProvider(id: "b", command: "x", dialect: CodexAgentDialect())
+        XCTAssertEqual(claude.capability, GatewayAgentCapability(modes: ["plan", "build", "evaluate"], roles: ["planner", "executor", "evaluator"], sessions: true))
+        XCTAssertEqual(codex.capability, GatewayAgentCapability(modes: ["plan"], roles: ["planner"], sessions: false))
+        let info = await codex.listModelInfo()
+        XCTAssertEqual(info.first?.agent?.json["roles"] as? [String], ["planner"])
+    }
+
+    func testCodexPlanArgumentsAreReadOnlyAndThePromptIsNeverAFlag() {
+        let a = CodexAgentDialect().arguments(for: AgentSessionRequest(prompt: "--help me", session: "s", workdir: nil),
+                                              grant: AgentGrant(cwd: "/w", operations: []), resume: true, model: "codex-agent")
+        XCTAssertEqual(a.first, "exec")
+        XCTAssertEqual(a[a.firstIndex(of: "--sandbox")! + 1], "read-only")
+        XCTAssertEqual(a[a.firstIndex(of: "--cd")! + 1], "/w")
+        XCTAssertTrue(a.contains("--ignore-user-config"), "the owner's own Codex config cannot widen a governed session")
+        XCTAssertEqual(Array(a.suffix(2)), ["--", "--help me"])
+        XCTAssertFalse(a.contains("resume") || a.contains("s"), "no session id it cannot honour")
+        XCTAssertFalse(a.contains { $0.contains("danger") || $0 == "workspace-write" })
+    }
+
+    func testCodexOutputParsing() {
+        let d = CodexAgentDialect()
+        XCTAssertEqual(d.text(fromLine: #"{"type":"item.completed","item":{"type":"agent_message","text":"Plan: 3 steps"}}"#)?.text, "Plan: 3 steps")
+        XCTAssertNil(d.text(fromLine: #"{"type":"item.completed","item":{"type":"command_execution","command":"ls"}}"#))
+        XCTAssertNil(d.text(fromLine: #"{"type":"thread.started"}"#))
+        XCTAssertNil(d.text(fromLine: "not json"))
+    }
+
+    func testCodexAgentRunsInPlanAndStreamsItsReply() async throws {
+        let root = tempDir("codex-run"); defer { try? FileManager.default.removeItem(atPath: root) }
+        let fake = try fakeAgent(root, output: #"{"type":"item.completed","item":{"type":"agent_message","text":"Here is the plan."}}"#)
+        let provider = CodexSessionProvider(id: "codex", command: fake.path, policy: AgentSessionPolicy(allowedRoots: [root]), dialect: CodexAgentDialect())
+        let box = Box()
+        try await provider.chat(model: "codex-agent", body: body("Plan the fix", session: UUID().uuidString, workdir: root + "/repo")) { box.append($0) }
+        XCTAssertTrue(box.text.contains("Here is the plan.") && box.text.hasSuffix("data: [DONE]\n\n"))
+        let args = try String(contentsOfFile: fake.argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+        XCTAssertEqual(args[args.firstIndex(of: "--cd")! + 1], root + "/repo")
+        XCTAssertEqual(Array(args.suffix(2)), ["--", "Plan the fix"])
+    }
+
+    func testARefusedModeRunsNothing() async throws {
+        let root = tempDir("codex-refuse"); defer { try? FileManager.default.removeItem(atPath: root) }
+        let fake = try fakeAgent(root, output: "unreachable")
+        let provider = CodexSessionProvider(id: "codex", command: fake.path, policy: AgentSessionPolicy(buildRoots: [root]), dialect: CodexAgentDialect())
+        let box = Box()
+        try await provider.chat(model: "codex-agent", body: body("Change it", mode: "build", workdir: root + "/repo", operations: ["swift test"])) { box.append($0) }
+        XCTAssertTrue(box.text.contains("cannot be held to build mode") && box.text.contains("[DONE]"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fake.argsFile), "the agent was never started")
+    }
+
+    func testChatAndAgentRoutesByModelAndKeepsPlainChat() async throws {
+        let root = tempDir("route"); defer { try? FileManager.default.removeItem(atPath: root) }
+        let fake = try fakeAgent(root, output: #"{"type":"item.completed","item":{"type":"agent_message","text":"agent"}}"#)
+        let p = ChatAndAgentProvider(plain: EchoProvider(id: "codex"),
+                                     agent: CodexSessionProvider(id: "codex", command: fake.path, dialect: CodexAgentDialect()))
+        let models = await p.listModelInfo()
+        XCTAssertTrue(models.contains { $0.id == "codex-agent" && $0.agent != nil })
+        XCTAssertTrue(models.contains { $0.id != "codex-agent" && $0.agent == nil }, "plain chat models are still listed")
+        let agent = Box(), plain = Box()
+        try await p.chat(model: "codex-agent", body: body("hi")) { agent.append($0) }
+        XCTAssertTrue(agent.text.contains(#""content":"agent"#))
+        let plainModel = try XCTUnwrap(models.first { $0.agent == nil }?.id)
+        try await p.chat(model: plainModel, body: body("hi")) { plain.append($0) }
+        XCTAssertTrue(plain.text.contains("echo[echo]"), "plain chat still reaches the plain provider")
+        XCTAssertFalse(plain.text.contains(#""content":"agent"#), "plain chat never reaches the governed agent")
+    }
+
+    func testPolicyLinesAreNotModelNames() {
+        XCTAssertTrue(["/p", "build:/p", "allow:swift test"].allSatisfy(AgentSessionPolicy.isPolicyLine))
+        XCTAssertFalse(["gpt-5", "o3", "build", "allow"].contains(where: AgentSessionPolicy.isPolicyLine))
+    }
+
+    func testTheGovernanceCoreNamesNoProvider() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/PhoneClawGateway/AgentSession.swift"), encoding: .utf8)
+        for name in ["Claude", "Codex", "OpenAI", "Anthropic", "Gemini", "ChatGPT", "Ollama"] {
+            XCTAssertNil(source.range(of: name), "\(name) in the provider-neutral core")
+        }
+    }
+}
