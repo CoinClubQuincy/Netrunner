@@ -324,10 +324,12 @@ struct NetRunnerRoot: View {
             }
             // Leaving the unlocked app (lock) ends every Quickhack tool, as closing them does.
             .onDisappear { quickhackTools.closeAll() }
+            #if DEBUG || NR_DIAGNOSTICS
             // DUO-DIAG: turn counts for the read-out and the continuity UI test.
             .onChange(of: engine.messagesRevision) { _, _ in if showDiagnostics { NRDuoEngineProbe.shared.update(engine: engine) } }
             .onChange(of: engine.isProcessing) { _, _ in if showDiagnostics { NRDuoEngineProbe.shared.update(engine: engine) } }
             .onChange(of: showDiagnostics, initial: true) { _, on in if on { NRDuoEngineProbe.shared.update(engine: engine) } }
+            #endif
 
     }
 
@@ -355,6 +357,7 @@ struct NetRunnerRoot: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .onChange(of: layout, initial: true) { _, new in duo.noteMode(new) }
+            #if DEBUG || NR_DIAGNOSTICS
             // DUO-DIAG: temporary development read-out of the real window geometry.
             .overlay(alignment: .top) {
                 if showDiagnostics {
@@ -371,6 +374,7 @@ struct NetRunnerRoot: View {
                         .padding(.top, 56)
                 }
             }
+            #endif
         }
         .overlay { drawerOverlay }
         .alert("Stop active work", isPresented: $showStopStatus) {
@@ -982,10 +986,12 @@ struct NetRunnerRoot: View {
     /// A Board card: opens on the Map with the card selected (beside the Board when expanded,
     /// in place of the Board otherwise).
     private func openBoardNode(planID: UUID, nodeID: UUID, mapBesideBoard: Bool) {
-        guard workspace.graphs.contains(where: { graph in
+        // The Board draws boardGraphs (which, in Debug snapshot tours, can be the sample plan), so the
+        // card it shows must be validated against the same list.
+        guard boardGraphs.contains(where: { graph in
             graph.id == planID && graph.nodes.contains { $0.id == nodeID }
         }) else {
-            NRPerf.mark("cyberdeck.card_open", "refused: plan or card not loaded (\(workspace.graphs.count) plans)")
+            NRPerf.mark("cyberdeck.card_open", "refused: plan or card not loaded (\(boardGraphs.count) plans)")
             return
         }
         setMode(.map)
@@ -1087,8 +1093,10 @@ struct NetRunnerRoot: View {
                 layoutOverrideRaw = next.rawValue
             }
             .accessibilityHint("Switches between automatic, compact, medium and expanded layout")
+            #if DEBUG || NR_DIAGNOSTICS
             // DUO-DIAG: temporary development read-out.
             row("Layout diagnostics (dev)", on: showDiagnostics) { showDiagnostics.toggle() }
+            #endif
             Spacer()
             row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }
