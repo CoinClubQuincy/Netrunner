@@ -82,6 +82,10 @@ final class DuoLayoutContinuityTests: NRJourney {
         // 2. Terminal arrangement (count + fullscreen) survives fold/unfold.
         rotate(.landscapeLeft, "terminals-expanded")
         XCTAssertTrue(twoColumn, "two columns in landscape: \(probe.label)")
+        // The workspace beside Stella is a persisted selection; another test may have left
+        // Cyberdeck selected (run 20261207-185656).
+        let multi = app.buttons["nav.tab.Multi-Terminal"]
+        if multi.waitForExistence(timeout: 5), !multi.isSelected { multi.tap(); sleep(1) }
         let count = app.buttons["duo.terminalCount"]
         XCTAssertTrue(count.waitForExistence(timeout: 5), "terminal count control")
         count.tap()

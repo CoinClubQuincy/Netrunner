@@ -31,6 +31,14 @@ final class DuoInteractionTests: NRJourney {
         step(label)
     }
 
+    /// The workspace beside Stella is a persisted selection (run 20261207-185656: an earlier test
+    /// left Cyberdeck selected, so Multi-Terminal was not on screen). Select it explicitly.
+    private func showMultiTerminal() {
+        let tab = app.buttons["nav.tab.Multi-Terminal"]
+        if tab.waitForExistence(timeout: 5), !tab.isSelected { tab.tap(); sleep(1) }
+        step("multi-terminal")
+    }
+
     private func start(_ extra: [String] = []) {
         XCUIDevice.shared.orientation = .portrait
         launch(["-NRLayoutPreview", "YES", "-NRDuoSeedPlans", "YES", "-NRNewConversation", "YES",
@@ -60,6 +68,7 @@ final class DuoInteractionTests: NRJourney {
     func testTerminalVoiceGoesToStellaReviewAddressedToThatTerminal() {
         start(["-NRTestSpeechText", "check status"])
         rotate(.landscapeLeft, "two-column")
+        showMultiTerminal()
         XCTAssertNotEqual(value("mode"), "compact", probe.label)
         XCTAssertTrue(voices.firstMatch.waitForExistence(timeout: 10), "terminal microphones")
         XCTAssertGreaterThanOrEqual(voices.count, 2, "two terminals that can be spoken to")
@@ -94,6 +103,7 @@ final class DuoInteractionTests: NRJourney {
     func testFoldDuringTerminalCaptureKeepsTheCapture() {
         start(["-NRTestSpeechText", "fold check"])
         rotate(.landscapeLeft, "two-column")
+        showMultiTerminal()
         XCTAssertTrue(voices.firstMatch.waitForExistence(timeout: 10))
         let mic = voices.element(boundBy: 0)
         mic.tap()
@@ -128,6 +138,7 @@ final class DuoInteractionTests: NRJourney {
     func testDividersPersistAndFullscreenRestoresTheArrangement() {
         start()
         rotate(.landscapeLeft, "two-column")
+        showMultiTerminal()
         XCTAssertTrue(columnDivider.waitForExistence(timeout: 10), "Stella divider")
         XCTAssertTrue(rowDivider.waitForExistence(timeout: 10), "terminal divider")
         let column0 = columnDivider.frame.midX
@@ -160,6 +171,7 @@ final class DuoInteractionTests: NRJourney {
         app.terminate()
         start()
         rotate(.landscapeLeft, "relaunched two-column")
+        showMultiTerminal()
         XCTAssertTrue(rowDivider.waitForExistence(timeout: 10))
         XCTAssertEqual(columnDivider.frame.midX, column1, accuracy: 2, "Stella divider survives relaunch")
         XCTAssertEqual(rowDivider.frame.midY, row1, accuracy: 2, "terminal heights survive relaunch")

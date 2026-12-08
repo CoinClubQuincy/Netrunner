@@ -984,7 +984,10 @@ struct NetRunnerRoot: View {
     private func openBoardNode(planID: UUID, nodeID: UUID, mapBesideBoard: Bool) {
         guard workspace.graphs.contains(where: { graph in
             graph.id == planID && graph.nodes.contains { $0.id == nodeID }
-        }) else { return }
+        }) else {
+            NRPerf.mark("cyberdeck.card_open", "refused: plan or card not loaded (\(workspace.graphs.count) plans)")
+            return
+        }
         setMode(.map)
         // The map is the destination even if this pane was last switched to its console.
         workspace.paneView[planID.uuidString] = true
