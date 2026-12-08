@@ -1,18 +1,19 @@
 import CoreGraphics
 import Foundation
 
-// MARK: - Workspace navigation (R-DUO-2)
+// MARK: - Workspace navigation (R-DUO-2, corrected by founder ruling R-DUO-3)
 //
 // Pure navigation rules for NetRunner's four established workspaces. No SwiftUI or UIKit: the
 // standalone suite (Tests/NetRunnerStandalone/NRWorkspaceNavTests.swift) compiles this file with
 // NRAdaptiveLayout.swift on macOS.
 //
-// - Unfolded (medium/expanded): a persistent vertical sidebar on the leading edge gives
-//   permanent access to the four workspaces; Stella keeps her column beside the workspace. The
-//   layout breakpoints are unchanged (3c50eff); the sidebar takes the form the remaining width
-//   allows (labelled, rail, or icons in Stella's header), so it never changes the layout.
-// - Folded (compact): Stella dominant; the expandable sidebar (drawer) lists all four workspaces
-//   and opens from its button or a swipe from the leading edge.
+// - The navigation chrome depends only on the usable window width (window minus the leading and
+//   trailing safe-area insets): below `railMinUsableWidth` (480 pt) the phone navigation NetRunner
+//   had at 3c50eff (header menu button + drawer, "Switch screen" menu, no bottom bar); from 480 pt
+//   a persistent 80 pt navigation rail on the leading edge with the four workspaces. No drawer,
+//   no bottom bar and no top tabs beside the rail. Independent of Dynamic Type.
+// - The content arrangement (Stella beside the workspace, expanded workstation) keeps the 3c50eff
+//   breakpoints (NRAdaptiveLayout), applied to the width left after the rail.
 // - Navigation state (screen mode, workspace beside Stella, Quickhacks open, compact page) lives
 //   above the layout switch; these rules only read it, so a fold never resets it.
 
@@ -87,11 +88,17 @@ enum NRNavAction: Equatable, Sendable {
 enum NRWorkspaceNav {
     static let items: [NRWorkspace] = NRWorkspace.allCases
 
-    /// Collapsed rail: icons only, a 44 pt touch target with room around it. Reserved by the
-    /// two-column breakpoints.
-    static let railWidth: CGFloat = 64
-    /// Labelled sidebar at default text size (grows with the text).
-    static let sidebarExpandedWidth: CGFloat = 188
+    /// The rail from this usable window width (points, inside the side safe areas). No iPhone
+    /// slab is wider than 440 pt in portrait; the unfolded foldable is. One constant, one place.
+    static let railMinUsableWidth: CGFloat = 480
+    /// Material 3 navigation rail width.
+    static let navRailWidth: CGFloat = 80
+    /// Rail item touch target (48 x 48 pt).
+    static let railItemTarget: CGFloat = 48
+    /// Rail labels stay on one line and shrink to this factor before truncating.
+    static let railLabelMinScale: CGFloat = 0.7
+    /// The rail lists exactly the four workspaces.
+    static let railItems: [NRWorkspace] = items
 
     static func action(for item: NRWorkspace, quickhackEnabled: Bool) -> NRNavAction {
         switch item {
@@ -125,126 +132,66 @@ enum NRWorkspaceNav {
 
     // MARK: Widths
 
-    /// The layout for the usable window width: exactly the 3c50eff rules (NRAdaptiveLayout,
-    /// full width). The sidebar never moves a breakpoint; it takes the form the remaining width allows.
+    static func usableWidth(window: CGFloat, leadingInset: CGFloat, trailingInset: CGFloat) -> CGFloat {
+        max(0, window - max(0, leadingInset) - max(0, trailingInset))
+    }
+
+    static func chrome(usableWidth: CGFloat) -> NRNavChrome {
+        usableWidth >= railMinUsableWidth ? .rail : .phone
+    }
+
+    /// The content layout for a content width: exactly the 3c50eff rules (NRAdaptiveLayout).
     static func layoutMode(width: CGFloat, height: CGFloat = .infinity, textScale: CGFloat = 1,
                            previous: NRLayoutMode?, override: NRLayoutOverride = .auto) -> NRLayoutMode {
         NRAdaptiveLayout.mode(width: width, height: height, textScale: textScale, previous: previous, override: override)
     }
 
-    /// Four 44 pt workspace icons and the expand control in Stella's column header (the
-    /// narrowest two-column form).
-    static let headerIconsWidth: CGFloat = 5 * 44
-
-    /// The rail's and the header's expand control: keep the labels open where they fit beside
-    /// the columns (the owner's saved choice), otherwise slide them over the columns.
-    static func expandAction(form: NRSidebarForm, labelledFits: Bool) -> NRExpandAction {
-        labelledFits && form == .rail ? .persist : .overlay
+    /// Navigation chrome from the usable width; the content layout from what the chrome leaves.
+    static func resolve(window: CGFloat, height: CGFloat, leadingInset: CGFloat, trailingInset: CGFloat,
+                        textScale: CGFloat, previous: NRLayoutMode?, override: NRLayoutOverride = .auto) -> NRNavLayout {
+        let usable = usableWidth(window: window, leadingInset: leadingInset, trailingInset: trailingInset)
+        let chrome = chrome(usableWidth: usable)
+        let content = max(0, usable - chrome.reservedWidth)
+        let mode = layoutMode(width: content, height: height, textScale: textScale, previous: previous, override: override)
+        return NRNavLayout(chrome: chrome, usable: usable, contentWidth: content, mode: mode)
     }
 
-    /// The sidebar's form for a two-column layout: the labelled sidebar where the owner keeps it
-    /// open and both columns keep their full minimum beside it; else the rail where they still
-    /// do; else the four workspace icons in Stella's header (no width taken). A pure function of
-    /// width, mode and text size: it never feeds back into the mode, so it cannot flap.
-    static func sidebarForm(total: CGFloat, mode: NRLayoutMode, textScale: CGFloat = 1,
-                            expandedPreferred: Bool) -> NRSidebarForm {
-        guard mode.twoColumn else { return .none }
-        let s = NRAdaptiveLayout.clampScale(textScale)
-        let need = mode == .expanded ? NRAdaptiveLayout.expandedMinWidth(textScale: s)
-                                     : NRAdaptiveLayout.twoColumnMinWidth(textScale: s)
-        if expandedPreferred && total - NRSidebarForm.labelled.width(textScale: s) >= need { return .labelled }
-        if total - railWidth >= need { return .rail }
-        return .header
+    /// The 3c50eff workspace tabs above the columns: phone navigation only, when the owner forces
+    /// two columns with the layout override on a narrow window. Never beside the rail.
+    static func showsTopTabs(chrome: NRNavChrome, mode: NRLayoutMode) -> Bool {
+        chrome == .phone && mode.twoColumn
     }
 
-    static func contentWidth(total: CGFloat, sidebar: CGFloat) -> CGFloat { max(0, total - sidebar) }
-
-    /// Compact, one-handed: a rightward flick that starts at the leading edge opens the sidebar.
-    /// A slow drag (text selection) does not.
-    static let edgeWidth: CGFloat = 24
-    static let edgeSwipeMinVelocity: CGFloat = 300
-    /// Workspace pages (Multi-Terminal, Cyberdeck): a pass-through page gesture that only acts
-    /// on a flick starting this close to the edge, so the pages' own taps, pans and scrolls work.
-    static let pageEdgeWidth: CGFloat = 16
-    static func edgeSwipeOpensSidebar(startX: CGFloat, dx: CGFloat, dy: CGFloat, velocityX: CGFloat,
-                                      twoColumn: Bool, edge: CGFloat = edgeWidth) -> Bool {
-        !twoColumn && startX <= edge && dx >= 64 && dx > abs(dy) * 1.5 && velocityX >= edgeSwipeMinVelocity
+    /// Settings > Layout diagnostics read-out line.
+    static func diagnosticsLine(_ nav: NRNavLayout, window: CGSize, top: CGFloat, leading: CGFloat,
+                                bottom: CGFloat, trailing: CGFloat) -> String {
+        "window \(f(window.width))×\(f(window.height)) · insets T\(f(top)) L\(f(leading)) B\(f(bottom)) R\(f(trailing))"
+            + " · usable \(f(nav.usable)) · nav: \(nav.chrome.diagnosticName)"
     }
+
+    private static func f(_ v: CGFloat) -> String { String(format: v.rounded() == v ? "%.0f" : "%.1f", Double(v)) }
 }
 
-/// How the unfolded navigation shows the four workspaces.
-enum NRSidebarForm: String, Sendable {
-    /// Folded: no permanent sidebar (the expandable drawer instead).
-    case none
-    /// Icons in Stella's column header: two columns at their minimum leave no room for a rail.
-    case header
-    /// The 64 pt icon rail.
-    case rail
-    /// Icons and titles.
-    case labelled
+/// Phone navigation (3c50eff) or the navigation rail (R-DUO-3).
+enum NRNavChrome: String, Sendable {
+    case phone, rail
 
-    func width(textScale: CGFloat) -> CGFloat {
-        switch self {
-        case .none, .header: return 0
-        case .rail: return NRWorkspaceNav.railWidth
-        case .labelled: return NRWorkspaceNav.sidebarExpandedWidth * NRAdaptiveLayout.clampScale(textScale)
-        }
-    }
-
-    var showsWorkspaces: Bool { self != .none }
+    var reservedWidth: CGFloat { self == .rail ? NRWorkspaceNav.navRailWidth : 0 }
+    /// The header menu button and its drawer (phone only).
+    var hasDrawer: Bool { self == .phone }
+    /// NetRunner never had a bottom navigation bar; the rail replaces any.
+    var hasBottomBar: Bool { false }
+    /// The R-DUO-2 edge-swipe drawer existed only for the sidebar work; removed.
+    var hasEdgeSwipe: Bool { false }
+    var diagnosticName: String { rawValue }
 }
 
-enum NRExpandAction: Equatable, Sendable {
-    /// Save the owner's choice: the labelled sidebar beside the columns.
-    case persist
-    /// Slide the labelled sidebar over the columns for now.
-    case overlay
-}
-
-/// The labelled sidebar slid over the columns from the rail or the header icons. It reserves no
-/// width, so the layout mode, the column widths and Stella's view never change. Transient: it is
-/// never saved, and closes on a selection, an outside tap, VoiceOver escape and a layout change.
-struct NRSidebarOverlay: Equatable, Sendable {
-    enum Event: Sendable {
-        case open, toggle, select, outsideTap, escape
-        case layoutChanged(NRLayoutMode, NRLayoutMode)
-        case formChanged(NRSidebarForm)
-    }
-
-    static let reservedWidth: CGFloat = 0
-
-    private(set) var isOpen = false
-
-    static func canOffer(_ form: NRSidebarForm) -> Bool { form == .rail || form == .header }
-
-    static func width(total: CGFloat, textScale: CGFloat) -> CGFloat {
-        min(NRSidebarForm.labelled.width(textScale: textScale), max(0, total))
-    }
-
-    mutating func handle(_ event: Event, form: NRSidebarForm) {
-        switch event {
-        case .open:
-            if Self.canOffer(form) { isOpen = true }
-        case .toggle:
-            isOpen = isOpen ? false : Self.canOffer(form)
-        case .select, .outsideTap, .escape:
-            isOpen = false
-        case let .layoutChanged(old, new):
-            if old != new { isOpen = false }
-        case let .formChanged(new):
-            if !Self.canOffer(new) { isOpen = false }
-        }
-    }
-}
-
-/// The owner's sidebar choice (labelled or rail), kept across launches and folds.
-struct NRSidebarStore {
-    static let expandedKey = "nr.duo.sidebarExpanded"
-    let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-
-    func expanded() -> Bool { defaults.object(forKey: Self.expandedKey) as? Bool ?? true }
-
-    func save(expanded: Bool) { defaults.set(expanded, forKey: Self.expandedKey) }
+struct NRNavLayout: Equatable, Sendable {
+    let chrome: NRNavChrome
+    /// Window width minus the side safe-area insets.
+    let usable: CGFloat
+    /// What the chrome leaves for Stella and the workspace.
+    let contentWidth: CGFloat
+    /// Content arrangement (3c50eff breakpoints on `contentWidth`).
+    let mode: NRLayoutMode
 }
