@@ -127,8 +127,9 @@ struct ContentView: View {
     /// Counts this view's creations: it must be created once per unlock, never again on a
     /// fold, unfold or rotation (NRDuoLayout; read by the layout diagnostics and UI test).
     @StateObject private var lifetime = NRViewLifetime("stella")
-    /// Pending stop after the scene went inactive (see onChange(of: scenePhase)).
-    @State private var inactiveStopTask: Task<Void, Never>?
+    /// Pending stop after the scene went inactive (see onChange(of: scenePhase)); NRInactiveGrace
+    /// is unit tested (a momentary inactive scene stops nothing).
+    @State private var inactiveGrace = NRInactiveGrace()
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
@@ -321,8 +322,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             // Any phase change settles a pending inactive stop: active again cancels it,
             // background stops at once below.
-            inactiveStopTask?.cancel()
-            inactiveStopTask = nil
+            inactiveGrace.cancel()
             if newPhase == .active { briefingDismissed = false }
             if newPhase == .active {
                 audioCapture.refreshPermissionStatus()
@@ -362,10 +362,7 @@ struct ContentView: View {
             // the scene is still not active a second later, so a posture change never cuts a
             // reply off. Going to the background still stops everything at once (above), and
             // the app lock tears the whole session down.
-            inactiveStopTask?.cancel()
-            inactiveStopTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled else { return }
+            inactiveGrace.phase(.inactive) {
                 NRPerf.mark("scene.inactive_stop")
                 engine.cancelActiveGeneration()
                 _ = audioCapture.stopCapture()
@@ -377,7 +374,7 @@ struct ContentView: View {
         .modifier(shellHooks)
         // A terminal's spoken words, addressed to it (NRPane): into review, never sent.
         .onReceive(NotificationCenter.default.publisher(for: .nrReviewDraft)) { note in
-            receiveRoutedDraft(note.userInfo?["text"] as? String)
+            receiveRoutedDraft(note.userInfo?[NRTerminalVoice.textKey] as? String)
         }
         .onChange(of: engine.messages.isEmpty) { wasEmpty, isEmpty in
             // 新会话: 卸载 hold-to-talk ASR 以释放内存 (zh ~160MB / en ~180MB). 下次按住说话会 lazy 重新加载.
@@ -1710,16 +1707,24 @@ struct ContentView: View {
         importedAudioFilename = nil
     }
 
+    /// A terminal's spoken words (already addressed to it) join the review box; whatever the
+    /// owner had drafted stays, and nothing is sent (NRTerminalVoice, unit tested).
     private func receiveRoutedDraft(_ text: String?) {
-        guard let text, text.contains(where: { !$0.isWhitespace }), StellaAppLock.shared.unlocked else { return }
-        guard !canCancelGeneration, !isTapRecording, !asrIsWarming else {
-            showTransientTopNotice("Stella is busy. Speak to the terminal again when she has finished.")
+        switch NRTerminalVoice.decide(text: text, unlocked: StellaAppLock.shared.unlocked,
+                                      stellaBusy: canCancelGeneration || isTapRecording || asrIsWarming) {
+        case .ignore:
             return
+        case .busy:
+            showTransientTopNotice("Stella is busy. Speak to the terminal again when she has finished.")
+        case .review:
+            guard let text else { return }
+            restoreReviewDraft(for: engine.sessionStore.currentSessionID)
+            pendingContextFollowUpAct = nil
+            pendingContextFollowUpDraft = nil
+            pendingContextFollowUpTargetItemID = nil
+            let merged = NRTerminalVoice.merge(text, into: inputText)
+            setReviewDraft(ChatSessionStore.boundedReviewDraft(merged), for: engine.sessionStore.currentSessionID)
         }
-        pendingContextFollowUpAct = nil
-        pendingContextFollowUpDraft = nil
-        pendingContextFollowUpTargetItemID = nil
-        setReviewDraft(ChatSessionStore.boundedReviewDraft(text), for: engine.sessionStore.currentSessionID)
     }
 
     private func setReviewDraft(_ text: String, for sessionID: UUID) {

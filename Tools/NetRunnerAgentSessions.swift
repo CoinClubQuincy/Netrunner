@@ -73,10 +73,10 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     static let shared = NetRunnerAgentSessionStore()
     @Published private(set) var sessions: [NetRunnerAgentSession] = []
     @Published private(set) var running: Set<UUID> = []
-    private var tasks: [UUID: Task<Void, Never>] = [:]
-    /// The live stream of each running session, whoever started it (Stella or a Cyberdeck run),
-    /// so Stop on one pane cancels exactly that session and nothing else.
-    private var streams: [UUID: Task<String, Error>] = [:]
+    /// Each session's work in flight (its dispatch task and the live stream of its request,
+    /// whoever started it: Stella or a Cyberdeck run), so Stop on one pane cancels exactly that
+    /// session and nothing else (NRSessionWork, unit tested).
+    private let work = NRSessionWork<UUID>()
 
     private static func url() throws -> URL {
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -236,8 +236,8 @@ final class NetRunnerAgentSessionStore: ObservableObject {
             try completion.requireComplete()
             return reply
         }
-        streams[sessionID] = stream
-        defer { streams[sessionID] = nil }
+        let streamToken = work.track(sessionID, stream)
+        defer { work.end(sessionID, token: streamToken) }
         do {
             return try await withTaskCancellationHandler { try await stream.value } onCancel: { stream.cancel() }
         } catch let e as StellaDeviceError {
@@ -264,20 +264,18 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     }
 
     func dispatch(_ sessionID: UUID, prompt: String) {
-        guard tasks[sessionID] == nil, !running.contains(sessionID) else { return }
-        tasks[sessionID] = Task { [weak self] in
+        guard !work.isActive(sessionID), !running.contains(sessionID) else { return }
+        work.start(sessionID) { [weak self] in
             guard let self else { return }
-            defer { self.tasks[sessionID] = nil }
             _ = try? await self.send(sessionID, prompt: prompt)
         }
     }
     /// Stops only this session's current request; other sessions keep running.
     func stop(_ sessionID: UUID) {
-        tasks[sessionID]?.cancel()
-        streams[sessionID]?.cancel()
+        work.stop(sessionID)
     }
     @discardableResult func stopAll() -> Int {
-        let ids = Set(tasks.keys).union(streams.keys).union(running)
+        let ids = work.activeIDs.union(running)
         for id in ids { stop(id) }
         return ids.count
     }

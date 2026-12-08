@@ -110,6 +110,13 @@ final class NRWorkspaceModel: ObservableObject {
         do {
             let ticket = try StellaAppLock.sessionTicket()
             let file = try Self.storeURL()
+            #if DEBUG && targetEnvironment(simulator)
+            // Simulator interaction tests only (-NRDuoSeedPlans YES): two unsaved sample plans
+            // so Multi-Terminal, the Board and the Map have real plan panes without a model.
+            if UserDefaults.standard.bool(forKey: "NRDuoSeedPlans"), !FileManager.default.fileExists(atPath: file.path) {
+                graphs = NRSnapshotTour.seedPlans; loadError = nil; return
+            }
+            #endif
             guard FileManager.default.fileExists(atPath: file.path) else { graphs = []; loadError = nil; return }
             let data = try Data(contentsOf: file)
             guard data.count <= 8 * 1024 * 1024 else { loadError = "Saved plans are too large to open."; return }
@@ -516,7 +523,7 @@ struct NetRunnerRoot: View {
                     Button { showQuickhack = true } label: { Label("Quickhacks", systemImage: "hexagon") }
                 }
                 if mode != .stella, !wide, workspace.graphs.count > 1 {
-                    Picker("Project", selection: $duo.directoryProjectID) {
+                    Picker("Project", selection: directorySelection) {
                         ForEach(workspace.graphs) { Text($0.title).tag(Optional($0.id)) }
                     }
                 }
@@ -724,7 +731,7 @@ struct NetRunnerRoot: View {
         NRColumnDivider(label: "Resize Stella and the workspace", onDrag: { dx in
             let start = stellaDragStart ?? width
             if stellaDragStart == nil { stellaDragStart = width }
-            duo.stellaFraction = NRAdaptiveLayout.stellaFraction(total: total, width: start + dx)
+            duo.stellaFraction = NRAdaptiveLayout.stellaFraction(total: total, width: start + dx, textScale: textScale)
         }, onEnd: {
             stellaDragStart = nil
             duo.save()
@@ -751,7 +758,7 @@ struct NetRunnerRoot: View {
     private func cyberdeck(width: CGFloat, height: CGFloat, wide: Bool) -> some View {
         // Expanded and wide enough: the Board and the selected plan's map side by side
         // (master-detail). Otherwise the Map/Board switch, with Board columns sharing the width.
-        let split = duo.mode == .expanded && cyberdeckView == .board && width >= NRAdaptiveLayout.cyberdeckSplitMinWidth
+        let split = NRCyberdeckFocus.mapBesideBoard(mode: duo.mode, showsBoard: cyberdeckView == .board, width: width)
         let boardWidth = split ? min(max(width * duo.boardFraction, 300), width - 320) : width
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -777,7 +784,8 @@ struct NetRunnerRoot: View {
                 }
                 if split {
                     HStack(spacing: 0) {
-                        board(columnWidth: NRAdaptiveLayout.boardColumnWidth(available: boardWidth - 28, count: boardGraphs.count))
+                        board(columnWidth: NRAdaptiveLayout.boardColumnWidth(available: boardWidth - 28, count: boardGraphs.count),
+                              mapBesideBoard: true)
                             .frame(width: boardWidth)
                         NRColumnDivider(label: "Resize the Board and the map", onDrag: { dx in
                             let start = boardDragStart ?? boardWidth
@@ -792,7 +800,8 @@ struct NetRunnerRoot: View {
                     }
                 } else {
                     board(columnWidth: wide ? NRAdaptiveLayout.boardColumnWidth(available: width - 28, count: boardGraphs.count)
-                                            : NRAdaptiveLayout.boardColumnMinWidth)
+                                            : NRAdaptiveLayout.boardColumnMinWidth,
+                          mapBesideBoard: false)
                 }
             } else {
                 panes(mode: .map, wide: wide, width: width, height: height)
@@ -804,10 +813,12 @@ struct NetRunnerRoot: View {
         .frame(height: height)
     }
 
-    private func board(columnWidth: CGFloat) -> some View {
+    /// `mapBesideBoard`: the selected plan's map is beside the Board (expanded split); otherwise
+    /// a tapped card opens on the Map in place of the Board.
+    private func board(columnWidth: CGFloat, mapBesideBoard: Bool) -> some View {
         NRPlanBoard(graphs: boardGraphs, selection: $duo.boardPlanID, columnWidth: columnWidth,
                     editPlans: openPlanStudio,
-                    openNode: openBoardNode)
+                    openNode: { plan, node in openBoardNode(planID: plan, nodeID: node, mapBesideBoard: mapBesideBoard) })
     }
 
     /// The detail beside the Board: the selected plan's map (the first plan when none is selected).
@@ -828,8 +839,7 @@ struct NetRunnerRoot: View {
     /// orders its sessions first in Multi-Terminal and selects it on the Board and map.
     private func projectDirectory(maxHeight: CGFloat) -> some View {
         NRProjectDirectory(graphs: workspace.graphs,
-                           selection: Binding(get: { directoryProjectID },
-                                              set: { id in directoryProjectID = id; if let id { boardPlanID = id } }),
+                           selection: directorySelection,
                            collapsed: $directoryCollapsed,
                            maxHeight: maxHeight)
     }
@@ -858,7 +868,6 @@ struct NetRunnerRoot: View {
                 .map(NRPaneSource.graph)
                 ?? workspace.observationRuns.map(NRPaneSource.observation).first { $0.id == id }
         }
-        let sources = focused.map { [$0] } ?? all
         let context = mapContext()
         let environment = context.0
         let connections = context.1
@@ -866,15 +875,20 @@ struct NetRunnerRoot: View {
         if wide && current == .multi {
             // Expanded Multi-Terminal: 2-4 terminals stacked top to bottom, each independent,
             // with drag dividers. A focused terminal takes the whole height (fullscreen).
-            let shown = Array(sources.prefix(focused == nil ? duo.arrangement.visibleCount(height: height) : 1))
-            let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            NRTerminalStack(ids: shown.map(\.id), height: height, layout: duo) { slot, id in
+            // Fullscreen never changes the arrangement, so restore brings back the same terminals,
+            // order and heights (NRTerminalFocus, unit tested).
+            let byID = Dictionary((all + (focused.map { [$0] } ?? [])).map { ($0.id, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+            let shown = NRTerminalFocus.shown(slots: all.map(\.id), focused: focused?.id,
+                                              visible: duo.arrangement.visibleCount(height: height))
+            NRTerminalStack(ids: shown, height: height, layout: duo) { slot, id in
                 if let s = byID[id] {
                     column(s, mode: current, environment: environment, connections: connections,
                            slot: focused == nil ? slot : nil, choices: choices)
                 }
             }
-        } else if wide || sources.count == 1 {
+        } else if wide || focused != nil || all.count == 1 {
+            let sources = focused.map { [$0] } ?? all
             HStack(spacing: 0) {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { Rectangle().fill(Theme.border).frame(width: 1) }
@@ -882,6 +896,7 @@ struct NetRunnerRoot: View {
                 }
             }
         } else {
+            let sources = all
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
@@ -924,7 +939,7 @@ struct NetRunnerRoot: View {
                isExpanded: expanded == s.id,
                toggleExpand: {
                    mapNodeID = nil
-                   withAnimation(.easeOut(duration: 0.2)) { expanded = expanded == s.id ? nil : s.id }
+                   withAnimation(.easeOut(duration: 0.2)) { expanded = NRTerminalFocus.toggled(expanded, s.id) }
                },
                sessionChoices: slot == nil ? [] : choices,
                pinnedHere: slot.map { duo.arrangement.pin(slot: $0) == s.id } ?? false,
@@ -935,20 +950,46 @@ struct NetRunnerRoot: View {
                })
     }
 
+    /// The Cyberdeck selection (Board plan, directory project, plan open on the Map, Board or
+    /// Map on screen) changes only through NRCyberdeckFocus (unit tested), so the Board and the
+    /// Map always show the same plan.
+    private func updateCyberdeck(_ change: (inout NRCyberdeckFocus) -> Void) {
+        let mapKey = NRMode.map.rawValue
+        var deck = NRCyberdeckFocus(showsBoard: cyberdeckView == .board, boardPlanID: duo.boardPlanID,
+                                    directoryProjectID: duo.directoryProjectID, mapFocus: duo.focus[mapKey],
+                                    mapNodeID: mapNodeID)
+        change(&deck)
+        let view: CyberdeckView = deck.showsBoard ? .board : .map
+        if cyberdeckView != view { cyberdeckView = view }
+        if duo.boardPlanID != deck.boardPlanID { duo.boardPlanID = deck.boardPlanID }
+        if duo.directoryProjectID != deck.directoryProjectID { duo.directoryProjectID = deck.directoryProjectID }
+        if duo.focus[mapKey] != deck.mapFocus { duo.focus[mapKey] = deck.mapFocus }
+        if mapNodeID != deck.mapNodeID { mapNodeID = deck.mapNodeID }
+    }
+
+    /// The project directory (and the compact project picker): selects the project on the Board
+    /// and moves an open map to it.
+    private var directorySelection: Binding<UUID?> {
+        Binding(get: { duo.directoryProjectID }, set: { id in updateCyberdeck { $0.selectProject(id) } })
+    }
+
     private func openPlan(_ id: UUID) {
         guard workspace.graphs.contains(where: { $0.id == id }) else { return }
         setMode(.map)
-        expanded = id.uuidString
-        boardPlanID = id
-        directoryProjectID = id
+        updateCyberdeck { $0.openPlan(id) }
     }
 
-    private func openBoardNode(planID: UUID, nodeID: UUID) {
+    /// A Board card: opens on the Map with the card selected (beside the Board when expanded,
+    /// in place of the Board otherwise).
+    private func openBoardNode(planID: UUID, nodeID: UUID, mapBesideBoard: Bool) {
         guard workspace.graphs.contains(where: { graph in
             graph.id == planID && graph.nodes.contains { $0.id == nodeID }
         }) else { return }
-        openPlan(planID)
-        mapNodeID = nodeID
+        setMode(.map)
+        // The map is the destination even if this pane was last switched to its console.
+        workspace.paneView[planID.uuidString] = true
+        updateCyberdeck { $0.openCard(planID: planID, nodeID: nodeID, mapBesideBoard: mapBesideBoard) }
+        NRPerf.mark("cyberdeck.card_open", mapBesideBoard ? "beside" : "map")
     }
 
     private func openPlanStudio(planID: UUID?) {
@@ -1483,6 +1524,14 @@ enum NRSnapshotTour {
         g.nodes[3].acceptance = "All tests pass on device"
         return g
     }()
+
+    /// Simulator interaction tests (-NRDuoSeedPlans YES): two plans, never saved.
+    static let seedPlans: [NetRunnerGoalGraph] = ["Duo seed Alpha", "Duo seed Beta"].enumerated().map { i, title in
+        var g = NetRunnerGoalGraph.initial(title: title)
+        g.id = UUID(uuidString: "00000000-0000-4000-8000-00000000D0E\(i)")!
+        g.nodes[1].plan = "Step for \(title)"
+        return g
+    }
 
     @MainActor
     static func captureLockIfRequested() async {

@@ -308,6 +308,15 @@ actor StellaPlanStore {
         return active
     }
 
+    /// Stop from one terminal: stops `run` only if it is the run in progress, never another one
+    /// (NRTerminalStop, unit tested).
+    func requestStop(session: UUID, run: UUID) async throws -> UUID? {
+        try await StellaAppLock.validateTicket(session)
+        guard case .stopObservation = NRTerminalStop.action(for: .observation(run), currentConversation: nil,
+                                                            activeObservation: active) else { return nil }
+        return try await requestStop(session: session)
+    }
+
     private func endRun() {
         active = nil
         stopRequested = false

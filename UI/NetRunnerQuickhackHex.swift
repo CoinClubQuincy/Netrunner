@@ -136,6 +136,16 @@ struct NRQuickhackHexLibrary: View {
         do {
             let session = try StellaAppLock.sessionTicket()
             saved = try await StellaPlanStore.shared.listQuickhacks(session: session)
+            #if DEBUG && targetEnvironment(simulator)
+            // Simulator interaction tests only (-NRDuoSeedQuickhack "name"): one Quickhack with
+            // two revisions, saved through the normal store (nothing runs).
+            if saved.isEmpty, let name = UserDefaults.standard.string(forKey: "NRDuoSeedQuickhack"), !name.isEmpty {
+                let first = try await StellaPlanStore.shared.createQuickhack(name: name, operations: [.phoneStorage], session: session)
+                _ = try await StellaPlanStore.shared.reviseQuickhack(first, name: name, operations: [.phoneStorage, .phoneClock],
+                                                                     session: session)
+                saved = try await StellaPlanStore.shared.listQuickhacks(session: session)
+            }
+            #endif
             message = ""
         } catch {
             message = error.localizedDescription

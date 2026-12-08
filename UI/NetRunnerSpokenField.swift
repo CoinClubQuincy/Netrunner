@@ -16,12 +16,23 @@ final class NRSpeech: ObservableObject {
     private let capture = AudioCaptureService()
     private let asr = ASRService()
 
-    var available: Bool { LiveModelDefinition.isAvailable }
+    var available: Bool { LiveModelDefinition.isAvailable || Self.testText != nil }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// Simulator UI tests only (`-NRTestSpeechText "words"`): stands in for the microphone and
+    /// ASR so the routing of spoken words can be driven by XCUITest. Each capture yields
+    /// "<words> <n>". Never in release builds.
+    private static let testText: String? = UserDefaults.standard.string(forKey: "NRTestSpeechText").flatMap { $0.isEmpty ? nil : $0 }
+    private var testCaptures = 0
+    #else
+    private static let testText: String? = nil
+    #endif
 
     func toggle(field: UUID, apply: @escaping (String) -> Void) {
         if activeField == field { finish(apply: apply); return }
         guard available, activeField == nil, !busy else { return }
         activeField = field
+        if Self.testText != nil { return }
         Task {
             if !asr.isAvailable { await asr.initialize() }
             _ = await capture.startCapture()
@@ -30,6 +41,13 @@ final class NRSpeech: ObservableObject {
 
     private func finish(apply: @escaping (String) -> Void) {
         activeField = nil
+        #if DEBUG && targetEnvironment(simulator)
+        if let text = Self.testText {
+            testCaptures += 1
+            apply("\(text) \(testCaptures)")
+            return
+        }
+        #endif
         busy = true
         Task {
             defer { busy = false }

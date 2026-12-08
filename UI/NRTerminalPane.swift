@@ -25,8 +25,9 @@ struct NRPane: View {
     var choose: (String?) -> Void = { _ in }
     @StateObject private var probe = LockTerminalProbe()
     @ObservedObject private var speech = NRSpeech.shared
-    /// This terminal's own voice channel (NRSpeech field id).
-    @State private var voiceField = UUID()
+    /// This terminal's own voice channel (NRSpeech field id). Derived from the session, so the
+    /// same terminal keeps its channel when a fold or unfold rebuilds this view mid-capture.
+    private var voiceField: UUID { NRTerminalVoice.fieldID(for: source.id) }
     @ObservedObject private var runs = NetRunnerRunStore.shared
     @ObservedObject private var agents = NetRunnerAgentSessionStore.shared
 
@@ -252,25 +253,34 @@ struct NRPane: View {
     /// terminal's session. Stella then uses the existing approval flow for anything it changes;
     /// nothing is dispatched from here.
     private func routeVoice(_ spoken: String) {
-        let text = "For \(headerTitle) (\(headerSubtitle)): \(spoken)"
-        NotificationCenter.default.post(name: .nrReviewDraft, object: nil, userInfo: ["text": text])
+        let address = NRVoiceAddress(sourceID: source.id, title: headerTitle, subtitle: headerSubtitle)
+        guard let text = NRTerminalVoice.reviewLine(spoken, to: address) else { return }
+        NotificationCenter.default.post(name: .nrReviewDraft, object: nil,
+                                        userInfo: [NRTerminalVoice.textKey: text, NRTerminalVoice.targetKey: source.id])
     }
 
-    /// Stops only this terminal's own work.
+    /// Stops only this terminal's own work (NRTerminalStop, unit tested).
     private func stopThisTerminal() {
+        let work: NRTerminalStop.Work
         switch source {
-        case .agent(let a):
-            agents.stop(a.id)
-        case .session(let session):
-            guard session.id == engine.sessionStore.currentSessionID else { return }
-            engine.cancelActiveGeneration()
-        case .observation:
+        case .agent(let a): work = .agent(a.id)
+        case .session(let session): work = .conversation(session.id)
+        case .observation(let run): work = .observation(run.id)
+        default: work = .none
+        }
+        if case .observation(let runID) = work {
+            // The plan store applies the same rule against the run actually in progress.
             Task {
                 guard let ticket = try? StellaAppLock.sessionTicket() else { return }
-                _ = try? await StellaPlanStore.shared.requestStop(session: ticket)
+                _ = try? await StellaPlanStore.shared.requestStop(session: ticket, run: runID)
             }
-        default:
-            break
+            return
+        }
+        switch NRTerminalStop.action(for: work, currentConversation: engine.sessionStore.currentSessionID,
+                                     activeObservation: nil) {
+        case .stopAgent(let id): agents.stop(id)
+        case .cancelStellaReply: engine.cancelActiveGeneration()
+        case .stopObservation, .nothing: break
         }
     }
 

@@ -446,6 +446,8 @@ struct NRWebGraph: View {
                     link("Ask Stella") { ask("Tell me about \"\(n.title)\" in \(model.title) and what it depends on.") }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("map.inspector")
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(Theme.bgElevated)

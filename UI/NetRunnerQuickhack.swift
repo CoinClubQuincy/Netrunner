@@ -201,9 +201,12 @@ final class NRQuickhackTools: ObservableObject {
     let bonjour = NRBonjourScanner()
     let ble = NRBLEScanner()
     let nfc = NRNFCReader()
-    @Published var path: [NRQuickhackTool] = []
-    /// Expanded workspace: the Quickhack shown beside the library (workflow + revision history).
-    @Published var selectedQuickhack: StellaQuickhack?
+    /// Where the owner is: the open tool (stack path) or, in the expanded workspace, the
+    /// Quickhack shown beside the library (workflow + revision history). One value, so a tool and
+    /// a selected Quickhack are never open at once (NRQuickhackSelection, unit tested).
+    @Published var selection = NRQuickhackSelection<StellaQuickhack, NRQuickhackTool>()
+    var path: [NRQuickhackTool] { selection.path }
+    var selectedQuickhack: StellaQuickhack? { selection.selected }
     @Published var networkScopeConfirmed = false
     @Published var bleScopeConfirmed = false
 
@@ -219,8 +222,7 @@ final class NRQuickhackTools: ObservableObject {
         stopAll()
         networkScopeConfirmed = false
         bleScopeConfirmed = false
-        path = []
-        selectedQuickhack = nil
+        selection.close()
     }
 }
 
@@ -272,7 +274,7 @@ struct NRQuickhackView: View {
                     }
                 }
             } else {
-                NavigationStack(path: $tools.path) {
+                NavigationStack(path: $tools.selection.path) {
                     toolList.navigationDestination(for: NRQuickhackTool.self) { destination($0) }
                 }
             }
@@ -286,7 +288,7 @@ struct NRQuickhackView: View {
                 // One row with several elements (tiles + Create tile), so each tile keeps its
                 // own accessibility frame (4.14).
                 NRQuickhackHexLibrary(onActivate: activate, onPrompt: prompt,
-                                      onSelect: split ? { q in tools.path = []; tools.selectedQuickhack = q } : nil,
+                                      onSelect: split ? { q in tools.selection.select(q) } : nil,
                                       selectedID: split ? tools.selectedQuickhack?.id : nil)
                 .listRowBackground(Color.clear)
                 link(.library) { Text("Edit, history and export") }
@@ -318,14 +320,22 @@ struct NRQuickhackView: View {
         }
     }
 
+    /// Activation loads the Quickhack into Stella and runs nothing (N07; NRQuickhackActivation,
+    /// unit tested). Running needs the owner's confirmation in Stella.
     private func activate(_ q: StellaQuickhack) {
-        tools.closeAll()
-        close()
-        NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
-        // Stella's conversation view lives for the whole session, so it receives
-        // this immediately; no timing delay (nav defect 8).
-        NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
-                                        userInfo: ["name": q.name])
+        for effect in NRQuickhackActivation.effects(name: q.name) {
+            switch effect {
+            case .closeTools:
+                tools.closeAll()
+                close()
+            case .showStella:
+                NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
+            case .loadIntoStella(let name):
+                // Stella's conversation view lives for the whole session, so it receives
+                // this immediately; no timing delay (nav defect 8).
+                NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil, userInfo: ["name": name])
+            }
+        }
     }
 
     /// Create / Edit: Stella with a spoken request, no form (4.13).
@@ -366,7 +376,7 @@ struct NRQuickhackView: View {
     private func link<Label: View>(_ tool: NRQuickhackTool, @ViewBuilder label: () -> Label) -> some View {
         if split {
             let selected = tools.selectedQuickhack == nil && tools.path.last == tool
-            Button { tools.selectedQuickhack = nil; tools.path = [tool] } label: {
+            Button { tools.selection.open(tool) } label: {
                 HStack {
                     label()
                     Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)

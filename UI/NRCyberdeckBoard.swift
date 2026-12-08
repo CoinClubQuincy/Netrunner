@@ -299,6 +299,7 @@ struct NRPlanBoard: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens this card on the map")
+            .accessibilityIdentifier("board.card")
             // Every card has its own microphone (C7): speak, review, then save.
             Button { voiceEdit = NRCardVoiceEdit(planID: planID, nodeID: node.id) } label: {
                 Image(systemName: "mic")

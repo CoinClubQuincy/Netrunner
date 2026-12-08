@@ -12,11 +12,9 @@ import UIKit
 
 @MainActor
 final class NRDuoLayoutState: ObservableObject {
-    static let arrangementKey = "nr.duo.terminalArrangement.v1"
-    static let stellaFractionKey = "nr.duo.stellaFraction"
-    static let boardFractionKey = "nr.duo.cyberdeckBoardFraction"
-    static let overrideKey = "nr.duo.layoutOverride"
-    static let selectionsKey = "nr.duo.selections.v1"
+    static let overrideKey = NRDuoLayoutStore.overrideKey
+    /// Persistence (keys and decoding) lives in NRDuoInteraction.swift, unit tested.
+    private let store: NRDuoLayoutStore
 
     /// The layout in use. Also the hysteresis memory for the next measurement.
     @Published private(set) var mode: NRLayoutMode = .compact
@@ -36,38 +34,21 @@ final class NRDuoLayoutState: ObservableObject {
     /// The workspace shown beside Stella when Stella itself is the selected mode.
     @Published var workspace: String = "multi" { didSet { saveSelections() } }
 
-    private struct Selections: Codable {
-        var focus: [String: String] = [:]
-        var directoryProjectID: UUID?
-        var boardPlanID: UUID?
-        var workspace = "multi"
-    }
-
-    init() {
-        let d = UserDefaults.standard
-        if let data = d.data(forKey: Self.arrangementKey),
-           let saved = try? JSONDecoder().decode(NRTerminalArrangement.self, from: data) {
-            arrangement = saved
-        } else {
-            arrangement = NRTerminalArrangement(count: 3)
-        }
-        let s = d.double(forKey: Self.stellaFractionKey)
-        stellaFraction = s > 0 ? CGFloat(s) : NRAdaptiveLayout.defaultStellaFraction
-        let b = d.double(forKey: Self.boardFractionKey)
-        boardFraction = b > 0 ? CGFloat(b) : 0.5
-        if let data = d.data(forKey: Self.selectionsKey),
-           let saved = try? JSONDecoder().decode(Selections.self, from: data) {
-            focus = saved.focus
-            directoryProjectID = saved.directoryProjectID
-            boardPlanID = saved.boardPlanID
-            workspace = saved.workspace
-        }
+    init(store: NRDuoLayoutStore = NRDuoLayoutStore()) {
+        self.store = store
+        arrangement = store.arrangement()
+        stellaFraction = store.stellaFraction()
+        boardFraction = store.boardFraction()
+        let saved = store.selections()
+        focus = saved.focus
+        directoryProjectID = saved.directoryProjectID
+        boardPlanID = saved.boardPlanID
+        workspace = saved.workspace
     }
 
     private func saveSelections() {
-        let value = Selections(focus: focus, directoryProjectID: directoryProjectID, boardPlanID: boardPlanID,
-                               workspace: workspace)
-        if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: Self.selectionsKey) }
+        store.save(selections: NRDuoSelections(focus: focus, directoryProjectID: directoryProjectID,
+                                               boardPlanID: boardPlanID, workspace: workspace))
     }
 
     func noteMode(_ new: NRLayoutMode) {
@@ -79,10 +60,7 @@ final class NRDuoLayoutState: ObservableObject {
 
     /// Saved when a drag ends (not on every frame).
     func save() {
-        let d = UserDefaults.standard
-        if let data = try? JSONEncoder().encode(arrangement) { d.set(data, forKey: Self.arrangementKey) }
-        d.set(Double(stellaFraction), forKey: Self.stellaFractionKey)
-        d.set(Double(boardFraction), forKey: Self.boardFractionKey)
+        store.save(arrangement: arrangement, stellaFraction: stellaFraction, boardFraction: boardFraction)
     }
 }
 

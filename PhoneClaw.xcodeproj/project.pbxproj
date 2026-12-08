@@ -74,6 +74,7 @@
 		DD0A0000000000000000A004 /* NRCyberdeckBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B004 /* NRCyberdeckBoard.swift */; };
 		DD0A0000000000000000A005 /* NRTerminalPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B005 /* NRTerminalPane.swift */; };
 		DD0A0000000000000000A006 /* NRWebGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B006 /* NRWebGraph.swift */; };
+		DD0A0000000000000000A007 /* NRDuoInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B007 /* NRDuoInteraction.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E07 /* NetRunnerQuickhack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */; };
 		5084E1CD2E831BC05F5E4374 /* PromptBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7C06DA449D1395217A42D5 /* PromptBuilder.swift */; };
@@ -96,6 +97,7 @@
 		73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */; };
 		5C7E0A11B2D34F6A8E9C0D12 /* ScreenTourTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */; };
 		DD0A0000000000000000A010 /* DuoLayoutContinuityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B010 /* DuoLayoutContinuityTests.swift */; };
+		DD0A0000000000000000A011 /* DuoInteractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B011 /* DuoInteractionTests.swift */; };
 		745A7E013847DAA5CE33C666 /* GoldenJourney1StellaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748EDEE049F320CB3A7ECCF2 /* GoldenJourney1StellaTests.swift */; };
 		758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B5553BA25D009855421D7 /* InterruptedReply.swift */; };
 		75B6A38E38D7429795584C55 /* GoldenProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */; };
@@ -404,6 +406,7 @@
 		DD0A0000000000000000B004 /* NRCyberdeckBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRCyberdeckBoard.swift; sourceTree = "<group>"; };
 		DD0A0000000000000000B005 /* NRTerminalPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRTerminalPane.swift; sourceTree = "<group>"; };
 		DD0A0000000000000000B006 /* NRWebGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRWebGraph.swift; sourceTree = "<group>"; };
+		DD0A0000000000000000B007 /* NRDuoInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRDuoInteraction.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerQuickhack.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSpokenField.swift; sourceTree = "<group>"; };
 		4F36212D86CBCD9B14BF1348 /* NetRunnerRunReports.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NetRunnerRunReports.swift; path = Tools/NetRunnerRunReports.swift; sourceTree = SOURCE_ROOT; };
@@ -596,6 +599,7 @@
 		FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney6GreetingTests.swift; sourceTree = "<group>"; };
 		5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenTourTests.swift; sourceTree = "<group>"; };
 		DD0A0000000000000000B010 /* DuoLayoutContinuityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DuoLayoutContinuityTests.swift; sourceTree = "<group>"; };
+		DD0A0000000000000000B011 /* DuoInteractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoInteractionTests.swift; sourceTree = "<group>"; };
 		FE54FE54FE54FE54FE540002 /* WebFreshness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebFreshness.swift; sourceTree = "<group>"; };
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		LANBINDING0000000000101 /* LANBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANBinding.swift; path = LLM/Backends/Remote/LANBinding.swift; sourceTree = SOURCE_ROOT; };
@@ -849,6 +853,7 @@
 				FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */,
 				5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */,
 				DD0A0000000000000000B010 /* DuoLayoutContinuityTests.swift */,
+				DD0A0000000000000000B011 /* DuoInteractionTests.swift */,
 				B621246481E1AC8E1C378F2B /* PairMacTests.swift */,
 				3FEAEAD3147A78EEE7E32484 /* GoldenJourney7EngineeringTests.swift */,
 			);
@@ -1087,6 +1092,7 @@
 				DD0A0000000000000000B004 /* NRCyberdeckBoard.swift */,
 				DD0A0000000000000000B005 /* NRTerminalPane.swift */,
 				DD0A0000000000000000B006 /* NRWebGraph.swift */,
+				DD0A0000000000000000B007 /* NRDuoInteraction.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */,
 				9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */,
 				C3B88A2ADADF69CEFD8B6E3F /* NetRunnerRunStore.swift */,
@@ -1547,6 +1553,7 @@
 				DD0A0000000000000000A004 /* NRCyberdeckBoard.swift in Sources */,
 				DD0A0000000000000000A005 /* NRTerminalPane.swift in Sources */,
 				DD0A0000000000000000A006 /* NRWebGraph.swift in Sources */,
+				DD0A0000000000000000A007 /* NRDuoInteraction.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */,
 				9FA6B9715802416AA19374A1 /* NetRunnerSetup.swift in Sources */,
 				0008DA63EA3ED1AF4AA8729F /* NetRunnerRunStore.swift in Sources */,
@@ -1681,6 +1688,7 @@
 				73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */,
 				5C7E0A11B2D34F6A8E9C0D12 /* ScreenTourTests.swift in Sources */,
 				DD0A0000000000000000A010 /* DuoLayoutContinuityTests.swift in Sources */,
+				DD0A0000000000000000A011 /* DuoInteractionTests.swift in Sources */,
 				5F2D154ADCBFF0A04606DFAB /* PairMacTests.swift in Sources */,
 				5D4C4A354E5F16B11C0C9B14 /* GoldenJourney7EngineeringTests.swift in Sources */,
 			);
