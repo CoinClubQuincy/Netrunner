@@ -1215,7 +1215,8 @@ final class MacGateway: @unchecked Sendable {
                   let list = try? JSONDecoder().decode([PairedDevice].self, from: v1.rows) else {
                 return (PairedStore(), .discardedAltered)
             }
-            return (PairedStore(devices: list.filter(\.isChannelV1)), .migratedFromV1)
+            let usable = list.filter(\.isChannelV1)
+            return (PairedStore(devices: usable), .migratedFromV1)
         }
         return (PairedStore(epoch: floor), .discardedAltered)
     }
