@@ -1105,8 +1105,10 @@ private struct StellaQuickhackEditor: View {
     }
 }
 
-private struct StellaQuickhackHistory: View {
+struct StellaQuickhackHistory: View {
     let quickhack: StellaQuickhack
+    /// Shown inside the expanded Quickhacks workspace (no Done button).
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     @State private var revisions: [StellaQuickhack] = []
     @State private var message = ""
@@ -1136,8 +1138,8 @@ private struct StellaQuickhackHistory: View {
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .navigationTitle("Version history")
-        .toolbar { Button("Done") { dismiss() } }
-        .task { await refresh() }
+        .toolbar { if !embedded { Button("Done") { dismiss() } } }
+        .task(id: quickhack.id) { await refresh() }
         .onDisappear { restoreTask?.cancel() }
         .confirmationDialog("Restore this Quickhack?", isPresented: Binding(get: { pendingRestore != nil },
             set: { if !$0 { pendingRestore = nil } }), presenting: pendingRestore) { revision in

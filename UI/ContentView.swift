@@ -124,6 +124,9 @@ struct ContentView: View {
     @State private var holdToTalkASR = ASRService()
     /// Live words while speaking (preview only; the final transcript comes from the recording).
     @StateObject private var liveTranscript = StellaLiveTranscript()
+    /// Counts this view's creations: it must be created once per unlock, never again on a
+    /// fold, unfold or rotation (NRDuoLayout; read by the layout diagnostics and UI test).
+    @StateObject private var lifetime = NRViewLifetime("stella")
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
@@ -355,6 +358,10 @@ struct ContentView: View {
             handleExternalLaunchURL(url)
         }
         .modifier(shellHooks)
+        // A terminal's spoken words, addressed to it (NRPane): into review, never sent.
+        .onReceive(NotificationCenter.default.publisher(for: .nrReviewDraft)) { note in
+            receiveRoutedDraft(note.userInfo?["text"] as? String)
+        }
         .onChange(of: engine.messages.isEmpty) { wasEmpty, isEmpty in
             // 新会话: 卸载 hold-to-talk ASR 以释放内存 (zh ~160MB / en ~180MB). 下次按住说话会 lazy 重新加载.
             // 注意 onChange 只在**变化**时 fire, 初次 render 不会触发. wasEmpty 参数
@@ -1684,6 +1691,18 @@ struct ContentView: View {
         selectedPhotoItem = nil
         importedAudioSnapshot = nil
         importedAudioFilename = nil
+    }
+
+    private func receiveRoutedDraft(_ text: String?) {
+        guard let text, text.contains(where: { !$0.isWhitespace }), StellaAppLock.shared.unlocked else { return }
+        guard !canCancelGeneration, !isTapRecording, !asrIsWarming else {
+            showTransientTopNotice("Stella is busy. Speak to the terminal again when she has finished.")
+            return
+        }
+        pendingContextFollowUpAct = nil
+        pendingContextFollowUpDraft = nil
+        pendingContextFollowUpTargetItemID = nil
+        setReviewDraft(ChatSessionStore.boundedReviewDraft(text), for: engine.sessionStore.currentSessionID)
     }
 
     private func setReviewDraft(_ text: String, for sessionID: UUID) {

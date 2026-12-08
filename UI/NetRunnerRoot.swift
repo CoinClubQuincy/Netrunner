@@ -26,6 +26,8 @@ extension Notification.Name {
     static let nrSendPrompt = Notification.Name("netrunner.sendPrompt")
     static let nrOpenSession = Notification.Name("netrunner.openSession")
     static let nrOpenObservationRun = Notification.Name("netrunner.openObservationRun")
+    /// Puts text in Stella's review box (never sends): a terminal's spoken words, addressed to it.
+    static let nrReviewDraft = Notification.Name("netrunner.reviewDraft")
 }
 
 private struct NRShowsChatHeaderKey: EnvironmentKey { static let defaultValue = true }
@@ -178,14 +180,14 @@ struct NetRunnerRoot: View {
     @State private var showStopStatus = false
     @State private var stopStatus = ""
     @State private var settingsDestination: Notification.Name?
-    @State private var paneCount = 3
-    @State private var directoryProjectID: UUID?
     @State private var phonePage = 0 // 0 = Stella, 1 = columns
-    @State private var expanded: String?
-    @State private var cyberdeckView = CyberdeckView.map
-    @State private var boardPlanID: UUID?
+    @AppStorage("nr.duo.cyberdeckView") private var cyberdeckView = CyberdeckView.map
+    @AppStorage("nr.duo.directoryCollapsed") private var directoryCollapsed = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var mapNodeID: UUID?
     @State private var savedModels: [NetRunnerSetupProvider: String] = [:]
+    @State private var stellaDragStart: CGFloat?
+    @State private var boardDragStart: CGFloat?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
     @AppStorage(NetRunnerNetworkPolicy.isolationKey) private var isolated = true
@@ -195,6 +197,13 @@ struct NetRunnerRoot: View {
     @AppStorage(ArcBridge.tailnetKey) private var arcTailnet = ""
     @StateObject private var workspace = NRWorkspaceModel()
     @ObservedObject private var agentStore = NetRunnerAgentSessionStore.shared
+    /// Layout state above the compact/expanded switch (fold/unfold, rotation, resizing): the
+    /// Multi-Terminal arrangement, divider positions and the current layout mode.
+    @StateObject private var duo = NRDuoLayoutState()
+    /// Quickhack tools live here so a fold/unfold never stops a scan or loses the open tool.
+    @StateObject private var quickhackTools = NRQuickhackTools()
+    @AppStorage(NRDuoLayoutState.overrideKey) private var layoutOverrideRaw = NRLayoutOverride.auto.rawValue
+    @AppStorage(NRDuoDiagnostics.enabledKey) private var showDiagnostics = false   // DUO-DIAG
 
     private var arcConfigured: Bool { !arcLAN.isEmpty || !arcTailnet.isEmpty }
 
@@ -205,9 +214,68 @@ struct NetRunnerRoot: View {
         return workspace.graphs
     }
 
-    private var paneSources: [NRPaneSource] {
-        workspace.sources(count: paneCount, mode: mode, sessions: engine.sessionStore.sessionSummaries,
+    private var layoutOverride: NRLayoutOverride { NRLayoutOverride(rawValue: layoutOverrideRaw) ?? .auto }
+    /// Stella and the workspace side by side (medium or expanded).
+    private var isTwoColumn: Bool { duo.mode.twoColumn }
+
+    // Workspace selections live in NRDuoLayoutState (persisted, above the layout switch).
+    private var directoryProjectID: UUID? {
+        get { duo.directoryProjectID }
+        nonmutating set { duo.directoryProjectID = newValue }
+    }
+    private var boardPlanID: UUID? {
+        get { duo.boardPlanID }
+        nonmutating set { duo.boardPlanID = newValue }
+    }
+    /// The focused (fullscreen) pane of the workspace on screen. Each workspace keeps its own.
+    private var expanded: String? {
+        get { duo.focus[workspaceMode(expanded: isTwoColumn).rawValue] }
+        nonmutating set { duo.focus[workspaceMode(expanded: isTwoColumn).rawValue] = newValue }
+    }
+
+    /// Text-size factor for minimum panel widths (larger text needs wider panels).
+    private var textScale: CGFloat {
+        switch dynamicTypeSize {
+        case .xSmall, .small, .medium, .large: return 1
+        case .xLarge: return 1.05
+        case .xxLarge: return 1.1
+        case .xxxLarge: return 1.15
+        case .accessibility1: return 1.25
+        case .accessibility2: return 1.35
+        default: return 1.45
+        }
+    }
+
+    /// The workspace on screen. Two columns always show one beside Stella: the last workspace
+    /// used (Multi-Terminal at first) when Stella is the selected mode (Duo doc: unfolding
+    /// reveals the workstation). `mode` itself is never changed by a fold or unfold.
+    private func workspaceMode(expanded twoColumn: Bool) -> NRMode {
+        guard twoColumn && mode == .stella else { return mode }
+        return duo.workspace == NRMode.map.rawValue ? .map : .multi
+    }
+
+    private func sources(count: Int, for m: NRMode) -> [NRPaneSource] {
+        workspace.sources(count: count, mode: m, sessions: engine.sessionStore.sessionSummaries,
                           agents: agentStore.sessions, includesARC: arcConfigured, preferredProject: directoryProjectID)
+    }
+
+    /// Every real session a terminal can be pinned to.
+    private func pinChoices(for m: NRMode) -> [NRPaneSource] {
+        guard m == .multi else { return [] }
+        return sources(count: 32, for: m).filter { if case .empty = $0 { return false } else { return true } }
+    }
+
+    /// The sessions shown in Multi-Terminal / Cyberdeck map slots: the automatic order, with any
+    /// slot the owner pinned to a session showing that session instead.
+    private func paneSources(for m: NRMode) -> [NRPaneSource] {
+        let count = duo.arrangement.count
+        let automatic = sources(count: count, for: m)
+        guard m == .multi, !duo.arrangement.pins.isEmpty else { return automatic }
+        let pool = pinChoices(for: m)
+        let byID = Dictionary((automatic + pool).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ids = NRTerminalArrangement.resolveSlots(count: count, automatic: automatic.map(\.id),
+                                                     pool: pool.map(\.id), pins: duo.arrangement.pins)
+        return ids.enumerated().map { slot, id in id.flatMap { byID[$0] } ?? .empty(100 + slot) }
     }
 
     var body: some View {
@@ -247,19 +315,55 @@ struct NetRunnerRoot: View {
             .onAppear {
                 NRPerf.mark("nav.root_appear", "mode=\(mode)")
             }
+            // Leaving the unlocked app (lock) ends every Quickhack tool, as closing them does.
+            .onDisappear { quickhackTools.closeAll() }
+            // DUO-DIAG: turn counts for the read-out and the continuity UI test.
+            .onChange(of: engine.messagesRevision) { _, _ in if showDiagnostics { NRDuoEngineProbe.shared.update(engine: engine) } }
+            .onChange(of: engine.isProcessing) { _, _ in if showDiagnostics { NRDuoEngineProbe.shared.update(engine: engine) } }
+            .onChange(of: showDiagnostics, initial: true) { _, on in if on { NRDuoEngineProbe.shared.update(engine: engine) } }
 
     }
 
     private var rootBody: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 700
+            // The layout follows the window's logical width (never the device idiom: the
+            // foldable reports itself as an iPhone folded and unfolded).
+            // Compact / medium / expanded from the usable size inside the safe areas, the text
+            // size and each panel's minimum usable size (NRAdaptiveLayout).
+            let layout = NRAdaptiveLayout.mode(width: geo.size.width, height: geo.size.height, textScale: textScale,
+                                               previous: duo.mode, override: layoutOverride)
+            let wide = layout.twoColumn
+            let stellaWidth = NRAdaptiveLayout.stellaWidth(total: geo.size.width, fraction: duo.stellaFraction,
+                                                           textScale: textScale)
             VStack(spacing: 0) {
-                if mode != .stella { workBar(wide: wide) }
+                if wide {
+                    expandedBar(stellaWidth: stellaWidth)
+                } else if mode != .stella {
+                    workBar(wide: false)
+                }
                 GeometryReader { workspaceArea in
-                    content(width: workspaceArea.size.width, height: workspaceArea.size.height, wide: wide)
+                    content(width: workspaceArea.size.width, height: workspaceArea.size.height, wide: wide,
+                            stellaWidth: stellaWidth, total: geo.size.width)
                 }
             }
             .background(Theme.bg.ignoresSafeArea())
+            .onChange(of: layout, initial: true) { _, new in duo.noteMode(new) }
+            // DUO-DIAG: temporary development read-out of the real window geometry.
+            .overlay(alignment: .top) {
+                if showDiagnostics {
+                    let barHeight: CGFloat = wide || mode != .stella ? 48 : 0
+                    NRDuoDiagnosticsPanel(
+                        metrics: NRDuoMetrics(
+                            content: geo.size, insets: geo.safeAreaInsets, mode: layout, override: layoutOverride,
+                            stellaWidth: wide ? stellaWidth : geo.size.width,
+                            workspace: CGSize(width: wide ? geo.size.width - stellaWidth - 1 : geo.size.width,
+                                              height: geo.size.height - barHeight),
+                            terminalsShown: terminalsShown(wide: wide, height: geo.size.height - barHeight),
+                            terminalsWanted: duo.arrangement.count),
+                        switchCount: duo.switchCount)
+                        .padding(.top, 56)
+                }
+            }
         }
         .overlay { drawerOverlay }
         .alert("Stop active work", isPresented: $showStopStatus) {
@@ -288,7 +392,14 @@ struct NetRunnerRoot: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showQuickhack) { NRQuickhackView() }
+        // Folded: Quickhacks cover the screen. Unfolded: they open in the workspace beside Stella
+        // (see `workspaceView`); the same tools object serves both, so a fold never stops a scan.
+        .fullScreenCover(isPresented: Binding(
+            get: { showQuickhack && !isTwoColumn },
+            set: { presented in if !presented && !isTwoColumn { showQuickhack = false } }
+        )) {
+            NRQuickhackView(tools: quickhackTools) { showQuickhack = false }
+        }
         .sheet(isPresented: $showObservationRuns, onDismiss: { briefingRunID = nil }) {
             NavigationStack {
                 ScrollView {
@@ -361,13 +472,16 @@ struct NetRunnerRoot: View {
             Text("Quickhack mode is off. Turn it on to open your Quickhacks.")
         }
         .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
+        // Compact: a terminal's spoken words show in Stella's review box, so show Stella.
+        .onReceive(NotificationCenter.default.publisher(for: .nrReviewDraft)) { _ in phonePage = 0 }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in
             guard StellaAppLock.shared.unlocked, let id = note.userInfo?["id"] as? UUID else { return }
             briefingRunID = id
             showObservationRuns = true
         }
-        .environment(\.nrShowsChatHeader, mode == .stella)
+        // Expanded: the persistent bar above both columns replaces Stella's own header.
+        .environment(\.nrShowsChatHeader, mode == .stella && !isTwoColumn)
         #if DEBUG
         .task {
             await NRSnapshotTour.runIfRequested(
@@ -402,7 +516,7 @@ struct NetRunnerRoot: View {
                     Button { showQuickhack = true } label: { Label("Quickhacks", systemImage: "hexagon") }
                 }
                 if mode != .stella, !wide, workspace.graphs.count > 1 {
-                    Picker("Project", selection: $directoryProjectID) {
+                    Picker("Project", selection: $duo.directoryProjectID) {
                         ForEach(workspace.graphs) { Text($0.title).tag(Optional($0.id)) }
                     }
                 }
@@ -424,8 +538,8 @@ struct NetRunnerRoot: View {
             }
             if mode == .multi {
                 Menu {
-                    Picker("Columns", selection: $paneCount) {
-                        ForEach(2...4, id: \.self) { Text("\($0) columns").tag($0) }
+                    Picker("Columns", selection: terminalCount) {
+                        ForEach(NRTerminalArrangement.countRange, id: \.self) { Text("\($0) columns").tag($0) }
                     }
                 } label: {
                     Image(systemName: "square.split.2x1")
@@ -440,6 +554,122 @@ struct NetRunnerRoot: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 
+    private var terminalCount: Binding<Int> {
+        Binding(get: { duo.arrangement.count }, set: { duo.arrangement.setCount($0); duo.save() })
+    }
+
+    /// Visible Multi-Terminal slots: stacked terminals that fit the expanded height, or every
+    /// column (paged) when compact.
+    private func terminalsShown(wide: Bool, height: CGFloat) -> Int {
+        guard wide else { return duo.arrangement.count }
+        return duo.arrangement.visibleCount(height: height)
+    }
+
+    // MARK: Expanded (unfolded / landscape) navigation
+
+    /// One persistent bar over both columns: Stella's title above Stella, the workspaces as
+    /// always-visible tabs above the workspace.
+    private func expandedBar(stellaWidth: CGFloat) -> some View {
+        let current = workspaceMode(expanded: true)
+        return HStack(spacing: 0) {
+            HStack(spacing: 2) {
+                iconButton("line.3.horizontal", "Open navigation") { showDrawer = true }
+                Text("Stella")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 4)
+            }
+            .frame(width: stellaWidth, alignment: .leading)
+            Rectangle().fill(Theme.border).frame(width: 1)
+            ScrollView(.horizontal) {
+                HStack(spacing: 2) {
+                    workspaceTab(NRMode.multi.title, symbol: "rectangle.split.1x2",
+                                 selected: !showQuickhack && current == .multi) { selectWorkspace(.multi) }
+                    workspaceTab(NRMode.map.title, symbol: "point.3.connected.trianglepath.dotted",
+                                 selected: !showQuickhack && current == .map) { selectWorkspace(.map) }
+                    if quickhackEnabled {
+                        workspaceTab("Quickhacks", symbol: "hexagon", selected: showQuickhack) { showQuickhack = true }
+                    }
+                    workspaceTab("Settings", symbol: "gearshape", selected: false) { showSettings = true }
+                }
+                .padding(.horizontal, 6)
+            }
+            .scrollIndicators(.hidden)
+            if current == .multi && !showQuickhack {
+                Menu {
+                    Picker("Terminals", selection: terminalCount) {
+                        ForEach(NRTerminalArrangement.countRange, id: \.self) { Text("\($0) terminals").tag($0) }
+                    }
+                    if !duo.arrangement.pins.isEmpty {
+                        Button("Unpin all terminals") {
+                            for slot in 0..<NRTerminalArrangement.countRange.upperBound { duo.arrangement.setPin(nil, slot: slot) }
+                            duo.save()
+                        }
+                    }
+                    Button("Equal heights") { duo.arrangement.resetHeights(); duo.save() }
+                } label: {
+                    Image(systemName: "square.split.1x2")
+                        .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Number of terminals")
+                .accessibilityIdentifier("duo.terminalCount")
+            }
+            switchScreenMenu
+        }
+        .padding(.trailing, 6)
+        .frame(height: 48)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+
+    private func workspaceTab(_ title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("nav.tab." + title)
+    }
+
+    /// The same "Switch screen" menu as the compact bars (screens by id, Quickhacks).
+    private var switchScreenMenu: some View {
+        Menu {
+            ForEach(NRMode.allCases) { m in
+                Button { selectWorkspace(m) } label: {
+                    Label(m.title, systemImage: m == mode ? "checkmark" : "")
+                }
+                .accessibilityIdentifier("nav.screen.\(m.title)")
+            }
+            if quickhackEnabled {
+                Button { showQuickhack = true } label: { Label("Quickhacks", systemImage: "hexagon") }
+                    .accessibilityIdentifier("nav.screen.Quickhacks")
+            }
+        } label: {
+            Image(systemName: "rectangle.3.group")
+                .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Switch screen")
+        .accessibilityIdentifier("nav.switch")
+    }
+
+    /// Expanded tab / menu choice: closes Quickhacks (which stops its tools, as Close does).
+    private func selectWorkspace(_ m: NRMode) {
+        if showQuickhack {
+            quickhackTools.closeAll()
+            showQuickhack = false
+        }
+        setMode(m)
+    }
+
     private func iconButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
@@ -448,16 +678,20 @@ struct NetRunnerRoot: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
-    // One ContentView for the whole session; only its frame changes.
+    // One ContentView for the whole session; only its frame changes. It sits at the same place
+    // in the view tree in the compact and the expanded layout, so a fold, unfold or rotation
+    // never recreates it (its draft, recording and scroll state stay) and never re-runs its
+    // setup. The workspace beside it is rebuilt from state owned here and in the stores.
     @ViewBuilder
-    private func content(width: CGFloat, height: CGFloat, wide: Bool) -> some View {
-        let chatVisible = mode == .stella || wide || phonePage == 0
-        let panesVisible = mode != .stella && (wide || phonePage == 1)
-        let chatWidth: CGFloat = mode == .stella || !wide ? width : min(360, width * 0.3)
+    private func content(width: CGFloat, height: CGFloat, wide: Bool, stellaWidth: CGFloat, total: CGFloat) -> some View {
+        let current = workspaceMode(expanded: wide)
+        let chatVisible = wide || mode == .stella || phonePage == 0
+        let panesVisible = wide || (mode != .stella && phonePage == 1)
+        let chatWidth: CGFloat = wide ? stellaWidth : width
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                if wide && mode == .multi && !workspace.graphs.isEmpty {
-                    projectDirectory
+                if wide && !workspace.graphs.isEmpty {
+                    projectDirectory(maxHeight: height * 0.4)
                 }
                 ContentView(engine: engine)
             }
@@ -476,82 +710,131 @@ struct NetRunnerRoot: View {
                     }
                 )
             if panesVisible {
-                if wide { Rectangle().fill(Theme.border).frame(width: 1) }
-                if mode == .map {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 12) {
-                            Picker("Cyberdeck view", selection: $cyberdeckView) {
-                                Text("Map").tag(CyberdeckView.map)
-                                Text("Board").tag(CyberdeckView.board)
-                            }
-                            .pickerStyle(.segmented)
-                            Button("Runs") { showObservationRuns = true }
-                                .frame(minHeight: 44)
-                                .accessibilityLabel("Observation runs")
-                        }
-                        .padding(.horizontal, 14)
-                        // Map/Board stays on top of the Map: taps on Board were lost while the
-                        // Map laid out beneath it (runs 24-31).
-                        .zIndex(1)
-                        if cyberdeckView == .board {
-                            if let err = workspace.loadError {
-                                Text(err).font(.footnote).foregroundStyle(Theme.accent)
-                                    .accessibilityIdentifier("board.loadError")
-                            }
-                            NRPlanBoard(graphs: boardGraphs, selection: $boardPlanID,
-                                        editPlans: openPlanStudio,
-                                        openNode: openBoardNode)
-                        } else {
-                            panes(wide: wide)
-                                .clipped()
-                                .contentShape(Rectangle())
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height)
-                } else {
-                    panes(wide: wide).frame(height: height)
+                if wide {
+                    stellaDivider(width: stellaWidth, total: total)
                 }
+                workspaceView(mode: current, width: wide ? max(0, width - chatWidth - 1) : width, height: height, wide: wide)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var projectDirectory: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 14) {
-                ForEach(workspace.graphs) { project in
-                    Button {
-                        directoryProjectID = project.id
-                        expanded = nil
-                    } label: {
-                        Text(project.title)
-                            .font(.footnote.weight(directoryProjectID == project.id ? .semibold : .regular))
-                            .foregroundStyle(directoryProjectID == project.id ? Theme.textPrimary : Theme.textSecondary)
-                            .lineLimit(1)
-                            .frame(maxWidth: 168, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(directoryProjectID == project.id ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 14)
-        }
-        .scrollIndicators(.hidden)
-        .accessibilityLabel("Project directory")
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    /// Drag to give Stella or the workspace more room; double tap restores the default split.
+    private func stellaDivider(width: CGFloat, total: CGFloat) -> some View {
+        NRColumnDivider(label: "Resize Stella and the workspace", onDrag: { dx in
+            let start = stellaDragStart ?? width
+            if stellaDragStart == nil { stellaDragStart = width }
+            duo.stellaFraction = NRAdaptiveLayout.stellaFraction(total: total, width: start + dx)
+        }, onEnd: {
+            stellaDragStart = nil
+            duo.save()
+        }, onReset: {
+            duo.stellaFraction = NRAdaptiveLayout.defaultStellaFraction
+        })
     }
 
     @ViewBuilder
-    private func panes(wide: Bool) -> some View {
-        let all = paneSources
-        let focused = expanded.flatMap { id in
-            all.first { $0.id == id } ?? workspace.graphs
-                .first { $0.id.uuidString == id }
-                .map(NRPaneSource.graph)
-                ?? workspace.observationRuns.map(NRPaneSource.observation).first { $0.id == id }
+    private func workspaceView(mode current: NRMode, width: CGFloat, height: CGFloat, wide: Bool) -> some View {
+        if wide && showQuickhack {
+            NRQuickhackView(tools: quickhackTools,
+                            split: duo.mode == .expanded && width >= NRAdaptiveLayout.quickhackSplitMinWidth) {
+                showQuickhack = false
+            }
+            .frame(width: width, height: height)
+        } else if current == .map {
+            cyberdeck(width: width, height: height, wide: wide)
+        } else {
+            panes(mode: current, wide: wide, width: width, height: height).frame(height: height)
         }
-        let sources = focused.map { [$0] } ?? all
+    }
+
+    private func cyberdeck(width: CGFloat, height: CGFloat, wide: Bool) -> some View {
+        // Expanded and wide enough: the Board and the selected plan's map side by side
+        // (master-detail). Otherwise the Map/Board switch, with Board columns sharing the width.
+        let split = duo.mode == .expanded && cyberdeckView == .board && width >= NRAdaptiveLayout.cyberdeckSplitMinWidth
+        let boardWidth = split ? min(max(width * duo.boardFraction, 300), width - 320) : width
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Picker("Cyberdeck view", selection: $cyberdeckView) {
+                    Text("Map").tag(CyberdeckView.map)
+                    Text("Board").tag(CyberdeckView.board)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: wide ? 360 : .infinity)
+                if wide { Spacer(minLength: 0) }
+                Button("Runs") { showObservationRuns = true }
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Observation runs")
+            }
+            .padding(.horizontal, 14)
+            // Map/Board stays on top of the Map: taps on Board were lost while the
+            // Map laid out beneath it (runs 24-31).
+            .zIndex(1)
+            if cyberdeckView == .board {
+                if let err = workspace.loadError {
+                    Text(err).font(.footnote).foregroundStyle(Theme.accent)
+                        .accessibilityIdentifier("board.loadError")
+                }
+                if split {
+                    HStack(spacing: 0) {
+                        board(columnWidth: NRAdaptiveLayout.boardColumnWidth(available: boardWidth - 28, count: boardGraphs.count))
+                            .frame(width: boardWidth)
+                        NRColumnDivider(label: "Resize the Board and the map", onDrag: { dx in
+                            let start = boardDragStart ?? boardWidth
+                            if boardDragStart == nil { boardDragStart = boardWidth }
+                            duo.boardFraction = min(max((start + dx) / width, 0.25), 0.75)
+                        }, onEnd: {
+                            boardDragStart = nil
+                            duo.save()
+                        }, onReset: { duo.boardFraction = 0.5 })
+                        selectedPlanMap
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
+                    board(columnWidth: wide ? NRAdaptiveLayout.boardColumnWidth(available: width - 28, count: boardGraphs.count)
+                                            : NRAdaptiveLayout.boardColumnMinWidth)
+                }
+            } else {
+                panes(mode: .map, wide: wide, width: width, height: height)
+                    .clipped()
+                    .contentShape(Rectangle())
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+    }
+
+    private func board(columnWidth: CGFloat) -> some View {
+        NRPlanBoard(graphs: boardGraphs, selection: $duo.boardPlanID, columnWidth: columnWidth,
+                    editPlans: openPlanStudio,
+                    openNode: openBoardNode)
+    }
+
+    /// The detail beside the Board: the selected plan's map (the first plan when none is selected).
+    @ViewBuilder
+    private var selectedPlanMap: some View {
+        let plan = boardGraphs.first { $0.id == boardPlanID } ?? boardGraphs.first
+        if let plan {
+            let context = mapContext()
+            column(.graph(plan), mode: .map, environment: context.0, connections: context.1)
+                .id(plan.id)
+        } else {
+            ContentUnavailableView("No plan selected", systemImage: "point.3.connected.trianglepath.dotted",
+                                   description: Text("Saved plans appear on the Board; tap one to see its map here."))
+        }
+    }
+
+    /// Persistent, collapsible project directory above Stella (two columns). Choosing a project
+    /// orders its sessions first in Multi-Terminal and selects it on the Board and map.
+    private func projectDirectory(maxHeight: CGFloat) -> some View {
+        NRProjectDirectory(graphs: workspace.graphs,
+                           selection: Binding(get: { directoryProjectID },
+                                              set: { id in directoryProjectID = id; if let id { boardPlanID = id } }),
+                           collapsed: $directoryCollapsed,
+                           maxHeight: maxHeight)
+    }
+
+    private func mapContext() -> (NRWebModel, NRMapConnections) {
         let localModelID = engine.installedModelID(preferredIDs: [engine.config.selectedModelID])
         let localModelName = engine.availableModels.first(where: { $0.id == localModelID })?.displayName
         let connections = NRMapConnections(localModelName: localModelName, savedModels: savedModels,
@@ -563,18 +846,48 @@ struct NetRunnerRoot: View {
             sessions: engine.sessionStore.sessionSummaries,
             connections: connections
         )
-        if wide || sources.count == 1 {
+        return (environment, connections)
+    }
+
+    @ViewBuilder
+    private func panes(mode current: NRMode, wide: Bool, width: CGFloat, height: CGFloat) -> some View {
+        let all = paneSources(for: current)
+        let focused = expanded.flatMap { id in
+            all.first { $0.id == id } ?? workspace.graphs
+                .first { $0.id.uuidString == id }
+                .map(NRPaneSource.graph)
+                ?? workspace.observationRuns.map(NRPaneSource.observation).first { $0.id == id }
+        }
+        let sources = focused.map { [$0] } ?? all
+        let context = mapContext()
+        let environment = context.0
+        let connections = context.1
+        let choices = pinChoices(for: current)
+        if wide && current == .multi {
+            // Expanded Multi-Terminal: 2-4 terminals stacked top to bottom, each independent,
+            // with drag dividers. A focused terminal takes the whole height (fullscreen).
+            let shown = Array(sources.prefix(focused == nil ? duo.arrangement.visibleCount(height: height) : 1))
+            let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            NRTerminalStack(ids: shown.map(\.id), height: height, layout: duo) { slot, id in
+                if let s = byID[id] {
+                    column(s, mode: current, environment: environment, connections: connections,
+                           slot: focused == nil ? slot : nil, choices: choices)
+                }
+            }
+        } else if wide || sources.count == 1 {
             HStack(spacing: 0) {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { Rectangle().fill(Theme.border).frame(width: 1) }
-                    column(s, environment: environment, connections: connections).frame(maxWidth: .infinity)
+                    column(s, mode: current, environment: environment, connections: connections).frame(maxWidth: .infinity)
                 }
             }
         } else {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
-                        column(s, environment: environment, connections: connections, page: "\(i + 1)/\(sources.count)")
+                        column(s, mode: current, environment: environment, connections: connections,
+                               page: "\(i + 1)/\(sources.count)",
+                               slot: current == .multi && focused == nil ? i : nil, choices: choices)
                             .containerRelativeFrame(.horizontal)
                     }
                 }
@@ -596,7 +909,8 @@ struct NetRunnerRoot: View {
         }
     }
 
-    private func column(_ s: NRPaneSource, environment: NRWebModel, connections: NRMapConnections, page: String = "") -> some View {
+    private func column(_ s: NRPaneSource, mode current: NRMode, environment: NRWebModel, connections: NRMapConnections,
+                        page: String = "", slot: Int? = nil, choices: [NRPaneSource] = []) -> some View {
         NRPane(source: s,
                engine: engine,
                environment: environment,
@@ -605,12 +919,19 @@ struct NetRunnerRoot: View {
                initialMapSelection: expanded == s.id ? mapNodeID?.uuidString : nil,
                onInitialMapSelection: { mapNodeID = nil },
                page: page,
-               showsMap: Binding(get: { workspace.paneView[s.id] ?? (mode == .map) },
+               showsMap: Binding(get: { workspace.paneView[s.id] ?? (current == .map) },
                                  set: { workspace.paneView[s.id] = $0 }),
                isExpanded: expanded == s.id,
                toggleExpand: {
                    mapNodeID = nil
                    withAnimation(.easeOut(duration: 0.2)) { expanded = expanded == s.id ? nil : s.id }
+               },
+               sessionChoices: slot == nil ? [] : choices,
+               pinnedHere: slot.map { duo.arrangement.pin(slot: $0) == s.id } ?? false,
+               choose: { id in
+                   guard let slot else { return }
+                   duo.arrangement.setPin(id, slot: slot)
+                   duo.save()
                })
     }
 
@@ -640,10 +961,10 @@ struct NetRunnerRoot: View {
 
     private func setMode(_ m: NRMode) {
         NRPerf.mark("nav.mode", "\(mode)->\(m)")
-        if m != mode {
-            expanded = nil
-            mapNodeID = nil
-        }
+        // Focused panes and selections stay with their workspace (NRDuoLayoutState.focus);
+        // only the one-shot map hand-off is cleared.
+        if m != mode { mapNodeID = nil }
+        if m != .stella { duo.workspace = m.rawValue }
         mode = m
         phonePage = m == .stella ? 0 : 1
     }
@@ -715,6 +1036,15 @@ struct NetRunnerRoot: View {
             row("History", on: false) { post(.nrOpenHistory) }
             row("Settings", on: false) { showSettings = true }
             if quickhackEnabled { row("Quickhacks", on: false) { showQuickhack = true } }
+            // Manual layout choice (Duo doc: manual selection and an accessible compact fallback).
+            row("Layout: " + layoutOverride.title, on: false) {
+                let all = NRLayoutOverride.allCases
+                let next = all[((all.firstIndex(of: layoutOverride) ?? 0) + 1) % all.count]
+                layoutOverrideRaw = next.rawValue
+            }
+            .accessibilityHint("Switches between automatic, compact, medium and expanded layout")
+            // DUO-DIAG: temporary development read-out.
+            row("Layout diagnostics (dev)", on: showDiagnostics) { showDiagnostics.toggle() }
             Spacer()
             row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }
@@ -753,6 +1083,8 @@ struct NetRunnerRoot: View {
 private struct NRPlanBoard: View {
     let graphs: [NetRunnerGoalGraph]
     @Binding var selection: UUID?
+    /// 260 pt on the phone; wider columns share the expanded workspace (NRAdaptiveLayout).
+    var columnWidth: CGFloat = NRAdaptiveLayout.boardColumnMinWidth
     let editPlans: (UUID?) -> Void
     let openNode: (UUID, UUID) -> Void
     @ObservedObject private var runs = NetRunnerRunStore.shared
@@ -912,7 +1244,7 @@ private struct NRPlanBoard: View {
         .accessibilityIdentifier("board.column." + graph.title)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(width: 260)
+        .frame(width: columnWidth)
         .background(Theme.bgElevated, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(selection == graph.id ? Theme.accent.opacity(0.6) : .clear))
     }
@@ -1264,7 +1596,16 @@ struct NRPane: View {
     @Binding var showsMap: Bool
     var isExpanded: Bool = false
     var toggleExpand: () -> Void = {}
+    /// Multi-Terminal: sessions this terminal can be switched to (empty = no chooser).
+    var sessionChoices: [NRPaneSource] = []
+    /// This terminal is pinned to its session (otherwise it follows the automatic order).
+    var pinnedHere = false
+    /// Pins this terminal to a session id, or unpins it (nil).
+    var choose: (String?) -> Void = { _ in }
     @StateObject private var probe = LockTerminalProbe()
+    @ObservedObject private var speech = NRSpeech.shared
+    /// This terminal's own voice channel (NRSpeech field id).
+    @State private var voiceField = UUID()
     @ObservedObject private var runs = NetRunnerRunStore.shared
     @ObservedObject private var agents = NetRunnerAgentSessionStore.shared
 
@@ -1386,6 +1727,61 @@ struct NRPane: View {
                 if !page.isEmpty {
                     Text(page).font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
                 }
+                if hasObservedActivity, liveAgent == nil {
+                    // Per-terminal Stop (agent terminals keep theirs in the status strip).
+                    Button("Stop", action: stopThisTerminal)
+                        .font(.footnote).tint(Theme.warning)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel("Stop \(headerTitle)")
+                        .accessibilityHint("Stops only this terminal's work")
+                        .accessibilityIdentifier("terminal.stop")
+                }
+                if speech.available && voiceTarget {
+                    let listening = speech.activeField == voiceField
+                    Button {
+                        speech.toggle(field: voiceField) { spoken in routeVoice(spoken) }
+                    } label: {
+                        Image(systemName: listening ? "stop.fill" : "mic")
+                            .font(.system(size: 13))
+                            .foregroundStyle(listening ? Theme.accent : Theme.textTertiary)
+                            .frame(width: 36, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(speech.busy || (speech.activeField != nil && !listening))
+                    .accessibilityLabel(listening ? "Stop speaking to \(headerTitle)" : "Speak to \(headerTitle)")
+                    .accessibilityHint("Your words go to Stella's review box addressed to this terminal; nothing is sent until you send it")
+                    .accessibilityIdentifier("terminal.voice")
+                }
+                if !sessionChoices.isEmpty {
+                    Menu {
+                        ForEach(sessionChoices) { choice in
+                            Button { choose(choice.id) } label: {
+                                Label(choice.title + " · " + choice.agent,
+                                      systemImage: choice.id == source.id ? "checkmark" : "")
+                            }
+                        }
+                        if pinnedHere {
+                            Divider()
+                            Button("Follow automatic order") { choose(nil) }
+                        }
+                    } label: {
+                        Image(systemName: pinnedHere ? "pin.fill" : "list.bullet")
+                            .font(.system(size: 13))
+                            .foregroundStyle(pinnedHere ? Theme.textPrimary : Theme.textTertiary)
+                            .frame(width: 36, height: 44)
+                    }
+                    .accessibilityLabel(pinnedHere ? "Change pinned session" : "Choose session for this terminal")
+                    .accessibilityIdentifier("terminal.choose")
+                }
+                Button(action: toggleExpand) {
+                    Image(systemName: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 13))
+                        .foregroundStyle(isExpanded ? Theme.textPrimary : Theme.textTertiary)
+                        .frame(width: 36, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isExpanded ? "Restore terminals" : "Full screen")
+                .accessibilityIdentifier(isExpanded ? "terminal.restore" : "terminal.fullscreen")
                 Button { showsMap.toggle() } label: {
                     Image(systemName: showsMap ? "terminal" : "point.3.connected.trianglepath.dotted")
                         .font(.system(size: 14))
@@ -1421,6 +1817,40 @@ struct NRPane: View {
         .background(Theme.bg)
         .task { if case .device = source { probe.start() } }
         .onDisappear { probe.stop() }
+    }
+
+    /// Terminals that hold real work can be spoken to (not the device status or an empty slot).
+    private var voiceTarget: Bool {
+        switch source {
+        case .agent, .session, .graph, .observation, .arc: return true
+        case .device, .empty: return false
+        }
+    }
+
+    /// Per-terminal voice routing: the transcript goes to Stella's review box, addressed to this
+    /// terminal's session. Stella then uses the existing approval flow for anything it changes;
+    /// nothing is dispatched from here.
+    private func routeVoice(_ spoken: String) {
+        let text = "For \(headerTitle) (\(headerSubtitle)): \(spoken)"
+        NotificationCenter.default.post(name: .nrReviewDraft, object: nil, userInfo: ["text": text])
+    }
+
+    /// Stops only this terminal's own work.
+    private func stopThisTerminal() {
+        switch source {
+        case .agent(let a):
+            agents.stop(a.id)
+        case .session(let session):
+            guard session.id == engine.sessionStore.currentSessionID else { return }
+            engine.cancelActiveGeneration()
+        case .observation:
+            Task {
+                guard let ticket = try? StellaAppLock.sessionTicket() else { return }
+                _ = try? await StellaPlanStore.shared.requestStop(session: ticket)
+            }
+        default:
+            break
+        }
     }
 
     private var lines: [(String, Color)] {
@@ -1837,6 +2267,13 @@ struct NRWebGraph: View {
                 revealSelection()
             }
             .onChange(of: selected) { _, _ in revealSelection() }
+            // Expanded Cyberdeck keeps the map beside the Board: a newly tapped card selects
+            // its node in the map already on screen.
+            .onChange(of: initialSelection) { _, new in
+                guard let new else { return }
+                select(new)
+                onInitialSelection?()
+            }
             .clipped()
         }
     }

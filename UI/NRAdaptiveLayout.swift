@@ -3,75 +3,115 @@ import Foundation
 
 // MARK: - Adaptive (foldable "Duo") layout model
 //
-// Pure layout decisions for NetRunner's compact (phone / folded) and expanded (unfolded /
-// landscape / iPad) layouts. No SwiftUI or UIKit here: the core test package compiles this file
-// on macOS (Tests/Sources/PhoneClawCore symlink), so every rule below has unit tests.
+// Pure layout decisions for NetRunner's compact, medium and expanded layouts. No SwiftUI or
+// UIKit here: the core test package compiles this file on macOS (Tests/Sources/PhoneClawCore
+// symlink), so every rule below has unit tests.
 //
 // Rules
-// - The layout follows the logical size of the app's window, never the device idiom: the
-//   foldable iPhone reports itself as an iPhone in both postures.
-// - Expanded = Stella's conversation on the left, the operational workspace on the right.
+// - The layout follows the usable size of the app's window (inside the safe areas), the text
+//   size and the minimum usable size of each panel; never the device idiom (the foldable iPhone
+//   reports itself as an iPhone in both postures) and never a single fixed breakpoint.
+// - compact: one panel at a time (phone, folded): Stella first, workspace one swipe away.
+// - medium: Stella and one workspace side by side at their minimum sizes (phone landscape,
+//   small windows, iPad mini portrait); workspace sub-layouts stay single-column.
+// - expanded: the full workstation (unfolded, iPad landscape): Board beside its map, the
+//   Quickhack library beside the selected workflow.
 // - A fold/unfold or rotation only changes geometry. Everything a user can lose (the
 //   conversation, running work, selections, terminal arrangement) lives above the layout switch;
 //   this model only holds geometry preferences, never operational state.
 
 enum NRLayoutMode: String, Codable, Equatable, Sendable {
     case compact
+    case medium
     case expanded
+
+    /// Stella and the workspace side by side.
+    var twoColumn: Bool { self != .compact }
 }
 
 /// The owner's manual choice (Duo doc: "retain manual view selection and accessible compact
-/// fallback"). `auto` follows the window width.
+/// fallback"). `auto` follows the window.
 enum NRLayoutOverride: String, Codable, CaseIterable, Sendable {
     case auto
     case compact
+    case medium
     case expanded
 }
 
 enum NRAdaptiveLayout {
-    /// Stella's column in the expanded layout: narrow enough to leave the workspace room, wide
-    /// enough for the full composer (iPhone mini width).
+    /// Stella's column beside the workspace: narrow enough to leave the workspace room, wide
+    /// enough for the full composer (iPhone mini width). Scaled with the text size.
     static let stellaMinWidth: CGFloat = 340
     static let stellaMaxWidth: CGFloat = 520
-    /// The workspace never gets narrower than this beside Stella.
+    /// The workspace never gets narrower than this beside Stella (medium).
     static let workspaceMinWidth: CGFloat = 340
+    /// The expanded workstation's workspace: room for two Board columns or library + detail.
+    static let expandedWorkspaceMinWidth: CGFloat = 520
+    /// The expanded workstation needs this much height (stacked terminals, Board + map).
+    static let expandedMinHeight: CGFloat = 540
     static let dividerWidth: CGFloat = 1
-    /// Enter expanded at this window width; leave it below `collapseBelow`. The gap stops a
-    /// live resize (Stage Manager, a slow unfold) from flapping between layouts at the edge.
-    static let expandAtWidth: CGFloat = 700
-    static let collapseBelowWidth: CGFloat = 660
-    /// A forced expanded layout still needs room for both columns.
-    static var forcedExpandedMinWidth: CGFloat { stellaMinWidth + dividerWidth + 260 }
+    /// Hysteresis: a layout is entered this far above its minimum and left this far below it,
+    /// so a live resize (window drag, slow unfold) never flaps between layouts at the edge.
+    static let enterMargin: CGFloat = 19
+    static let exitMargin: CGFloat = 21
     static let defaultStellaFraction: CGFloat = 0.38
 
-    /// The layout for a window `width` points wide. `previous` gives the hysteresis band its
-    /// memory; pass nil on first layout.
-    static func mode(width: CGFloat, previous: NRLayoutMode?, override: NRLayoutOverride = .auto) -> NRLayoutMode {
+    /// Text-size factor for minimum panel sizes (1 = default text; larger text needs wider panels).
+    static func clampScale(_ s: CGFloat) -> CGFloat { s.isFinite ? min(max(s, 1), 1.6) : 1 }
+
+    /// Width both columns need at their minimum (681 pt at default text size).
+    static func twoColumnMinWidth(textScale: CGFloat = 1) -> CGFloat {
+        let s = clampScale(textScale)
+        return stellaMinWidth * s + dividerWidth + workspaceMinWidth * s
+    }
+
+    static func expandedMinWidth(textScale: CGFloat = 1) -> CGFloat {
+        let s = clampScale(textScale)
+        return stellaMinWidth * s + dividerWidth + expandedWorkspaceMinWidth * s
+    }
+
+    /// The layout for the usable window size (inside the safe areas). `previous` gives the
+    /// hysteresis its memory; pass nil on first layout.
+    static func mode(width: CGFloat, height: CGFloat = .infinity, textScale: CGFloat = 1,
+                     previous: NRLayoutMode?, override: NRLayoutOverride = .auto) -> NRLayoutMode {
+        let s = clampScale(textScale)
+        let two = twoColumnMinWidth(textScale: s)
         switch override {
         case .compact:
             return .compact
+        case .medium:
+            return width >= two ? .medium : .compact
         case .expanded:
-            return width >= forcedExpandedMinWidth ? .expanded : .compact
+            return width >= two ? .expanded : .compact
         case .auto:
-            if width >= expandAtWidth { return .expanded }
-            if width < collapseBelowWidth { return .compact }
-            return previous ?? .compact
+            break
         }
+        let prev = previous ?? .compact
+        let isTwo = prev == .compact ? width >= two + enterMargin : width >= two - exitMargin
+        guard isTwo else { return .compact }
+        let wide = expandedMinWidth(textScale: s)
+        let tall = expandedMinHeight * s
+        let isExpanded = prev == .expanded
+            ? width >= wide - exitMargin && height >= tall - 2 * exitMargin
+            : width >= wide + enterMargin && height >= tall
+        return isExpanded ? .expanded : .medium
     }
 
     /// Stella's column width for a total width, from the owner's divider position (fraction of
     /// the width). Clamped so neither column drops below its minimum.
-    static func stellaWidth(total: CGFloat, fraction: CGFloat) -> CGFloat {
+    static func stellaWidth(total: CGFloat, fraction: CGFloat, textScale: CGFloat = 1) -> CGFloat {
+        let s = clampScale(textScale)
         let f = fraction.isFinite ? fraction : defaultStellaFraction
-        let upper = min(stellaMaxWidth, total - dividerWidth - workspaceMinWidth)
-        guard upper > stellaMinWidth else { return max(0, min(stellaMinWidth, total - dividerWidth)) }
-        return min(max(total * f, stellaMinWidth), upper)
+        let minW = stellaMinWidth * s
+        let upper = min(stellaMaxWidth * s, total - dividerWidth - workspaceMinWidth * s)
+        guard upper > minW else { return max(0, min(minW, total - dividerWidth)) }
+        return min(max(total * f, minW), upper)
     }
 
     /// The fraction to store after the owner drags the Stella divider to `width`.
-    static func stellaFraction(total: CGFloat, width: CGFloat) -> CGFloat {
+    static func stellaFraction(total: CGFloat, width: CGFloat, textScale: CGFloat = 1) -> CGFloat {
         guard total > 0 else { return defaultStellaFraction }
-        return stellaWidth(total: total, fraction: width / total) / total
+        return stellaWidth(total: total, fraction: width / total, textScale: textScale) / total
     }
 
     // MARK: Cyberdeck Board
@@ -210,4 +250,40 @@ struct NRTerminalArrangement: Codable, Equatable, Sendable {
     }
 
     static func equal(_ n: Int) -> [Double] { n > 0 ? Array(repeating: 1 / Double(n), count: n) : [] }
+}
+
+// MARK: - Bounded terminal rendering
+
+/// A terminal renders only its newest output: at most `maxTurns` turns and `maxCharacters`
+/// characters. Older output stays in the session store (nothing is deleted); the terminal says
+/// how much is hidden. Keeps a long-running stream from growing the view without bound.
+enum NRTerminalBuffer {
+    static let maxTurns = 200
+    static let maxCharacters = 24_000
+
+    struct Window: Equatable, Sendable {
+        /// Index of the first turn shown.
+        var first: Int
+        /// Characters dropped from the start of that first shown turn.
+        var cut: Int
+        var hiddenTurns: Int { first }
+    }
+
+    static func window(lengths: [Int], maxTurns: Int = maxTurns, maxCharacters: Int = maxCharacters) -> Window {
+        guard !lengths.isEmpty else { return Window(first: 0, cut: 0) }
+        var budget = max(1, maxCharacters)
+        var first = lengths.count
+        var cut = 0
+        for i in stride(from: lengths.count - 1, through: 0, by: -1) {
+            guard lengths.count - i <= max(1, maxTurns) else { break }
+            let len = max(0, lengths[i])
+            first = i
+            if len >= budget {
+                cut = len - budget
+                break
+            }
+            budget -= len
+        }
+        return Window(first: first, cut: cut)
+    }
 }

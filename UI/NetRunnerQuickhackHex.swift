@@ -23,6 +23,10 @@ struct NRQuickhackHexLibrary: View {
     var onActivate: (StellaQuickhack) -> Void
     /// Create / Edit: open Stella with this request (NRStellaPrompt).
     var onPrompt: (String) -> Void = { _ in }
+    /// Expanded workspace: a tapped tile shows beside the library instead of in a sheet.
+    var onSelect: ((StellaQuickhack) -> Void)? = nil
+    /// The tile shown beside the library (highlighted).
+    var selectedID: UUID? = nil
     @State private var saved: [StellaQuickhack] = []
     @State private var selected: StellaQuickhack?
     @State private var message = ""
@@ -51,10 +55,10 @@ struct NRQuickhackHexLibrary: View {
                     .accessibilityHint("Opens Stella to create one by voice")
                 ForEach(saved) { q in
                     tile(q)
-                        .onTapGesture { selected = q }
+                        .onTapGesture { choose(q) }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { selected = q }
+                        .accessibilityAddTraits(selectedID == q.id ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { choose(q) }
                         .accessibilityLabel(q.name)
                         .accessibilityIdentifier("quickhack.hex")
                         .accessibilityHint(Self.hint(q))
@@ -80,10 +84,14 @@ struct NRQuickhackHexLibrary: View {
         }
     }
 
+    private func choose(_ q: StellaQuickhack) {
+        if let onSelect { onSelect(q) } else { selected = q }
+    }
+
     private func tile(_ q: StellaQuickhack) -> some View {
         ZStack {
-            QuickhackHexShape().fill(Theme.bgElevated)
-            QuickhackHexShape().stroke(Theme.accent.opacity(0.7), lineWidth: 1.2)
+            QuickhackHexShape().fill(selectedID == q.id ? Theme.bgHover : Theme.bgElevated)
+            QuickhackHexShape().stroke(Theme.accent.opacity(selectedID == q.id ? 1 : 0.7), lineWidth: selectedID == q.id ? 2 : 1.2)
             VStack(spacing: 3) {
                 Text(q.name)
                     .font(.system(size: 13, weight: .semibold))

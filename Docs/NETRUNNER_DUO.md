@@ -24,3 +24,14 @@ Duo should enable primary mobile multitasking across real authorized laptop/ARC/
 6. Record exact device/OS/build, real session IDs/redacted receipts, screenshots, expected/observed behavior and PASS/FAIL/BLOCKED/NOT RUN. Fix and rerun. Hardware not available is BLOCKED, never PASS.
 
 This document changes requirements; it does not certify implementation. Existing A01–A16 and ARC retirement hold remain in force.
+
+## Implementation notes — expanded layout (2026-12-07, branch duo/expanded-layout-20261207)
+Status: implemented and simulator-tested only. NOT certified on the physical foldable (A17 remains open; hardware runs are required).
+
+- Packaging: universal app (`TARGETED_DEVICE_FAMILY = "1,2"` for every target, project default included); `UIRequiresFullScreen` removed so the app resizes with its window (iPad windowing, foldable postures). Entitlements and the widget are unaffected.
+- Layout rule (`UI/NRAdaptiveLayout.swift`, unit tested in `Tests/Tests/PhoneClawCoreTests/NRAdaptiveLayoutTests.swift`): the window's logical width decides, never the device idiom (the foldable reports itself as an iPhone). Expanded from 700 pt, compact below 660 pt (hysteresis band in between). Manual override in the drawer: Automatic / Compact / Expanded.
+- Expanded: Stella's conversation is always on the left (340–520 pt, drag the divider, double tap to reset); the workspace is on the right with persistent tabs (Multi-Terminal, Cyberdeck, Quickhacks, Settings). With Stella selected, the workspace shows Multi-Terminal.
+- Multi-Terminal (expanded): 2–4 terminals stacked top to bottom, as many as fit at 132 pt minimum; drag the grab bars to resize, double tap for equal heights; per-terminal fullscreen/restore, Console/Map toggle, Stop and session pin. Compact keeps the paged columns.
+- Cyberdeck (expanded): Board columns share the width (260–420 pt each); from 760 pt the Board and the selected plan's map sit side by side (master-detail, resizable). Quickhacks: tool list beside the open tool from 620 pt.
+- Continuity: Stella's `ContentView` keeps one identity in both layouts; layout state (`NRDuoLayoutState`) and Quickhack tools are owned by `NetRunnerRoot` above the switch; conversations, generations, agent sessions and runs stay in their stores. A momentary inactive scene (possible during a fold) no longer stops a reply; only a scene still inactive after 1 s, or background, does. UI test: `UITests/DuoLayoutContinuityTests.swift` (rotation drives the real width change on iPhone simulators).
+- Temporary diagnostics (`UI/NRDuoDiagnostics.swift`, drawer › "Layout diagnostics (dev)"): window/screen size, safe areas, orientation, size classes, layout mode, scene phases. Remove the file and the `DUO-DIAG` lines once the hardware dimensions are recorded.

@@ -7,37 +7,61 @@ import XCTest
 final class NRAdaptiveLayoutTests: XCTestCase {
     // MARK: Mode
 
-    func testModeFollowsWidthNotDevice() {
+    func testModeFollowsAvailableSizeNotDevice() {
         // Folded / phone portrait (iPhone 17 Pro Max 440 pt) is compact.
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 440, previous: nil), .compact)
-        // Phone landscape after safe areas (~832 pt), unfolded, iPad: expanded.
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 832, previous: nil), .expanded)
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 744, previous: nil), .expanded)
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 1133, previous: .compact), .expanded)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 440, height: 874, previous: nil), .compact)
+        // Phone landscape inside the safe areas (~832 x 419): side by side, but too short for the
+        // full workstation -> medium.
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 832, height: 419, previous: nil), .medium)
+        // iPad mini portrait (744 x 1113): both columns fit at their minimum -> medium.
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 744, height: 1113, previous: nil), .medium)
+        // Unfolded / iPad landscape: the full workstation.
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 904, height: 640, previous: nil), .expanded)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 1133, height: 724, previous: .compact), .expanded)
+        XCTAssertTrue(NRLayoutMode.medium.twoColumn)
+        XCTAssertFalse(NRLayoutMode.compact.twoColumn)
+    }
+
+    func testLargerTextNeedsMoreRoom() {
+        // Default text: 744 pt is two columns. Accessibility text (x1.35): both minimums no longer
+        // fit, so the same window stays compact instead of squeezing the panels.
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 744, height: 1000, previous: nil), .medium)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 744, height: 1000, textScale: 1.35, previous: nil), .compact)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 904, height: 640, textScale: 1.2, previous: nil), .medium)
+        // Stella's minimum grows with the text.
+        XCTAssertEqual(NRAdaptiveLayout.stellaWidth(total: 1100, fraction: 0.1, textScale: 1.2), 408, accuracy: 0.5)
     }
 
     func testHysteresisStopsFlappingAtTheEdge() {
         // Inside the band the previous layout holds.
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 680, previous: .expanded), .expanded)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 680, previous: .medium), .medium)
         XCTAssertEqual(NRAdaptiveLayout.mode(width: 680, previous: .compact), .compact)
         XCTAssertEqual(NRAdaptiveLayout.mode(width: 680, previous: nil), .compact)
-        // A live resize that wobbles inside the band produces no switches.
-        var mode = NRLayoutMode.expanded
-        var switches = 0
-        for w in Array(stride(from: 700.0, through: 662.0, by: -2)) + Array(stride(from: 662.0, through: 698.0, by: 2)) {
-            let next = NRAdaptiveLayout.mode(width: CGFloat(w), previous: mode)
-            if next != mode { switches += 1 }
-            mode = next
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 870, height: 700, previous: .expanded), .expanded)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 870, height: 700, previous: .medium), .medium)
+        // A live resize that wobbles inside a band produces no switches.
+        for (start, range) in [(NRLayoutMode.medium, Array(stride(from: 700.0, through: 662.0, by: -2))),
+                               (NRLayoutMode.expanded, Array(stride(from: 880.0, through: 842.0, by: -2)))] {
+            var mode = start
+            var switches = 0
+            for w in range + range.reversed() {
+                let next = NRAdaptiveLayout.mode(width: CGFloat(w), height: 700, previous: mode)
+                if next != mode { switches += 1 }
+                mode = next
+            }
+            XCTAssertEqual(switches, 0, "band at \(range[0])")
         }
-        XCTAssertEqual(switches, 0)
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 659, previous: .expanded), .compact)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 659, previous: .medium), .compact)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 839, height: 700, previous: .expanded), .medium)
     }
 
     func testManualOverride() {
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 1200, previous: .expanded, override: .compact), .compact)
-        XCTAssertEqual(NRAdaptiveLayout.mode(width: 640, previous: .compact, override: .expanded), .expanded)
-        // Forced expanded still needs room for both columns.
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 1200, height: 800, previous: .expanded, override: .compact), .compact)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 690, previous: .compact, override: .expanded), .expanded)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 1200, height: 800, previous: .expanded, override: .medium), .medium)
+        // A forced two-column layout still needs room for both columns.
         XCTAssertEqual(NRAdaptiveLayout.mode(width: 420, previous: .compact, override: .expanded), .compact)
+        XCTAssertEqual(NRAdaptiveLayout.mode(width: 420, previous: .compact, override: .medium), .compact)
     }
 
     // MARK: Stella column
@@ -149,10 +173,10 @@ final class NRAdaptiveLayoutTests: XCTestCase {
         let before = a
         var mode = NRLayoutMode.compact
         var switches = 0
-        let postures: [(CGFloat, CGFloat)] = [(440, 900), (900, 640), (402, 874), (956, 440), (440, 956), (744, 1133)]
+        let postures: [(CGFloat, CGFloat)] = [(440, 900), (904, 640), (402, 874), (832, 419), (440, 956), (1133, 724)]
         for cycle in 0..<25 {
             let (w, h) = postures[cycle % postures.count]
-            let next = NRAdaptiveLayout.mode(width: w, previous: mode)
+            let next = NRAdaptiveLayout.mode(width: w, height: h, previous: mode)
             if next != mode { switches += 1 }
             mode = next
             // Layout queries are reads; none of them mutates the arrangement.
@@ -162,5 +186,29 @@ final class NRAdaptiveLayoutTests: XCTestCase {
         XCTAssertGreaterThan(switches, 10)
         XCTAssertEqual(a, before)
         XCTAssertEqual(try JSONDecoder().decode(NRTerminalArrangement.self, from: saved), before)
+    }
+}
+
+/// Terminal output is rendered from a bounded window of the newest turns.
+final class NRTerminalBufferTests: XCTestCase {
+    func testShortSessionsShowEverything() {
+        XCTAssertEqual(NRTerminalBuffer.window(lengths: []), .init(first: 0, cut: 0))
+        XCTAssertEqual(NRTerminalBuffer.window(lengths: [10, 20, 30]), .init(first: 0, cut: 0))
+    }
+
+    func testTurnCountIsBounded() {
+        let w = NRTerminalBuffer.window(lengths: Array(repeating: 5, count: 1000), maxTurns: 200)
+        XCTAssertEqual(w.first, 800)
+        XCTAssertEqual(w.hiddenTurns, 800)
+        XCTAssertEqual(w.cut, 0)
+    }
+
+    func testCharacterBudgetCutsTheOldestShownTurn() {
+        // Budget 100: newest 40 + 50 fit, the turn before keeps only its last 10 characters.
+        let w = NRTerminalBuffer.window(lengths: [500, 300, 50, 40], maxTurns: 10, maxCharacters: 100)
+        XCTAssertEqual(w, .init(first: 1, cut: 290))
+        // One huge streaming turn shows its newest characters only.
+        XCTAssertEqual(NRTerminalBuffer.window(lengths: [1_000_000], maxCharacters: 24_000),
+                       .init(first: 0, cut: 976_000))
     }
 }

@@ -191,72 +191,213 @@ final class NRNFCReader: NSObject, ObservableObject, NFCNDEFReaderSessionDelegat
 
 // MARK: - Screen
 
+/// The Quickhack tools in use and where the owner is in them. Owned by NetRunnerRoot, above the
+/// compact/expanded switch: Quickhacks are a full-screen cover when folded and a workspace beside
+/// Stella when unfolded, and a running scan or the open tool must survive that change. Closing
+/// Quickhacks (Close, a tab switch, activating a Quickhack) still stops every tool and clears the
+/// scope confirmations, and so does leaving the unlocked app (NetRunnerRoot.onDisappear).
+@MainActor
+final class NRQuickhackTools: ObservableObject {
+    let bonjour = NRBonjourScanner()
+    let ble = NRBLEScanner()
+    let nfc = NRNFCReader()
+    @Published var path: [NRQuickhackTool] = []
+    /// Expanded workspace: the Quickhack shown beside the library (workflow + revision history).
+    @Published var selectedQuickhack: StellaQuickhack?
+    @Published var networkScopeConfirmed = false
+    @Published var bleScopeConfirmed = false
+
+    func stopAll() {
+        let wasRunning = bonjour.running || ble.running
+        bonjour.stop(); ble.stop(); nfc.stop()
+        if wasRunning { NRQuickhackLog.shared.add("Stop all", scope: "All tools", result: "Stopped") }
+    }
+
+    /// Quickhacks closed: stop every tool and forget the scope confirmations and the open tool,
+    /// so the next opening starts unconfirmed, exactly as a fresh screen did before.
+    func closeAll() {
+        stopAll()
+        networkScopeConfirmed = false
+        bleScopeConfirmed = false
+        path = []
+        selectedQuickhack = nil
+    }
+}
+
+enum NRQuickhackTool: String, Hashable, CaseIterable {
+    case library, network, bluetooth, nfc, radio, infrastructure, securityLab, cloud, activity
+}
+
 struct NRQuickhackView: View {
-    @Environment(\.dismiss) private var dismiss
-    @StateObject private var bonjour = NRBonjourScanner()
-    @StateObject private var ble = NRBLEScanner()
-    @StateObject private var nfc = NRNFCReader()
+    @ObservedObject private var tools: NRQuickhackTools
+    @ObservedObject private var bonjour: NRBonjourScanner
+    @ObservedObject private var ble: NRBLEScanner
+    @ObservedObject private var nfc: NRNFCReader
     @ObservedObject private var log = NRQuickhackLog.shared
+    /// Tool list beside the open tool (expanded workspace) instead of a navigation stack.
+    private let split: Bool
+    private let close: () -> Void
+
+    init(tools: NRQuickhackTools, split: Bool = false, close: @escaping () -> Void) {
+        _tools = ObservedObject(wrappedValue: tools)
+        _bonjour = ObservedObject(wrappedValue: tools.bonjour)
+        _ble = ObservedObject(wrappedValue: tools.ble)
+        _nfc = ObservedObject(wrappedValue: tools.nfc)
+        self.split = split
+        self.close = close
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    // One row with several elements (tiles + Create tile), so each tile keeps its
-                    // own accessibility frame (4.14).
-                    NRQuickhackHexLibrary(onActivate: { q in
-                        stopAll()
-                        dismiss()
-                        NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
-                        // Stella's conversation view lives for the whole session, so it receives
-                        // this immediately; no timing delay (nav defect 8).
-                        NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
-                                                        userInfo: ["name": q.name])
-                    }, onPrompt: { text in
-                        // Create / Edit: Stella with a spoken request, no form (4.13).
-                        stopAll()
-                        dismiss()
-                        NRStellaPrompt.open(text)
-                    })
-                    .listRowBackground(Color.clear)
-                    NavigationLink("Edit, history and export") { StellaQuickhackLibrary() }
-                } header: { Text("Your Quickhacks") }
-                Section {
-                    NavigationLink { network } label: { toolRow("Network", "Find services on your network", bonjour.running ? "Running" : nil) }
-                    NavigationLink { bluetooth } label: { toolRow("Bluetooth", "Nearby Bluetooth LE devices", ble.running ? "Running" : nil) }
-                    NavigationLink { nfcView } label: { toolRow("NFC", "Read a tag", NRHardware.nfcAvailable ? nil : "Unavailable") }
-                } header: { Text("On this iPhone") }
-                Section {
-                    NavigationLink { unavailable("Radio accessories", "Sub-GHz, infrared and 125 kHz RFID need an external device such as a Flipper Zero paired over Bluetooth. No accessory is paired, so these tools are off.") } label: {
-                        toolRow("Radio accessories", "Sub-GHz, IR, 125 kHz RFID", "None paired")
+        Group {
+            if split {
+                HStack(spacing: 0) {
+                    NavigationStack { toolList }
+                        .frame(width: 340)
+                    Rectangle().fill(Theme.border).frame(width: 1)
+                    if let quickhack = tools.selectedQuickhack {
+                        selectedWorkflow(quickhack)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                    NavigationStack {
+                        if let tool = tools.path.last {
+                            destination(tool)
+                        } else {
+                            ContentUnavailableView("Choose a tool", systemImage: "hexagon",
+                                                   description: Text("Pick a Quickhack or a tool on the left."))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Theme.bg)
+                        }
                     }
-                    NavigationLink { unavailable("Infrastructure", "SSH, service checks and resource monitoring run on your ARC server. The ARC link is on hold until NetRunner passes device certification.") } label: {
-                        toolRow("Infrastructure", "SSH and host administration", "Needs ARC")
+                    .frame(maxWidth: .infinity)
                     }
-                    NavigationLink { unavailable("Security lab", "Scans and configuration tests against your registered lab run on ARC. The ARC link is on hold.") } label: {
-                        toolRow("Security lab", "Controlled assessments", "Needs ARC")
-                    }
-                    NavigationLink { unavailable("Cloud", "IAM and exposure audits run on ARC with your cloud credentials. The ARC link is on hold.") } label: {
-                        toolRow("Cloud", "IAM and exposure audits", "Needs ARC")
-                    }
-                } header: { Text("Needs hardware or ARC") }
-                Section {
-                    NavigationLink { activity } label: { toolRow("Activity", "Every action, with time and scope", "\(log.receipts.count)") }
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
-            .navigationTitle("Quickhacks")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Close") { stopAll(); dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Stop all", role: .destructive) { stopAll() }.tint(Theme.accent)
+            } else {
+                NavigationStack(path: $tools.path) {
+                    toolList.navigationDestination(for: NRQuickhackTool.self) { destination($0) }
                 }
             }
         }
         .preferredColorScheme(.dark)
-        .onDisappear { stopAll() }
+    }
+
+    private var toolList: some View {
+        List {
+            Section {
+                // One row with several elements (tiles + Create tile), so each tile keeps its
+                // own accessibility frame (4.14).
+                NRQuickhackHexLibrary(onActivate: activate, onPrompt: prompt,
+                                      onSelect: split ? { q in tools.path = []; tools.selectedQuickhack = q } : nil,
+                                      selectedID: split ? tools.selectedQuickhack?.id : nil)
+                .listRowBackground(Color.clear)
+                link(.library) { Text("Edit, history and export") }
+            } header: { Text("Your Quickhacks") }
+            Section {
+                link(.network) { toolRow("Network", "Find services on your network", bonjour.running ? "Running" : nil) }
+                link(.bluetooth) { toolRow("Bluetooth", "Nearby Bluetooth LE devices", ble.running ? "Running" : nil) }
+                link(.nfc) { toolRow("NFC", "Read a tag", NRHardware.nfcAvailable ? nil : "Unavailable") }
+            } header: { Text("On this iPhone") }
+            Section {
+                link(.radio) { toolRow("Radio accessories", "Sub-GHz, IR, 125 kHz RFID", "None paired") }
+                link(.infrastructure) { toolRow("Infrastructure", "SSH and host administration", "Needs ARC") }
+                link(.securityLab) { toolRow("Security lab", "Controlled assessments", "Needs ARC") }
+                link(.cloud) { toolRow("Cloud", "IAM and exposure audits", "Needs ARC") }
+            } header: { Text("Needs hardware or ARC") }
+            Section {
+                link(.activity) { toolRow("Activity", "Every action, with time and scope", "\(log.receipts.count)") }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg)
+        .navigationTitle("Quickhacks")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { Button("Close") { tools.closeAll(); close() } }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Stop all", role: .destructive) { tools.stopAll() }.tint(Theme.accent)
+            }
+        }
+    }
+
+    private func activate(_ q: StellaQuickhack) {
+        tools.closeAll()
+        close()
+        NotificationCenter.default.post(name: .nrSelectMode, object: NRMode.stella)
+        // Stella's conversation view lives for the whole session, so it receives
+        // this immediately; no timing delay (nav defect 8).
+        NotificationCenter.default.post(name: .nrActivateQuickhack, object: nil,
+                                        userInfo: ["name": q.name])
+    }
+
+    /// Create / Edit: Stella with a spoken request, no form (4.13).
+    private func prompt(_ text: String) {
+        tools.closeAll()
+        close()
+        NRStellaPrompt.open(text)
+    }
+
+    /// Expanded: the selected Quickhack's workflow (what it does, Activate, Edit) above its
+    /// revision history, beside the library.
+    private func selectedWorkflow(_ q: StellaQuickhack) -> some View {
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                NRQuickhackInspectSheet(quickhack: q, onActivate: { activate(q) }, onEdit: { prompt(NRStellaPrompt.edit(q)) })
+                    .frame(height: geo.size.height * 0.56)
+                    .id(q.id)
+                HStack {
+                    Text("REVISION HISTORY").font(Theme.mono(11, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16).frame(height: 32)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+                NavigationStack {
+                    StellaQuickhackHistory(quickhack: q, embedded: true)
+                        .scrollContentBackground(.hidden)
+                        .background(Theme.bg)
+                        .toolbar(.hidden, for: .navigationBar)
+                }
+                .id("history-" + q.id.uuidString)
+            }
+        }
+        .accessibilityIdentifier("quickhack.selectedWorkflow")
+    }
+
+    /// A tool row: a navigation link when stacked, a selection button beside the detail when split.
+    @ViewBuilder
+    private func link<Label: View>(_ tool: NRQuickhackTool, @ViewBuilder label: () -> Label) -> some View {
+        if split {
+            let selected = tools.selectedQuickhack == nil && tools.path.last == tool
+            Button { tools.selectedQuickhack = nil; tools.path = [tool] } label: {
+                HStack {
+                    label()
+                    Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(selected ? Theme.bgHover : Theme.bgElevated)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        } else {
+            NavigationLink(value: tool) { label() }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ tool: NRQuickhackTool) -> some View {
+        switch tool {
+        case .library: StellaQuickhackLibrary()
+        case .network: network
+        case .bluetooth: bluetooth
+        case .nfc: nfcView
+        case .radio:
+            unavailable("Radio accessories", "Sub-GHz, infrared and 125 kHz RFID need an external device such as a Flipper Zero paired over Bluetooth. No accessory is paired, so these tools are off.")
+        case .infrastructure:
+            unavailable("Infrastructure", "SSH, service checks and resource monitoring run on your ARC server. The ARC link is on hold until NetRunner passes device certification.")
+        case .securityLab:
+            unavailable("Security lab", "Scans and configuration tests against your registered lab run on ARC. The ARC link is on hold.")
+        case .cloud:
+            unavailable("Cloud", "IAM and exposure audits run on ARC with your cloud credentials. The ARC link is on hold.")
+        case .activity: activity
+        }
     }
 
     /// Local Authority gate: global forbid rules block the scan; every attempt is audited.
@@ -268,12 +409,6 @@ struct NRQuickhackView: View {
             log.add(capability, scope: scope, result: "Blocked: " + block); return false
         }
         return true
-    }
-
-    private func stopAll() {
-        let wasRunning = bonjour.running || ble.running
-        bonjour.stop(); ble.stop(); nfc.stop()
-        if wasRunning { log.add("Stop all", scope: "All tools", result: "Stopped") }
     }
 
     private func toolRow(_ title: String, _ detail: String, _ status: String?) -> some View {
@@ -294,11 +429,10 @@ struct NRQuickhackView: View {
     }
 
     // Network
-    @State private var networkScopeConfirmed = false
     private var network: some View {
         List {
             Section {
-                Toggle("I own this network or am authorized to test it", isOn: $networkScopeConfirmed).tint(Theme.accent)
+                Toggle("I own this network or am authorized to test it", isOn: $tools.networkScopeConfirmed).tint(Theme.accent)
             } footer: { Text("Listens for services that devices on your current network announce. Sends no probes.") }
             Section {
                 Button(bonjour.running ? "Stop" : "Start discovery") {
@@ -307,7 +441,7 @@ struct NRQuickhackView: View {
                         log.add("Network discovery", scope: "Current network", result: "\(bonjour.found.count) service(s)")
                     } else if authorityAllows("quickhack.bonjour", scope: "bonjour scan") { bonjour.start() }
                 }
-                .disabled(!networkScopeConfirmed || NetRunnerNetworkPolicy.isolated)
+                .disabled(!tools.networkScopeConfirmed || NetRunnerNetworkPolicy.isolated)
                 if NetRunnerNetworkPolicy.isolated { Text("Offline mode is on. Network tools are disabled.").foregroundStyle(Theme.textTertiary) }
             }
             if !bonjour.found.isEmpty {
@@ -323,11 +457,10 @@ struct NRQuickhackView: View {
     }
 
     // Bluetooth
-    @State private var bleScopeConfirmed = false
     private var bluetooth: some View {
         List {
             Section {
-                Toggle("I'm inspecting my own devices or have permission", isOn: $bleScopeConfirmed).tint(Theme.accent)
+                Toggle("I'm inspecting my own devices or have permission", isOn: $tools.bleScopeConfirmed).tint(Theme.accent)
             } footer: { Text("Lists Bluetooth LE advertisements nearby. Doesn't connect to anything.") }
             Section {
                 Button(ble.running ? "Stop" : "Start scan") {
@@ -335,7 +468,7 @@ struct NRQuickhackView: View {
                         ble.stop()
                         log.add("Bluetooth scan", scope: "Nearby", result: "\(ble.found.count) device(s)")
                     } else if authorityAllows("quickhack.ble", scope: "ble scan") { ble.start() }
-                }.disabled(!bleScopeConfirmed)
+                }.disabled(!tools.bleScopeConfirmed)
                 if !ble.stateText.isEmpty { Text(ble.stateText).foregroundStyle(Theme.warning) }
             }
             if !ble.found.isEmpty {

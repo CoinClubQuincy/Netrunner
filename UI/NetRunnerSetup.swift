@@ -362,6 +362,11 @@ struct NetRunnerUnlockedContent: View {
             }
         }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+            // Layout validation on a simulator without a local model (-NRLayoutPreview YES): open
+            // the workspace although Stella cannot generate. Debug simulator builds only.
+            if UserDefaults.standard.bool(forKey: "NRLayoutPreview") { finished = true; return }
+            #endif
             guard completed else { return }
             #if DEBUG && targetEnvironment(simulator)
             NRHangWatch.start()
