@@ -38,17 +38,7 @@ extension EnvironmentValues {
     }
 }
 
-enum NRMode: String, CaseIterable, Identifiable {
-    case stella, multi, map
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .stella: return "Stella"
-        case .multi: return "Multi-Terminal"
-        case .map: return "Cyberdeck"
-        }
-    }
-}
+// NRMode and the workspace navigation rules: NRWorkspaceNav.swift (unit tested).
 
 enum NRPaneSource: Identifiable, Equatable {
     case device
