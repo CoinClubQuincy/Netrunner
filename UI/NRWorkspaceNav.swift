@@ -9,8 +9,8 @@ import Foundation
 //
 // - Unfolded (medium/expanded): a persistent vertical sidebar on the leading edge gives
 //   permanent access to the four workspaces; Stella keeps her column beside the workspace. The
-//   collapsed rail's width is part of the layout breakpoints; the labelled sidebar only opens
-//   where both columns keep their full minimum, so opening or closing it never changes the layout.
+//   layout breakpoints are unchanged (3c50eff); the sidebar takes the form the remaining width
+//   allows (labelled, rail, or icons in Stella's header), so it never changes the layout.
 // - Folded (compact): Stella dominant; the expandable sidebar (drawer) lists all four workspaces
 //   and opens from its button or a swipe from the leading edge.
 // - Navigation state (screen mode, workspace beside Stella, Quickhacks open, compact page) lives
@@ -125,31 +125,65 @@ enum NRWorkspaceNav {
 
     // MARK: Widths
 
-    /// The layout for the usable window width: the two-column breakpoints count the rail.
+    /// The layout for the usable window width: exactly the 3c50eff rules (NRAdaptiveLayout,
+    /// full width). The sidebar never moves a breakpoint; it takes the form the remaining width allows.
     static func layoutMode(width: CGFloat, height: CGFloat = .infinity, textScale: CGFloat = 1,
                            previous: NRLayoutMode?, override: NRLayoutOverride = .auto) -> NRLayoutMode {
-        NRAdaptiveLayout.mode(width: width - railWidth, height: height, textScale: textScale,
-                              previous: previous, override: override)
+        NRAdaptiveLayout.mode(width: width, height: height, textScale: textScale, previous: previous, override: override)
     }
 
-    /// The sidebar's width: none folded; the labelled sidebar when the owner keeps it open and
-    /// both columns keep their full minimum beside it; otherwise the rail.
-    static func sidebarWidth(total: CGFloat, mode: NRLayoutMode, textScale: CGFloat = 1, expandedPreferred: Bool) -> CGFloat {
-        guard mode.twoColumn else { return 0 }
+    /// Four 44 pt workspace icons in Stella's column header (the narrowest two-column form).
+    static let headerIconsWidth: CGFloat = 4 * 44
+
+    /// The sidebar's form for a two-column layout: the labelled sidebar where the owner keeps it
+    /// open and both columns keep their full minimum beside it; else the rail where they still
+    /// do; else the four workspace icons in Stella's header (no width taken). A pure function of
+    /// width, mode and text size: it never feeds back into the mode, so it cannot flap.
+    static func sidebarForm(total: CGFloat, mode: NRLayoutMode, textScale: CGFloat = 1,
+                            expandedPreferred: Bool) -> NRSidebarForm {
+        guard mode.twoColumn else { return .none }
         let s = NRAdaptiveLayout.clampScale(textScale)
-        let open = sidebarExpandedWidth * s
         let need = mode == .expanded ? NRAdaptiveLayout.expandedMinWidth(textScale: s)
                                      : NRAdaptiveLayout.twoColumnMinWidth(textScale: s)
-        return expandedPreferred && total - open >= need ? open : railWidth
+        if expandedPreferred && total - NRSidebarForm.labelled.width(textScale: s) >= need { return .labelled }
+        if total - railWidth >= need { return .rail }
+        return .header
     }
 
     static func contentWidth(total: CGFloat, sidebar: CGFloat) -> CGFloat { max(0, total - sidebar) }
 
-    /// Compact, one-handed: a rightward swipe that starts at the leading edge opens the sidebar.
+    /// Compact, one-handed: a rightward flick that starts at the leading edge opens the sidebar.
+    /// A slow drag (text selection) does not.
     static let edgeWidth: CGFloat = 24
-    static func edgeSwipeOpensSidebar(startX: CGFloat, dx: CGFloat, dy: CGFloat, twoColumn: Bool) -> Bool {
-        !twoColumn && startX <= edgeWidth && dx >= 64 && dx > abs(dy) * 1.5
+    static let edgeSwipeMinVelocity: CGFloat = 300
+    /// Workspace pages (Multi-Terminal, Cyberdeck) take the swipe on a narrow leading strip.
+    static let edgeHandleWidth: CGFloat = 16
+    static func edgeSwipeOpensSidebar(startX: CGFloat, dx: CGFloat, dy: CGFloat, velocityX: CGFloat,
+                                      twoColumn: Bool) -> Bool {
+        !twoColumn && startX <= edgeWidth && dx >= 64 && dx > abs(dy) * 1.5 && velocityX >= edgeSwipeMinVelocity
     }
+}
+
+/// How the unfolded navigation shows the four workspaces.
+enum NRSidebarForm: String, Sendable {
+    /// Folded: no permanent sidebar (the expandable drawer instead).
+    case none
+    /// Icons in Stella's column header: two columns at their minimum leave no room for a rail.
+    case header
+    /// The 64 pt icon rail.
+    case rail
+    /// Icons and titles.
+    case labelled
+
+    func width(textScale: CGFloat) -> CGFloat {
+        switch self {
+        case .none, .header: return 0
+        case .rail: return NRWorkspaceNav.railWidth
+        case .labelled: return NRWorkspaceNav.sidebarExpandedWidth * NRAdaptiveLayout.clampScale(textScale)
+        }
+    }
+
+    var showsWorkspaces: Bool { self != .none }
 }
 
 /// The owner's sidebar choice (labelled or rail), kept across launches and folds.
