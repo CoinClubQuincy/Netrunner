@@ -305,6 +305,7 @@ struct ContentView: View {
             engine.setup()
             restoreReviewDraft(for: engine.sessionStore.currentSessionID)
             refreshDisplayItems()
+            consumeIntentDraft()
             if !consumePendingLiveLandLaunchIfNeeded(), !consumePendingLiveLaunchIfNeeded() {
                 prewarmLiveIfPossible()
             }
@@ -376,6 +377,8 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .nrReviewDraft)) { note in
             receiveRoutedDraft(note.userInfo?[NRTerminalVoice.textKey] as? String)
         }
+        // Ask Stella (App Intent): the prompt goes into review the same way, never sent.
+        .onReceive(NotificationCenter.default.publisher(for: .nrIntentRequest)) { _ in consumeIntentDraft() }
         .onChange(of: engine.messages.isEmpty) { wasEmpty, isEmpty in
             // 新会话: 卸载 hold-to-talk ASR 以释放内存 (zh ~160MB / en ~180MB). 下次按住说话会 lazy 重新加载.
             // 注意 onChange 只在**变化**时 fire, 初次 render 不会触发. wasEmpty 参数
@@ -1709,6 +1712,12 @@ struct ContentView: View {
 
     /// A terminal's spoken words (already addressed to it) join the review box; whatever the
     /// owner had drafted stays, and nothing is sent (NRTerminalVoice, unit tested).
+    /// A prompt from the Ask Stella App Intent (NRIntentRequests): into review, never sent.
+    private func consumeIntentDraft() {
+        guard let text = NRIntentRequests.shared.consumeStellaDraft() else { return }
+        receiveRoutedDraft(text)
+    }
+
     private func receiveRoutedDraft(_ text: String?) {
         switch NRTerminalVoice.decide(text: text, unlocked: StellaAppLock.shared.unlocked,
                                       stellaBusy: canCancelGeneration || isTapRecording || asrIsWarming) {

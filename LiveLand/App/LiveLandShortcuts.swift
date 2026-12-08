@@ -37,6 +37,14 @@ struct PhoneClawAppShortcuts: AppShortcutsProvider {
         AppShortcut(intent: StellaAvailableStorageIntent(),
                     phrases: ["Check storage with \(.applicationName)"],
                     shortTitle: "Device storage", systemImageName: "internaldrive")
+        AppShortcut(intent: OpenWorkspaceIntent(),
+                    phrases: ["Open \(\.$workspace) in \(.applicationName)",
+                              "Switch \(.applicationName) to \(\.$workspace)"],
+                    shortTitle: "Open workspace", systemImageName: "rectangle.split.1x2")
+        AppShortcut(intent: GetWorkspaceStateIntent(),
+                    phrases: ["Get \(.applicationName) workspace state",
+                              "What is \(.applicationName) showing"],
+                    shortTitle: "Workspace state", systemImageName: "info.circle")
         AppShortcut(
             intent: OpenLiveLandIntent(),
             phrases: [

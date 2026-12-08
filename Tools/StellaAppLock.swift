@@ -107,6 +107,7 @@ final class StellaAppLock: ObservableObject {
         // across a locked session.
         _ = LiveLaunchRequestStore.consumeLiveLandLaunchRequest()
         _ = LiveLaunchRequestStore.consumeVoiceLaunchRequest()
+        NRIntentRequests.shared.clear()   // App Intent requests (workspace, Ask Stella draft)
         LiveLandBackgroundContinuation.shared.end(success: false)
         StellaArcDiscovery.shared.cancel()
         StellaBLEReader.shared.cancel()

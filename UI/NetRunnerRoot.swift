@@ -343,6 +343,12 @@ struct NetRunnerRoot: View {
             let rail = nav.chrome == .rail
             let stellaWidth = NRAdaptiveLayout.stellaWidth(total: nav.contentWidth, fraction: duo.stellaFraction,
                                                            textScale: textScale)
+            // App Intents records (Shortcuts read them while the app is closed).
+            let windowHeight: CGFloat = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let intentWindow = NRWindowGeometry(window: CGSize(width: window, height: windowHeight),
+                                                usableWidth: nav.usable, chrome: nav.chrome)
+            let intentWorkspace: NRWorkspace = NRWorkspaceNav.selected(
+                mode: mode, saved: duo.workspace, showQuickhack: showQuickhack, twoColumn: wide, phonePage: phonePage)
             // One view tree: the rail is an optional sibling placed before the columns, so the
             // columns (and Stella's single ContentView inside them) keep their place when a fold
             // switches the navigation chrome. Only the chrome changes; all state stays above it.
@@ -377,6 +383,10 @@ struct NetRunnerRoot: View {
                 navChrome = new
                 if !new.hasDrawer { showDrawer = false }   // no drawer beside the rail
             }
+            // App Intents (Shortcuts): what Get Window Configuration / Get Workspace State read
+            // while the app is closed, as last seen here (NRAppIntentModel.swift). No content.
+            .onChange(of: intentWindow, initial: true) { _, g in NRIntentState.recordWindow(g) }
+            .onChange(of: intentWorkspace, initial: true) { _, w in NRIntentState.recordWorkspace(w) }
             #if DEBUG || NR_DIAGNOSTICS
             // DUO-DIAG: temporary development read-out of the real window geometry.
             .overlay(alignment: .top) {
@@ -499,6 +509,10 @@ struct NetRunnerRoot: View {
             showModelSetup = true
             showSettings = true
         }
+        // App Intents: Open Workspace / Ask Stella, acted on only while unlocked (the request is
+        // held until unlock and cleared by Lock). Quickhacks off still shows the alert, never opens.
+        .onAppear { consumeIntentRequest() }
+        .onReceive(NotificationCenter.default.publisher(for: .nrIntentRequest)) { _ in consumeIntentRequest() }
         .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in
             // Nav defect 7: say why nothing opens when Quickhack mode is off.
             if quickhackEnabled { showQuickhack = true } else { showQuickhackOff = true }
@@ -851,6 +865,12 @@ struct NetRunnerRoot: View {
         }
         .accessibilityLabel("Switch screen")
         .accessibilityIdentifier("nav.switch")
+    }
+
+    /// A workspace an App Intent asked for (NRIntentRequests), as if chosen on the rail.
+    private func consumeIntentRequest() {
+        guard StellaAppLock.shared.unlocked, let item = NRIntentRequests.shared.consumeWorkspace() else { return }
+        perform(item)
     }
 
     /// Expanded tab / menu choice: closes Quickhacks (which stops its tools, as Close does).
