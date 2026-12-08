@@ -816,6 +816,12 @@ struct NetRunnerRoot: View {
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 32).onEnded { value in
                         let drag = value.translation
+                        // Folded, one-handed: a swipe from the leading edge opens the sidebar.
+                        if NRWorkspaceNav.edgeSwipeOpensSidebar(startX: value.startLocation.x, dx: drag.width,
+                                                                dy: drag.height, twoColumn: wide) {
+                            showDrawer = true
+                            return
+                        }
                         guard mode == .multi, !wide, phonePage == 0,
                               drag.width < -64, abs(drag.width) > abs(drag.height) * 1.5 else { return }
                         withAnimation(.easeOut(duration: 0.2)) { phonePage = 1 }
@@ -1167,26 +1173,33 @@ struct NetRunnerRoot: View {
                     .onTapGesture { showDrawer = false }
                     .transition(.opacity)
                 drawer.frame(width: 280).transition(.move(edge: .leading))
+                    // One-handed: swipe it back toward the edge to close.
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                        if value.translation.width < -60, abs(value.translation.width) > abs(value.translation.height) {
+                            showDrawer = false
+                        }
+                    })
             }
         }
         .animation(.easeOut(duration: 0.2), value: showDrawer)
     }
 
+    /// The expandable sidebar (folded: the compact navigation; unfolded: the rest of the menu).
+    /// All four workspaces sit low, in the thumb's reach, above Stop and Lock.
     private var drawer: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let selected = NRWorkspaceNav.selected(mode: mode, saved: duo.workspace, showQuickhack: showQuickhack,
+                                               twoColumn: isTwoColumn, phonePage: phonePage)
+        return VStack(alignment: .leading, spacing: 0) {
             Text("NETRUNNER")
                 .font(Theme.mono(13, weight: .semibold)).tracking(3)
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
-            row("Stella", on: mode == .stella) { setMode(.stella) }
-            Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
             row("New chat", on: false) {
                 setMode(.stella)
                 post(.nrNewSession)
             }
             row("History", on: false) { post(.nrOpenHistory) }
             row("Settings", on: false) { showSettings = true }
-            if quickhackEnabled { row("Quickhacks", on: false) { showQuickhack = true } }
             // Manual layout choice (Duo doc: manual selection and an accessible compact fallback).
             row("Layout: " + layoutOverride.title, on: false) {
                 let all = NRLayoutOverride.allCases
@@ -1198,7 +1211,16 @@ struct NetRunnerRoot: View {
             // DUO-DIAG: temporary development read-out.
             row("Layout diagnostics (dev)", on: showDiagnostics) { showDiagnostics.toggle() }
             #endif
-            Spacer()
+            Spacer(minLength: 12)
+            Text("WORKSPACES")
+                .font(Theme.mono(11, weight: .semibold)).tracking(2)
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.horizontal, 22).padding(.bottom, 4)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(NRWorkspaceNav.items, id: \.self) { item in
+                workspaceRow(item, on: item == selected)
+            }
+            Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
             row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }
                 .padding(.bottom, 12)
@@ -1220,6 +1242,36 @@ struct NetRunnerRoot: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
         .accessibilityIdentifier("drawer." + title)
+    }
+
+    private func workspaceRow(_ item: NRWorkspace, on: Bool) -> some View {
+        let off = item == .quickhack && !quickhackEnabled
+        return Button {
+            showDrawer = false
+            perform(item)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 17, weight: on ? .semibold : .regular))
+                    .frame(width: 24)
+                Text(item.title)
+                    .font(.system(size: 17, weight: on ? .semibold : .regular))
+                Spacer(minLength: 0)
+                if off {
+                    Text("OFF").font(Theme.mono(10, weight: .semibold)).tracking(1)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .foregroundStyle(on ? Theme.textPrimary : (off ? Theme.textTertiary : Theme.textSecondary))
+            .padding(.horizontal, 22).frame(height: 48)
+            .background(on ? Theme.accentSubtle : .clear)
+            .overlay(alignment: .leading) { Rectangle().fill(on ? Theme.accent : .clear).frame(width: 2) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(off ? "Off" : "")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier(item.drawerID)
     }
 
     private func post(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: nil) }
