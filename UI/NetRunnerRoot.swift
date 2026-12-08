@@ -201,10 +201,8 @@ struct NetRunnerRoot: View {
     @StateObject private var quickhackTools = NRQuickhackTools()
     @AppStorage(NRDuoLayoutState.overrideKey) private var layoutOverrideRaw = NRLayoutOverride.auto.rawValue
     @AppStorage(NRDuoDiagnostics.enabledKey) private var showDiagnostics = false   // DUO-DIAG
-    /// Unfolded sidebar: labelled (true) or the icon rail. Read back by NRSidebarStore (tested).
-    @AppStorage(NRSidebarStore.expandedKey) private var sidebarExpanded = true
-    /// The labelled sidebar slid over the columns from the rail or the header icons (transient).
-    @State private var sidebarOverlay = NRSidebarOverlay()
+    /// Phone navigation or the rail (R-DUO-3), mirrored from the root geometry for the drawer.
+    @State private var navChrome: NRNavChrome = .phone
 
     private var arcConfigured: Bool { !arcLAN.isEmpty || !arcTailnet.isEmpty }
 
@@ -330,61 +328,73 @@ struct NetRunnerRoot: View {
         GeometryReader { geo in
             // The layout follows the window's logical width (never the device idiom: the
             // foldable reports itself as an iPhone folded and unfolded).
-            // Compact / medium / expanded from the usable size inside the safe areas, the text
-            // size and each panel's minimum usable size (NRAdaptiveLayout).
-            // Breakpoints as at 3c50eff (full width). Unfolded, the workspaces take the form the
-            // remaining width allows: labelled sidebar, rail, or icons in Stella's header.
-            let layout = NRWorkspaceNav.layoutMode(width: geo.size.width, height: geo.size.height, textScale: textScale,
-                                                   previous: duo.mode, override: layoutOverride)
+            // R-DUO-3: the navigation follows the usable width only (the window minus the side
+            // safe-area insets; this GeometryReader already sits inside them, so geo.size.width is
+            // that width): the 3c50eff phone navigation below 480 pt, the 80 pt rail from 480 pt.
+            // Compact / medium / expanded content from the width the rail leaves, the text size
+            // and each panel's minimum usable size (NRAdaptiveLayout, 3c50eff breakpoints).
+            let window = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            let nav = NRWorkspaceNav.resolve(window: window, height: geo.size.height,
+                                             leadingInset: geo.safeAreaInsets.leading,
+                                             trailingInset: geo.safeAreaInsets.trailing,
+                                             textScale: textScale, previous: duo.mode, override: layoutOverride)
+            let layout = nav.mode
             let wide = layout.twoColumn
-            let form = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
-                                                  expandedPreferred: sidebarExpanded)
-            let labelledFits = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
-                                                          expandedPreferred: true) == .labelled
-            let sidebar = form.width(textScale: textScale)
-            let columns = NRWorkspaceNav.contentWidth(total: geo.size.width, sidebar: sidebar)
-            let stellaWidth = NRAdaptiveLayout.stellaWidth(total: columns, fraction: duo.stellaFraction,
+            let rail = nav.chrome == .rail
+            let stellaWidth = NRAdaptiveLayout.stellaWidth(total: nav.contentWidth, fraction: duo.stellaFraction,
                                                            textScale: textScale)
-            // The sidebar is added before the columns, so the columns (and Stella's single
-            // ContentView inside them) keep their place in the view tree across a fold.
+            // One view tree: the rail is an optional sibling placed before the columns, so the
+            // columns (and Stella's single ContentView inside them) keep their place when a fold
+            // switches the navigation chrome. Only the chrome changes; all state stays above it.
             HStack(spacing: 0) {
-                if wide && (form == .rail || form == .labelled) {
-                    workspaceSidebar(width: sidebar, form: form, labelledFits: labelledFits)
+                if rail {
+                    navigationRail(twoColumn: wide)
                 }
                 VStack(spacing: 0) {
-                    if wide {
-                        expandedBar(stellaWidth: stellaWidth, headerIcons: form == .header)
+                    if rail {
+                        if wide {
+                            expandedBar(stellaWidth: stellaWidth, rail: true)
+                        } else {
+                            railBar()
+                        }
+                    } else if wide {
+                        expandedBar(stellaWidth: stellaWidth, rail: false)
                     } else if mode != .stella {
                         workBar(wide: false)
                     }
                     GeometryReader { workspaceArea in
                         content(width: workspaceArea.size.width, height: workspaceArea.size.height, wide: wide,
-                                stellaWidth: stellaWidth, total: columns)
+                                stellaWidth: stellaWidth, total: nav.contentWidth)
                     }
                 }
             }
+            // Phone: Stella's own header (menu button + Switch screen) when she is the one page.
+            // Beside the rail the rail is the navigation, so her header stays hidden.
+            .environment(\.nrShowsChatHeader, mode == .stella && !wide && !rail)
             .background(Theme.bg.ignoresSafeArea())
-            // The over-the-columns sidebar floats above everything here: it reserves no width,
-            // so the layout, the columns and Stella's view never change when it opens or closes.
-            .overlay(alignment: .leading) { sidebarOverlayView(total: geo.size.width, form: form) }
-            .onChange(of: layout, initial: true) { old, new in
-                duo.noteMode(new)
-                sidebarOverlay.handle(.layoutChanged(old, new), form: form)
+            .onChange(of: layout, initial: true) { _, new in duo.noteMode(new) }
+            .onChange(of: nav.chrome, initial: true) { _, new in
+                navChrome = new
+                if !new.hasDrawer { showDrawer = false }   // no drawer beside the rail
             }
-            .onChange(of: form) { _, new in sidebarOverlay.handle(.formChanged(new), form: new) }
             #if DEBUG || NR_DIAGNOSTICS
             // DUO-DIAG: temporary development read-out of the real window geometry.
             .overlay(alignment: .top) {
                 if showDiagnostics {
-                    let barHeight: CGFloat = wide || mode != .stella ? 48 : 0
+                    let barHeight: CGFloat = rail || wide || mode != .stella ? 48 : 0
                     NRDuoDiagnosticsPanel(
                         metrics: NRDuoMetrics(
                             content: geo.size, insets: geo.safeAreaInsets, mode: layout, override: layoutOverride,
-                            stellaWidth: wide ? stellaWidth : geo.size.width,
-                            workspace: CGSize(width: wide ? columns - stellaWidth - 1 : geo.size.width,
+                            stellaWidth: wide ? stellaWidth : nav.contentWidth,
+                            workspace: CGSize(width: wide ? nav.contentWidth - stellaWidth - 1 : nav.contentWidth,
                                               height: geo.size.height - barHeight),
                             terminalsShown: terminalsShown(wide: wide, height: geo.size.height - barHeight),
-                            terminalsWanted: duo.arrangement.count),
+                            terminalsWanted: duo.arrangement.count,
+                            navLine: NRWorkspaceNav.diagnosticsLine(
+                                nav, window: CGSize(width: window,
+                                                    height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom),
+                                top: geo.safeAreaInsets.top, leading: geo.safeAreaInsets.leading,
+                                bottom: geo.safeAreaInsets.bottom, trailing: geo.safeAreaInsets.trailing)),
                         switchCount: duo.switchCount)
                         .padding(.top, 56)
                 }
@@ -478,7 +488,9 @@ struct NetRunnerRoot: View {
                 await workspace.reloadObservationRuns()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenDrawer)) { _ in showDrawer = true }
+        .onReceive(NotificationCenter.default.publisher(for: .nrOpenDrawer)) { _ in
+            if navChrome.hasDrawer { showDrawer = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .nrSelectMode)) { note in
             guard StellaAppLock.shared.unlocked, let mode = note.object as? NRMode else { return }
             setMode(mode)
@@ -506,8 +518,6 @@ struct NetRunnerRoot: View {
             briefingRunID = id
             showObservationRuns = true
         }
-        // Expanded: the persistent bar above both columns replaces Stella's own header.
-        .environment(\.nrShowsChatHeader, mode == .stella && !isTwoColumn)
         #if DEBUG
         .task {
             await NRSnapshotTour.runIfRequested(
@@ -593,53 +603,43 @@ struct NetRunnerRoot: View {
 
     // MARK: Expanded (unfolded / landscape) navigation
 
-    /// One persistent bar over both columns: Stella's title above Stella, the workspace's title
-    /// and its controls above the workspace. The workspaces themselves are in the sidebar.
-    /// `headerIcons`: two columns at their minimum leave no room for the rail, so the menu
-    /// button and the four workspace icons sit in Stella's header (4 x 44 pt fit her 340 pt).
-    private func expandedBar(stellaWidth: CGFloat, headerIcons: Bool) -> some View {
+    /// One persistent bar over both columns: Stella's title above Stella, the workspaces as
+    /// always-visible tabs above the workspace (phone navigation, 3c50eff). Beside the rail
+    /// (R-DUO-3): no menu button and no tabs; the workspace's title, its controls and More.
+    private func expandedBar(stellaWidth: CGFloat, rail: Bool) -> some View {
         let current = workspaceMode(expanded: true)
         return HStack(spacing: 0) {
             HStack(spacing: 2) {
-                if headerIcons {
+                if !rail {
                     iconButton("line.3.horizontal", "Open navigation") { showDrawer = true }
                 }
                 Text("Stella")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .padding(.leading, headerIcons ? 0 : 14)
+                    .padding(.leading, rail ? 14 : 0)
                 Spacer(minLength: 4)
-                if headerIcons {
-                    let selected = NRWorkspaceNav.selected(mode: mode, saved: duo.workspace, showQuickhack: showQuickhack,
-                                                           twoColumn: true, phonePage: phonePage)
-                    HStack(spacing: 0) {
-                        ForEach(NRWorkspaceNav.items, id: \.self) { item in
-                            headerItem(item, selected: item == selected)
-                        }
-                        // Expandable sidebar: the labels slide over the columns.
-                        Button { expandSidebar(form: .header, labelledFits: false) } label: {
-                            Image(systemName: "sidebar.leading")
-                                .font(.system(size: 16)).foregroundStyle(Theme.textSecondary)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Expand sidebar")
-                        .accessibilityIdentifier("nav.sidebar.toggle")
-                    }
-                    .padding(.trailing, 4)
-                }
             }
             .frame(width: stellaWidth, alignment: .leading)
             Rectangle().fill(Theme.border).frame(width: 1)
-            Text(showQuickhack ? NRWorkspace.quickhack.title : current.title)
-                .font(Theme.mono(13, weight: .semibold)).tracking(1.5)
-                .foregroundStyle(Theme.textSecondary)
-                .textCase(.uppercase)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
+            if rail {
+                barTitle(showQuickhack ? NRWorkspace.quickhack.title : current.title)
+                Spacer(minLength: 4)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 2) {
+                        workspaceTab(NRMode.multi.title, symbol: "rectangle.split.1x2",
+                                     selected: !showQuickhack && current == .multi) { selectWorkspace(.multi) }
+                        workspaceTab(NRMode.map.title, symbol: "point.3.connected.trianglepath.dotted",
+                                     selected: !showQuickhack && current == .map) { selectWorkspace(.map) }
+                        if quickhackEnabled {
+                            workspaceTab("Quickhacks", symbol: "hexagon", selected: showQuickhack) { showQuickhack = true }
+                        }
+                        workspaceTab("Settings", symbol: "gearshape", selected: false) { showSettings = true }
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .scrollIndicators(.hidden)
+            }
             if current == .multi && !showQuickhack {
                 Menu {
                     Picker("Terminals", selection: terminalCount) {
@@ -660,136 +660,70 @@ struct NetRunnerRoot: View {
                 .accessibilityLabel("Number of terminals")
                 .accessibilityIdentifier("duo.terminalCount")
             }
-            switchScreenMenu
+            if rail { moreMenu } else { switchScreenMenu }
         }
         .padding(.trailing, 6)
         .frame(height: 48)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 
-    /// Unfolded: the persistent vertical sidebar (R-DUO-2). Permanent access to the four
-    /// workspaces; Stella stays on screen in her column, so her item is marked live, and the
-    /// selected item is the workspace beside her. Labelled, or the icon rail when the owner
-    /// collapses it or the window has no room for labels. Never a bottom bar.
-    /// `overlay`: the same sidebar slid over the columns (from the rail or the header icons).
-    private func workspaceSidebar(width: CGFloat, form: NRSidebarForm, labelledFits: Bool,
-                                  overlay: Bool = false) -> some View {
-        let labelled = width > NRWorkspaceNav.railWidth
+    // MARK: Navigation rail (R-DUO-3: unfolded / wide windows, usable width >= 480 pt)
+
+    /// Material 3 navigation rail: 80 pt, full height, persistent, on the leading edge. Exactly
+    /// the four workspaces, each icon above a one-line label. Not a drawer or a sidebar: nothing
+    /// expands. Quickhacks keep their gate: when off, the item says so and opens the existing
+    /// "Quickhacks are off" alert (Turn on / Not now).
+    private func navigationRail(twoColumn: Bool) -> some View {
         let selected = NRWorkspaceNav.selected(mode: mode, saved: duo.workspace, showQuickhack: showQuickhack,
-                                               twoColumn: true, phonePage: phonePage)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                iconButton("line.3.horizontal", "Open navigation") {
-                    closeSidebarOverlay()
-                    showDrawer = true
-                }
-                if labelled {
-                    Text("NETRUNNER")
-                        .font(Theme.mono(12, weight: .semibold)).tracking(2.5)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                }
+                                               twoColumn: twoColumn, phonePage: phonePage)
+        return VStack(spacing: 12) {
+            ForEach(NRWorkspaceNav.railItems, id: \.self) { item in
+                railItem(item, selected: item == selected, live: twoColumn && item == .stella && selected != .stella)
             }
-            .padding(.leading, labelled ? 6 : 10)
-            .frame(height: 48, alignment: .leading)
-            Rectangle().fill(Theme.border).frame(height: 1).padding(.bottom, 8)
-            ForEach(NRWorkspaceNav.items, id: \.self) { item in
-                sidebarItem(item, labelled: labelled, selected: item == selected,
-                            live: item == .stella && selected != .stella)
-            }
-            Spacer(minLength: 8)
-            sidebarButton(title: "Settings", symbol: "gearshape", labelled: labelled, id: "nav.tab.Settings") {
-                closeSidebarOverlay()
-                showSettings = true
-            }
-            // The rail always offers the labels (beside the columns where they fit, else over them).
-            if overlay {
-                sidebarButton(title: "Close sidebar", symbol: "sidebar.left", labelled: labelled,
-                              id: "nav.sidebar.toggle") { closeSidebarOverlay() }
-            } else if form == .labelled {
-                sidebarButton(title: "Collapse sidebar", symbol: "sidebar.left", labelled: labelled,
-                              id: "nav.sidebar.toggle") {
-                    withAnimation(.easeOut(duration: 0.2)) { sidebarExpanded = false }
-                }
-            } else {
-                sidebarButton(title: "Expand sidebar", symbol: "sidebar.leading", labelled: labelled,
-                              id: "nav.sidebar.toggle") { expandSidebar(form: form, labelledFits: labelledFits) }
-            }
+            Spacer(minLength: 0)
         }
-        .padding(.bottom, 8)
-        .frame(width: width, alignment: .leading)
+        .padding(.top, 12)
+        .frame(width: NRWorkspaceNav.navRailWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.bgElevated.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspaces")
-        .accessibilityIdentifier(overlay ? "nav.sidebar.overlay" : "nav.sidebar")
+        .accessibilityIdentifier("nav.rail")
     }
 
-    private func expandSidebar(form: NRSidebarForm, labelledFits: Bool) {
-        switch NRWorkspaceNav.expandAction(form: form, labelledFits: labelledFits) {
-        case .persist:
-            withAnimation(.easeOut(duration: 0.2)) { sidebarExpanded = true }
-        case .overlay:
-            sidebarOverlay.handle(.open, form: form)
-        }
-    }
-
-    private func closeSidebarOverlay() { sidebarOverlay.handle(.select, form: .rail) }
-
-    /// The labelled sidebar over the columns: a dimmed backdrop closes it on an outside tap;
-    /// accessibility-modal, and the VoiceOver escape gesture closes it.
-    private func sidebarOverlayView(total: CGFloat, form: NRSidebarForm) -> some View {
-        ZStack(alignment: .leading) {
-            if sidebarOverlay.isOpen {
-                Color.black.opacity(0.45).ignoresSafeArea()
-                    .onTapGesture { sidebarOverlay.handle(.outsideTap, form: form) }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                workspaceSidebar(width: NRSidebarOverlay.width(total: total, textScale: textScale), form: form,
-                                 labelledFits: false, overlay: true)
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityAction(.escape) { sidebarOverlay.handle(.escape, form: form) }
-                    .transition(.move(edge: .leading))
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: sidebarOverlay.isOpen)
-    }
-
-    private func sidebarItem(_ item: NRWorkspace, labelled: Bool, selected: Bool, live: Bool) -> some View {
+    private func railItem(_ item: NRWorkspace, selected: Bool, live: Bool) -> some View {
         let off = item == .quickhack && !quickhackEnabled
+        let target = NRWorkspaceNav.railItemTarget
         return Button { perform(item) } label: {
-            HStack(spacing: 12) {
+            VStack(spacing: 4) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 17, weight: selected ? .semibold : .regular))
-                    .frame(width: 24)
+                    .font(.system(size: 18, weight: selected ? .semibold : .regular))
+                    .frame(width: 56, height: 32)
+                    // Material 3 active indicator behind the selected icon.
+                    .background(selected ? Theme.accentSubtle : .clear, in: Capsule())
                     .overlay(alignment: .topTrailing) {
-                        // Stella is always on screen beside the workspace: a live mark, not a selection.
-                        if live { Circle().fill(Theme.cyan).frame(width: 6, height: 6).offset(x: 4, y: -2) }
+                        // Stella stays on screen beside the workspace: a live mark, not a selection.
+                        if live { Circle().fill(Theme.cyan).frame(width: 6, height: 6).offset(x: -8, y: 4) }
+                        if off {
+                            Text("OFF").font(Theme.mono(8, weight: .semibold))
+                                .foregroundStyle(Theme.textTertiary)
+                                .offset(x: 2, y: -2)
+                        }
                     }
-                if labelled {
-                    Text(item.title)
-                        .font(.system(size: 15, weight: selected ? .semibold : .regular))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    if off {
-                        Text("OFF").font(Theme.mono(10, weight: .semibold)).tracking(1)
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                }
+                Text(item.title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(NRWorkspaceNav.railLabelMinScale)
             }
             .foregroundStyle(selected ? Theme.textPrimary : (off ? Theme.textTertiary : Theme.textSecondary))
-            .padding(.leading, labelled ? 16 : 0)
-            .padding(.trailing, labelled ? 12 : 0)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: labelled ? .leading : .center)
-            .background(selected ? Theme.accentSubtle : .clear)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(selected ? Theme.accent : .clear).frame(width: 2)
-            }
+            .padding(.horizontal, 4)
+            .frame(width: NRWorkspaceNav.navRailWidth)
+            .frame(minHeight: target)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .frame(minWidth: target, minHeight: target)
         .accessibilityLabel(item.title)
         .accessibilityValue(off ? "Off" : (live ? "On screen" : ""))
         .accessibilityHint(off ? "Quickhack mode is off" : "")
@@ -797,54 +731,8 @@ struct NetRunnerRoot: View {
         .accessibilityIdentifier(item.tabID)
     }
 
-    /// A workspace icon in Stella's header (the narrowest two-column form).
-    private func headerItem(_ item: NRWorkspace, selected: Bool) -> some View {
-        let off = item == .quickhack && !quickhackEnabled
-        let live = item == .stella && !selected
-        return Button { perform(item) } label: {
-            Image(systemName: item.symbol)
-                .font(.system(size: 16, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Theme.textPrimary : (off ? Theme.textTertiary : Theme.textSecondary))
-                .frame(width: 44, height: 44)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(selected ? Theme.accent : .clear).frame(width: 20, height: 2).offset(y: -6)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if live { Circle().fill(Theme.cyan).frame(width: 6, height: 6).offset(x: -10, y: 10) }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.title)
-        .accessibilityValue(off ? "Off" : (live ? "On screen" : ""))
-        .accessibilityHint(off ? "Quickhack mode is off" : "")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(item.tabID)
-    }
-
-    private func sidebarButton(title: String, symbol: String, labelled: Bool, id: String,
-                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 17)).frame(width: 24)
-                if labelled {
-                    Text(title).font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                }
-            }
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.leading, labelled ? 16 : 0)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: labelled ? .leading : .center)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier(id)
-    }
-
-    /// A workspace chosen in the sidebar (unfolded) or the drawer (folded).
+    /// A workspace chosen on the rail.
     private func perform(_ item: NRWorkspace) {
-        closeSidebarOverlay()   // a selection closes the over-the-columns sidebar
         switch NRWorkspaceNav.action(for: item, quickhackEnabled: quickhackEnabled) {
         case let .select(m, closesQuickhack):
             if closesQuickhack { selectWorkspace(m) } else { setMode(m) }
@@ -853,6 +741,94 @@ struct NetRunnerRoot: View {
         case .quickhackOff:
             showQuickhackOff = true   // the existing "Quickhacks are off" alert: never opens them
         }
+    }
+
+    /// One column beside the rail: the page's title and its controls (the rail is the navigation).
+    private func railBar() -> some View {
+        let title = showQuickhack ? NRWorkspace.quickhack.title
+            : (mode == .stella || phonePage == 0 ? NRMode.stella.title : mode.title)
+        return HStack(spacing: 2) {
+            barTitle(title)
+            Spacer()
+            if mode == .multi && phonePage == 1 {
+                Menu {
+                    Picker("Columns", selection: terminalCount) {
+                        ForEach(NRTerminalArrangement.countRange, id: \.self) { Text("\($0) columns").tag($0) }
+                    }
+                } label: {
+                    Image(systemName: "square.split.2x1")
+                        .font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Number of columns")
+            }
+            moreMenu
+        }
+        .padding(.leading, 14).padding(.trailing, 6)
+        .frame(height: 48)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+
+    private func barTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Beside the rail, the drawer's actions that are not workspaces (New chat, History,
+    /// Settings, Layout, diagnostics, Stop active work, Lock) sit in one menu in the bar.
+    private var moreMenu: some View {
+        Menu {
+            Button("New chat") { setMode(.stella); post(.nrNewSession) }
+                .accessibilityIdentifier("more.New chat")
+            Button("History") { post(.nrOpenHistory) }
+                .accessibilityIdentifier("more.History")
+            Button("Settings") { showSettings = true }
+                .accessibilityIdentifier("more.Settings")
+            Button("Layout: " + layoutOverride.title) { cycleLayoutOverride() }
+                .accessibilityHint("Switches between automatic, compact, medium and expanded layout")
+            #if DEBUG || NR_DIAGNOSTICS
+            // DUO-DIAG: temporary development read-out.
+            Button(showDiagnostics ? "Hide layout diagnostics (dev)" : "Layout diagnostics (dev)") { showDiagnostics.toggle() }
+            #endif
+            Divider()
+            Button("Stop active work") { stopActiveWork() }
+                .accessibilityIdentifier("more.Stop active work")
+            Button("Lock") { StellaAppLock.shared.lock() }
+                .accessibilityIdentifier("more.Lock")
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 17)).foregroundStyle(Theme.textSecondary)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("nav.more")
+    }
+
+    private func cycleLayoutOverride() {
+        let all = NRLayoutOverride.allCases
+        let next = all[((all.firstIndex(of: layoutOverride) ?? 0) + 1) % all.count]
+        layoutOverrideRaw = next.rawValue
+    }
+
+    private func workspaceTab(_ title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("nav.tab." + title)
     }
 
     /// The same "Switch screen" menu as the compact bars (screens by id, Quickhacks).
@@ -920,13 +896,6 @@ struct NetRunnerRoot: View {
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 32).onEnded { value in
                         let drag = value.translation
-                        // Folded, one-handed: a swipe from the leading edge opens the sidebar.
-                        if NRWorkspaceNav.edgeSwipeOpensSidebar(startX: value.startLocation.x, dx: drag.width,
-                                                                dy: drag.height, velocityX: value.velocity.width,
-                                                                twoColumn: wide) {
-                            showDrawer = true
-                            return
-                        }
                         guard mode == .multi, !wide, phonePage == 0,
                               drag.width < -64, abs(drag.width) > abs(drag.height) * 1.5 else { return }
                         withAnimation(.easeOut(duration: 0.2)) { phonePage = 1 }
@@ -937,17 +906,6 @@ struct NetRunnerRoot: View {
                     stellaDivider(width: stellaWidth, total: total)
                 }
                 workspaceView(mode: current, width: wide ? max(0, width - chatWidth - 1) : width, height: height, wide: wide)
-                    // Folded Multi-Terminal / Cyberdeck pages: a flick from the leading edge opens
-                    // the sidebar there too (one-handed). Simultaneous and pass-through: it acts
-                    // only on a fast swipe starting within 16 pt of the edge, so taps, text
-                    // selection, map pans and Board scrolls work as before. Off when unfolded.
-                    .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { value in
-                        if NRWorkspaceNav.edgeSwipeOpensSidebar(
-                            startX: value.startLocation.x, dx: value.translation.width, dy: value.translation.height,
-                            velocityX: value.velocity.width, twoColumn: wide, edge: NRWorkspaceNav.pageEdgeWidth) {
-                            showDrawer = true
-                        }
-                    }, including: wide ? .subviews : .all)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1289,33 +1247,26 @@ struct NetRunnerRoot: View {
                     .onTapGesture { showDrawer = false }
                     .transition(.opacity)
                 drawer.frame(width: 280).transition(.move(edge: .leading))
-                    // One-handed: swipe it back toward the edge to close.
-                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
-                        if value.translation.width < -60, abs(value.translation.width) > abs(value.translation.height) {
-                            showDrawer = false
-                        }
-                    })
             }
         }
         .animation(.easeOut(duration: 0.2), value: showDrawer)
     }
 
-    /// The expandable sidebar (folded: the compact navigation; unfolded: the rest of the menu).
-    /// All four workspaces sit low, in the thumb's reach, above Stop and Lock.
     private var drawer: some View {
-        let selected = NRWorkspaceNav.selected(mode: mode, saved: duo.workspace, showQuickhack: showQuickhack,
-                                               twoColumn: isTwoColumn, phonePage: phonePage)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("NETRUNNER")
                 .font(Theme.mono(13, weight: .semibold)).tracking(3)
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
+            row("Stella", on: mode == .stella) { setMode(.stella) }
+            Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
             row("New chat", on: false) {
                 setMode(.stella)
                 post(.nrNewSession)
             }
             row("History", on: false) { post(.nrOpenHistory) }
             row("Settings", on: false) { showSettings = true }
+            if quickhackEnabled { row("Quickhacks", on: false) { showQuickhack = true } }
             // Manual layout choice (Duo doc: manual selection and an accessible compact fallback).
             row("Layout: " + layoutOverride.title, on: false) {
                 let all = NRLayoutOverride.allCases
@@ -1327,16 +1278,7 @@ struct NetRunnerRoot: View {
             // DUO-DIAG: temporary development read-out.
             row("Layout diagnostics (dev)", on: showDiagnostics) { showDiagnostics.toggle() }
             #endif
-            Spacer(minLength: 12)
-            Text("WORKSPACES")
-                .font(Theme.mono(11, weight: .semibold)).tracking(2)
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.horizontal, 22).padding(.bottom, 4)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(NRWorkspaceNav.items, id: \.self) { item in
-                workspaceRow(item, on: item == selected)
-            }
-            Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
+            Spacer()
             row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }
                 .padding(.bottom, 12)
@@ -1358,36 +1300,6 @@ struct NetRunnerRoot: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
         .accessibilityIdentifier("drawer." + title)
-    }
-
-    private func workspaceRow(_ item: NRWorkspace, on: Bool) -> some View {
-        let off = item == .quickhack && !quickhackEnabled
-        return Button {
-            showDrawer = false
-            perform(item)
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 17, weight: on ? .semibold : .regular))
-                    .frame(width: 24)
-                Text(item.title)
-                    .font(.system(size: 17, weight: on ? .semibold : .regular))
-                Spacer(minLength: 0)
-                if off {
-                    Text("OFF").font(Theme.mono(10, weight: .semibold)).tracking(1)
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            .foregroundStyle(on ? Theme.textPrimary : (off ? Theme.textTertiary : Theme.textSecondary))
-            .padding(.horizontal, 22).frame(height: 48)
-            .background(on ? Theme.accentSubtle : .clear)
-            .overlay(alignment: .leading) { Rectangle().fill(on ? Theme.accent : .clear).frame(width: 2) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(off ? "Off" : "")
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier(item.drawerID)
     }
 
     private func post(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: nil) }
@@ -1640,6 +1552,7 @@ struct NRSettingsView: View {
     let openDestination: (Notification.Name) -> Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("netrunner.quickhack.enabled") private var quickhackEnabled = false
+    @AppStorage(NRDuoDiagnostics.enabledKey) private var showDiagnostics = false   // DUO-DIAG
     @State private var authMessage = ""
 
     var body: some View {
@@ -1676,6 +1589,14 @@ struct NRSettingsView: View {
                 } footer: {
                     Text(authMessage.isEmpty ? "Adds tools for networks and devices you own or are authorized to test. Off by default." : authMessage)
                 }
+                #if DEBUG || NR_DIAGNOSTICS
+                // DUO-DIAG: window, safe-area insets, usable width and "nav: phone | rail".
+                Section {
+                    Toggle("Layout diagnostics (dev)", isOn: $showDiagnostics).tint(Theme.accent)
+                } header: {
+                    Text("Development")
+                }
+                #endif
             }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
