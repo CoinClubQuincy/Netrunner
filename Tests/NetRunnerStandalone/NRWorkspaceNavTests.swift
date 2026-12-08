@@ -1,9 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// R-DUO-2 navigation model (founder standard, 2026-12-08): the four workspaces, what each
-/// selection does, which item is on screen, the sidebar width inside the layout breakpoints and
-/// the saved sidebar state. Compiled with UI/NRAdaptiveLayout.swift and UI/NRWorkspaceNav.swift.
+/// Navigation model (R-DUO-2, corrected by founder ruling R-DUO-3, 2026-12-08): the four
+/// workspaces, what each selection does, which item is on screen, phone navigation vs. the
+/// navigation rail, and the content breakpoints after the rail. Compiled with
+/// UI/NRAdaptiveLayout.swift and UI/NRWorkspaceNav.swift.
 @main
 enum NRWorkspaceNavTests {
     nonisolated(unsafe) static var passed = 0
@@ -19,10 +20,6 @@ enum NRWorkspaceNavTests {
         actions()
         selection()
         breakpoints()
-        sidebarWidths()
-        persistence()
-        edgeSwipe()
-        overlay()
         railRule()
         railChrome()
         print("NRWorkspaceNav: \(passed) checks passed")
@@ -41,8 +38,6 @@ enum NRWorkspaceNavTests {
         check(NRWorkspace.quickhack.tabID == "nav.tab.Quickhacks", "Quickhacks tab id unchanged")
         check(NRWorkspace.stella.drawerID == "drawer.Stella", "Stella drawer id unchanged")
         check(NRWorkspace.quickhack.drawerID == "drawer.Quickhacks", "Quickhacks drawer id unchanged")
-        check(NRWorkspace.multi.drawerID == "drawer.Multi-Terminal" && NRWorkspace.cyberdeck.drawerID == "drawer.Cyberdeck",
-              "the compact sidebar lists Multi-Terminal and Cyberdeck too")
         // Screen modes and workspaces correspond one to one; Quickhacks is not a screen mode.
         check(NRWorkspace.stella.mode == .stella && NRWorkspace.multi.mode == .multi && NRWorkspace.cyberdeck.mode == .map,
               "workspace -> screen mode")
@@ -103,11 +98,10 @@ enum NRWorkspaceNavTests {
         }
     }
 
-    // MARK: Breakpoints unchanged from 3c50eff; the sidebar form follows the remaining width
+    // MARK: Content breakpoints unchanged from 3c50eff (R-DUO-3 applies them after the rail)
 
     static func breakpoints() {
-        let rail = NRWorkspaceNav.railWidth
-        check(rail >= 44 + 8, "rail keeps a 44 pt touch target")
+        check(NRWorkspaceNav.navRailWidth >= 44 + 8, "rail keeps a 44 pt touch target")
         // The layout mode is decided from the full width exactly as before (NRAdaptiveLayout).
         var same = true
         for w in stride(from: CGFloat(300), through: 1600, by: 1) {
@@ -128,166 +122,6 @@ enum NRWorkspaceNavTests {
         check(mode(879) == .medium && mode(880) == .expanded, "expanded from 880 pt (unchanged)")
         check(NRWorkspaceNav.layoutMode(width: 660, height: 900, previous: .medium) == .medium
               && NRWorkspaceNav.layoutMode(width: 659, height: 900, previous: .medium) == .compact, "exit at 660 pt (unchanged)")
-    }
-
-    static func sidebarWidths() {
-        let rail = NRWorkspaceNav.railWidth
-        let full = NRWorkspaceNav.sidebarExpandedWidth
-        check(full > rail, "the open sidebar is wider than the rail")
-        func form(_ w: CGFloat, open: Bool = true, prev: NRLayoutMode? = nil, scale: CGFloat = 1) -> (NRLayoutMode, NRSidebarForm) {
-            let m = NRWorkspaceNav.layoutMode(width: w, height: 900, textScale: scale, previous: prev)
-            return (m, NRWorkspaceNav.sidebarForm(total: w, mode: m, textScale: scale, expandedPreferred: open))
-        }
-        // The reviewer's widths (6.1-inch phone landscape ~734, iPad mini portrait 744).
-        let expected: [(CGFloat, NRLayoutMode, NRSidebarForm)] = [
-            (699, .compact, .none),
-            (700, .medium, .header), (734, .medium, .header), (744, .medium, .header),
-            (745, .medium, .rail), (764, .medium, .rail), (868, .medium, .rail), (869, .medium, .labelled),
-            (880, .expanded, .header), (924, .expanded, .header), (925, .expanded, .rail), (944, .expanded, .rail),
-            (1048, .expanded, .rail), (1049, .expanded, .labelled),
-        ]
-        for (w, m, f) in expected {
-            let got: (NRLayoutMode, NRSidebarForm) = form(w)
-            let ok: Bool = got.0 == m && got.1 == f
-            let label: String = "\(Int(w)) pt: \(m) with \(f) (got \(got.0) \(got.1))"
-            check(ok, label)
-        }
-        check(form(1200, open: false).1 == .rail, "owner collapsed it: rail")
-        check(form(734, open: false).1 == .header, "collapsed and no room for the rail: header icons")
-        check(form(660, prev: .medium).1 == .header, "hysteresis edge: header icons, columns keep their size")
-        check(NRWorkspaceNav.sidebarForm(total: 2000, mode: .compact, expandedPreferred: true) == .none,
-              "folded: no permanent sidebar (expandable drawer instead)")
-        check(NRSidebarForm.labelled.width(textScale: 1) == full && NRSidebarForm.rail.width(textScale: 1) == rail
-              && NRSidebarForm.header.width(textScale: 1) == 0 && NRSidebarForm.none.width(textScale: 1) == 0, "form widths")
-        check(NRSidebarForm.labelled.width(textScale: 1.4) == full * 1.4, "the labelled sidebar grows with the text")
-        // Header form: four 44 pt workspace icons fit in Stella's narrowest column beside her title.
-        check(NRWorkspaceNav.headerIconsWidth == 5 * 44, "four 44 pt workspace icons and the expand control")
-        check(44 + NRWorkspaceNav.headerIconsWidth + 56 <= NRAdaptiveLayout.stellaMinWidth,
-              "menu button, Stella's title, the icons and the expand control fit her 340 pt column")
-        check(NRSidebarForm.header.showsWorkspaces && NRSidebarForm.rail.showsWorkspaces && NRSidebarForm.labelled.showsWorkspaces
-              && !NRSidebarForm.none.showsWorkspaces, "every two-column form shows the four workspaces")
-
-        // Sweep: columns always keep their minimum; the form never shrinks as the width grows
-        // within one mode (no flapping), and is a pure function of width + mode.
-        var bad: [String] = []
-        let rank: [NRSidebarForm: Int] = [.none: 0, .header: 1, .rail: 2, .labelled: 3]
-        for prefs in [false, true] {
-            for prev in [NRLayoutMode?.none, .medium, .expanded] {
-                var last: (NRLayoutMode, Int)?
-                for total in stride(from: CGFloat(600), through: 1600, by: 1) {
-                    let (m, f) = form(total, open: prefs, prev: prev)
-                    if m == .compact { if f != .none { bad.append("compact \(total)") }; continue }
-                    let content = total - f.width(textScale: 1)
-                    let need = m == .expanded ? NRAdaptiveLayout.expandedMinWidth() : NRAdaptiveLayout.twoColumnMinWidth()
-                    if f != .header && content < need { bad.append("columns squeezed \(total)") }
-                    if f == .none { bad.append("two columns without workspaces \(total)") }
-                    if let l = last, l.0 == m, rank[f]! < l.1 { bad.append("form shrank \(total)") }
-                    if form(total, open: prefs, prev: prev).1 != f { bad.append("not deterministic \(total)") }
-                    last = (m, rank[f]!)
-                }
-            }
-        }
-        check(bad.isEmpty, "600-1600 pt sweep: columns keep their minimum, no flapping " + bad.prefix(3).joined(separator: ", "))
-        check(NRWorkspaceNav.contentWidth(total: 1000, sidebar: rail) == 1000 - rail, "content is what the sidebar leaves")
-        check(NRWorkspaceNav.contentWidth(total: 10, sidebar: 64) == 0, "content width never negative")
-    }
-
-    // MARK: Saved sidebar state
-
-    static func persistence() {
-        let suite = "nr.sidebar.tests." + UUID().uuidString
-        guard let defaults = UserDefaults(suiteName: suite) else { check(false, "test defaults"); return }
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = NRSidebarStore(defaults: defaults)
-        check(store.expanded() == true, "first launch: labelled sidebar")
-        store.save(expanded: false)
-        check(NRSidebarStore(defaults: defaults).expanded() == false, "collapsed rail survives a relaunch")
-        store.save(expanded: true)
-        check(NRSidebarStore(defaults: defaults).expanded() == true, "open sidebar survives a relaunch")
-        defaults.set("garbage", forKey: NRSidebarStore.expandedKey)
-        check(NRSidebarStore(defaults: defaults).expanded() == true, "unreadable value: default")
-        check(NRSidebarStore.expandedKey.hasPrefix("nr.duo."), "kept with the other Duo layout preferences")
-    }
-
-    // MARK: One-handed compact: swipe from the leading edge opens the sidebar
-
-    static func edgeSwipe() {
-        func opens(_ x: CGFloat, _ dx: CGFloat, _ dy: CGFloat, v: CGFloat = 900, two: Bool = false) -> Bool {
-            NRWorkspaceNav.edgeSwipeOpensSidebar(startX: x, dx: dx, dy: dy, velocityX: v, twoColumn: two)
-        }
-        check(opens(8, 90, 10), "edge swipe opens the compact sidebar")
-        check(!opens(80, 90, 10), "a swipe away from the edge does not")
-        check(!opens(8, 30, 0), "a short drag does not")
-        check(!opens(8, 90, 80), "a vertical scroll does not")
-        check(!opens(8, -90, 0), "a leftward swipe does not")
-        check(!opens(8, 90, 0, two: true), "unfolded: the sidebar is already there")
-        check(!opens(8, 90, 0, v: 120), "a slow drag (text selection) does not")
-        check(opens(8, 90, 0, v: NRWorkspaceNav.edgeSwipeMinVelocity), "a flick at the minimum speed does")
-        // Folded Multi-Terminal / Cyberdeck: a simultaneous page gesture that only acts on a
-        // flick starting within 16 pt of the edge; everything else passes through.
-        func page(_ x: CGFloat, _ dx: CGFloat, _ dy: CGFloat, v: CGFloat = 900) -> Bool {
-            NRWorkspaceNav.edgeSwipeOpensSidebar(startX: x, dx: dx, dy: dy, velocityX: v, twoColumn: false,
-                                                 edge: NRWorkspaceNav.pageEdgeWidth)
-        }
-        check(NRWorkspaceNav.pageEdgeWidth == 16, "workspace pages: 16 pt edge")
-        check(page(10, 90, 5), "workspace page: an edge flick opens the sidebar")
-        check(!page(20, 90, 5), "workspace page: a flick starting 20 pt in is the page's own drag")
-        check(!page(4, 0, 0, v: 0), "workspace page: a tap at the edge passes through")
-        check(!page(4, 90, 0, v: 150), "workspace page: a slow pan or selection from the edge passes through")
-        check(!page(4, 20, 120), "workspace page: a board scroll from the edge passes through")
-        check(!page(4, -90, 0), "workspace page: a leftward map pan passes through")
-    }
-
-    // MARK: Expandable sidebar over the columns (rail and header forms)
-
-    static func overlay() {
-        // Offered wherever the labels are not shown permanently.
-        check(NRSidebarOverlay.canOffer(.rail) && NRSidebarOverlay.canOffer(.header), "rail and header icons offer the labelled sidebar")
-        check(!NRSidebarOverlay.canOffer(.labelled) && !NRSidebarOverlay.canOffer(.none), "not when labels show, nor folded")
-        // The expand control keeps the owner's choice where the labels fit, else slides them over.
-        check(NRWorkspaceNav.expandAction(form: .rail, labelledFits: true) == .persist, "room for labels: keep them open")
-        check(NRWorkspaceNav.expandAction(form: .rail, labelledFits: false) == .overlay, "no room: slide the labels over the columns")
-        check(NRWorkspaceNav.expandAction(form: .header, labelledFits: false) == .overlay, "header icons: slide the labels over")
-
-        var o = NRSidebarOverlay()
-        check(!o.isOpen, "closed at first")
-        o.handle(.open, form: .labelled)
-        check(!o.isOpen, "never opens where the labels already show")
-        let closers: [(NRSidebarOverlay.Event, String)] = [
-            (NRSidebarOverlay.Event.select, "a selection"), (NRSidebarOverlay.Event.outsideTap, "an outside tap"),
-            (NRSidebarOverlay.Event.escape, "VoiceOver escape"),
-            (NRSidebarOverlay.Event.layoutChanged(.medium, .expanded), "a layout-class change"),
-            (NRSidebarOverlay.Event.layoutChanged(.medium, .compact), "a fold"),
-        ]
-        for (event, label) in closers {
-            o = NRSidebarOverlay()
-            o.handle(.open, form: .rail)
-            check(o.isOpen, "opens from the rail before \(label)")
-            o.handle(event, form: .rail)
-            check(!o.isOpen, "closes on \(label)")
-        }
-        o = NRSidebarOverlay()
-        o.handle(.open, form: .header)
-        o.handle(.layoutChanged(.medium, .medium), form: .header)
-        check(o.isOpen, "a resize inside the same layout keeps it open")
-        o.handle(.formChanged(.rail), form: .rail)
-        check(o.isOpen, "header -> rail keeps it open")
-        o.handle(.formChanged(.labelled), form: .labelled)
-        check(!o.isOpen, "closes once the labels show permanently")
-        o.handle(.toggle, form: .header)
-        check(o.isOpen, "toggle opens")
-        o.handle(.toggle, form: .header)
-        check(!o.isOpen, "toggle closes")
-        // It floats over the columns: their widths and Stella's column do not change.
-        for total: CGFloat in [700, 734, 820, 868, 924] {
-            let w = NRSidebarOverlay.width(total: total, textScale: 1)
-            check(w == NRWorkspaceNav.sidebarExpandedWidth && w < total, "overlay width at \(Int(total)) pt")
-            let m = NRWorkspaceNav.layoutMode(width: total, height: 900, previous: nil)
-            let f = NRWorkspaceNav.sidebarForm(total: total, mode: m, expandedPreferred: true)
-            let reserved: CGFloat = f.width(textScale: 1) + NRSidebarOverlay.reservedWidth
-            check(reserved == f.width(textScale: 1) && f != .labelled, "the overlay reserves no width at \(Int(total)) pt")
-        }
-        check(NRSidebarOverlay.width(total: 150, textScale: 1.6) == 150, "never wider than the window")
     }
 
     // MARK: R-DUO-3: phone navigation below 480 pt of usable width, the navigation rail from 480 pt
