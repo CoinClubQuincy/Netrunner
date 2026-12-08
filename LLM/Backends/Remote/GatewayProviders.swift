@@ -740,11 +740,10 @@ struct LocalCLIProvider: GatewayProvider {
         process.terminationHandler = { _ in semaphore.signal() }
         try process.run()
 
-        if semaphore.wait(timeout: .now() + 300) == .timedOut {
+        do { try waitForExit(process, semaphore, timeout: 300) } catch {
             outputPipe.fileHandleForReading.readabilityHandler = nil
             errorPipe.fileHandleForReading.readabilityHandler = nil
-            process.terminate()
-            throw GatewayProviderError.timeout
+            throw error
         }
 
         outputPipe.fileHandleForReading.readabilityHandler = nil
@@ -867,6 +866,17 @@ struct LocalCLIProvider: GatewayProvider {
         return nil
     }
 
+    /// Waits for a child process to exit. Terminates it when the timeout passes or when the
+    /// calling task is cancelled (review M3, 12-07: revoking a device must stop its in-flight
+    /// work, and a CLI run used to keep going for up to 300 s after its request was cancelled).
+    static func waitForExit(_ process: Process, _ exited: DispatchSemaphore, timeout: TimeInterval) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while exited.wait(timeout: .now() + 0.1) == .timedOut {
+            if Task.isCancelled { process.terminate(); throw CancellationError() }
+            if Date() >= deadline { process.terminate(); throw GatewayProviderError.timeout }
+        }
+    }
+
     private static func runExecutable(_ path: String, arguments: [String], timeout: TimeInterval) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
@@ -903,11 +913,10 @@ struct LocalCLIProvider: GatewayProvider {
         process.terminationHandler = { _ in semaphore.signal() }
         try process.run()
 
-        if semaphore.wait(timeout: .now() + timeout) == .timedOut {
+        do { try waitForExit(process, semaphore, timeout: timeout) } catch {
             outputPipe.fileHandleForReading.readabilityHandler = nil
             errorPipe.fileHandleForReading.readabilityHandler = nil
-            process.terminate()
-            throw GatewayProviderError.timeout
+            throw error
         }
 
         outputPipe.fileHandleForReading.readabilityHandler = nil

@@ -54,7 +54,11 @@ struct GatewayCredentials: Sendable {
 }
 
 enum GatewayClientError: Error, LocalizedError, Equatable {
-    /// The paired Mac refused this device in a sealed, authenticated answer: pair again.
+    /// The paired Mac said, in a sealed answer only it could produce, that this device was
+    /// revoked (`GatewayChannel.revokedCode`) or its credential expired (`expiredCode`). The one
+    /// answer that ends a pairing.
+    case revoked(String)
+    /// The paired Mac refused this request in a sealed, authenticated answer. The pairing stands.
     case rejected(Int, String)
     /// Something at the Mac's address refused in an UNSEALED reply. It did not prove it is the
     /// paired Mac (a router, printer or attacker can send this), so it must never delete a pairing.
@@ -66,12 +70,42 @@ enum GatewayClientError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        case .revoked(let code):
+            return code == GatewayChannel.expiredCode
+                ? "This phone's pairing with the Mac expired. Forget the Mac and pair again."
+                : "The Mac removed this phone. Forget the Mac and pair again."
         case .rejected(let code, let message): return "The Mac refused this device (\(code)): \(message)"
         case .refusedUnverified(let code, _): return "Something at the Mac's address refused this device (\(code)), but it could not prove it is your Mac"
         case .unreachable(let detail): return "The Mac is unreachable: \(detail)"
         case .untrusted(let detail): return "The answer did not come from the paired Mac: \(detail)"
         case .pairing(let detail): return "Pairing failed: \(detail)"
         }
+    }
+
+    /// Whether this error lets the device delete its pairing: only the Mac's sealed revoked or
+    /// expired answer. Unsealed refusals (H2), other sealed refusals and transport failures keep it.
+    var endsPairing: Bool {
+        if case .revoked = self { return true }
+        return false
+    }
+
+    /// The sealed answer's code when it is one that ends a pairing (inner status 401 only).
+    static func endingCode(status: Int, body: Data) -> String? {
+        guard status == 401,
+              let code = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["code"] as? String,
+              code == GatewayChannel.revokedCode || code == GatewayChannel.expiredCode else { return nil }
+        return code
+    }
+
+    /// A sealed stream event `data: {"error":{"code":"device.revoked",...}}`: the Mac stopped this
+    /// run because the device was revoked while it ran.
+    static func endingCode(event: Data) -> String? {
+        let prefix = Data("data: ".utf8)
+        guard event.starts(with: prefix),
+              let json = try? JSONSerialization.jsonObject(with: event.dropFirst(prefix.count)) as? [String: Any],
+              let error = json["error"] as? [String: Any], let code = error["code"] as? String,
+              code == GatewayChannel.revokedCode else { return nil }
+        return code
     }
 }
 
@@ -155,8 +189,9 @@ final class GatewayClient: @unchecked Sendable {
               let head = try? JSONDecoder().decode(GatewayChannel.ResponseHead.self, from: first) else {
             throw GatewayClientError.untrusted("missing response head")
         }
-        return GatewayResponse(status: head.status, contentType: head.contentType,
-                               body: frames.dropFirst().reduce(Data(), +))
+        let body = frames.dropFirst().reduce(Data(), +)
+        if let code = GatewayClientError.endingCode(status: head.status, body: body) { throw GatewayClientError.revoked(code) }
+        return GatewayResponse(status: head.status, contentType: head.contentType, body: body)
     }
 
     /// One sealed request whose response body arrives in frames (chat streams). Each element
@@ -188,6 +223,7 @@ final class GatewayClient: @unchecked Sendable {
                                 }
                                 head = parsed
                             } else if head?.status == 200 {
+                                if let code = GatewayClientError.endingCode(event: frame) { throw GatewayClientError.revoked(code) }
                                 if !frame.isEmpty { continuation.yield(frame) }
                             } else {
                                 errorBody.append(frame)
@@ -210,6 +246,9 @@ final class GatewayClient: @unchecked Sendable {
                         throw GatewayClientError.untrusted("\(error)")
                     }
                     if let head, head.status != 200 {
+                        if let code = GatewayClientError.endingCode(status: head.status, body: errorBody) {
+                            throw GatewayClientError.revoked(code)
+                        }
                         let message = ((try? JSONSerialization.jsonObject(with: errorBody) as? [String: Any])?["error"] as? String) ?? ""
                         throw GatewayClientError.rejected(head.status, message)
                     }
@@ -223,12 +262,18 @@ final class GatewayClient: @unchecked Sendable {
     }
 
     /// Confirms that the paired Mac answers at `root` and still accepts this device.
+    /// A 200 that names another Mac or device is not a confirmation: it throws `.untrusted`.
+    /// (It used to throw `.rejected(200, "")`, which the phone's pairing check read as verified;
+    /// found by the Desktop channel port, 12-07.)
     func hello() async throws -> [String: Any] {
         let response = try await send("GET", "/v1/hello")
-        guard response.status == 200, let json = response.json,
+        guard response.status == 200 else {
+            throw GatewayClientError.rejected(response.status, (response.json?["error"] as? String) ?? "")
+        }
+        guard let json = response.json,
               json["mac_id"] as? String == credentials.macID,
               json["device_id"] as? String == credentials.deviceID else {
-            throw GatewayClientError.rejected(response.status, (response.json?["error"] as? String) ?? "")
+            throw GatewayClientError.untrusted("the hello names another Mac or device")
         }
         if let expires = (json["expires_at"] as? NSNumber)?.doubleValue {
             credentials.expiresAt = Date(timeIntervalSince1970: expires)

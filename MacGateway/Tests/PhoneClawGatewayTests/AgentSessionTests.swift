@@ -128,6 +128,57 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertFalse(plain.text.contains(#""content":"agent"#), "plain chat never reaches the governed agent")
     }
 
+    /// A stand-in agent that works for 20 s, then leaves a marker. Stopping it must kill it.
+    private func slowAgent(_ dir: String) throws -> (path: String, marker: String) {
+        let script = dir + "/slow-agent", marker = dir + "/finished"
+        try "#!/bin/sh\nsleep 20\necho done > '\(marker)'\n".write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        return (script, marker)
+    }
+
+    /// M3 (review 12-07): a cancelled agent run (its device was revoked) stops at once, whether
+    /// the cancel lands while it runs or before it starts, and never ends with [DONE].
+    func testCancellingAnAgentRunStopsItsProcessAndNeverReadsAsComplete() async throws {
+        for cancelBeforeStart in [false, true] {
+            let root = tempDir("agent-cancel"); defer { try? FileManager.default.removeItem(atPath: root) }
+            let agent = try slowAgent(root)
+            let provider = CodexSessionProvider(id: "codex", command: agent.path, policy: AgentSessionPolicy(allowedRoots: [root]),
+                                                dialect: CodexAgentDialect())
+            let box = Box()
+            let request = body("Plan it", workdir: root + "/repo")
+            let began = Date()
+            let run = Task { try await provider.chat(model: "codex-agent", body: request) { box.append($0) } }
+            if cancelBeforeStart { run.cancel() } else {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                run.cancel()
+            }
+            var threw = false
+            do { try await run.value } catch { threw = true }
+            XCTAssertLessThan(Date().timeIntervalSince(began), 5, "stopped promptly (cancel before start: \(cancelBeforeStart))")
+            XCTAssertTrue(threw, "a stopped run reports that it was stopped (cancel before start: \(cancelBeforeStart))")
+            XCTAssertFalse(box.text.contains("[DONE]"), "a stopped run never reads as complete")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: agent.marker), "the agent process did not run on")
+        }
+    }
+
+    /// M3: the CLI providers' blocking wait ends the child process when its task is cancelled.
+    func testCLIWaitTerminatesTheProcessWhenCancelled() async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["20"]
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        try process.run()
+        let began = Date()
+        let wait = Task { try LocalCLIProvider.waitForExit(process, exited, timeout: 300) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        wait.cancel()
+        do { try await wait.value; XCTFail("a cancelled wait returned normally") } catch is CancellationError {}
+        XCTAssertLessThan(Date().timeIntervalSince(began), 3)
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationReason, .uncaughtSignal, "the child was terminated")
+    }
+
     func testPolicyLinesAreNotModelNames() {
         XCTAssertTrue(["/p", "build:/p", "allow:swift test"].allSatisfy(AgentSessionPolicy.isPolicyLine))
         XCTAssertFalse(["gpt-5", "o3", "build", "allow"].contains(where: AgentSessionPolicy.isPolicyLine))
