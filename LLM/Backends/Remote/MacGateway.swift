@@ -396,6 +396,9 @@ final class MacGateway: @unchecked Sendable {
     /// Pairing starts in any 10 minutes: per peer key, and for everyone together (M4). One peer
     /// can no longer use up the whole budget or hold the only pairing slot.
     static let pairingAttemptsPerPeer = 5
+    /// All addresses of one IPv6 /64 together. Higher than per peer because every link-local
+    /// device shares fe80::/64.
+    static let pairingAttemptsPerPrefix = 15
     static let pairingAttemptsPerTenMinutes = 30
     /// Pairings waiting for their reveal at once, at most one per peer key (M4).
     static let maxPendingPairings = 8
@@ -688,14 +691,18 @@ final class MacGateway: @unchecked Sendable {
         // attempt budget, so one LAN peer can no longer hold the only slot or spend everyone's.
         pairingAttempts.removeAll { now.timeIntervalSince($0.at) > 600 }
         pendings = pendings.filter { now.timeIntervalSince($0.value.created) < Self.pairingWindow }
-        if let mine = pendings.values.first(where: { !Set($0.keys).isDisjoint(with: keys) }) {
+        // One waiting attempt per address (keys[0]); a /64 only shares the attempt budget.
+        if let mine = pendings.values.first(where: { $0.keys.first == keys.first }) {
             guard !mine.finishing else {
                 lock.unlock(); sendStatus(conn, 429, "This device's pairing is waiting for the owner"); return
             }
             pendings[mine.id] = nil   // a peer starting again replaces its own attempt
         }
-        let byPeer = pairingAttempts.filter { !Set($0.keys).isDisjoint(with: keys) }.count
-        guard byPeer < Self.pairingAttemptsPerPeer, pairingAttempts.count < Self.pairingAttemptsPerTenMinutes else {
+        let withinBudget = keys.allSatisfy { key in
+            let used = pairingAttempts.filter { $0.keys.contains(key) }.count
+            return used < (key.hasPrefix("v6/64:") ? Self.pairingAttemptsPerPrefix : Self.pairingAttemptsPerPeer)
+        }
+        guard withinBudget, pairingAttempts.count < Self.pairingAttemptsPerTenMinutes else {
             lock.unlock(); sendStatus(conn, 429, "Too many pairing attempts; try again later"); return
         }
         guard pendings.count < Self.maxPendingPairings else {
@@ -977,7 +984,7 @@ final class MacGateway: @unchecked Sendable {
 
     /// Routes by the model's provider prefix; no prefix means the default provider.
     ///
-    /// Authorization is not a one-time check at the door (review M3, 12-07). The provider run is
+    /// The device's right to this run is not checked once at the door (review M3, 12-07). The provider run is
     /// registered under the device, `revoke` cancels it (the provider then stops its HTTP stream
     /// or terminates its process), and every line is re-checked against the device's
     /// authorization under the gateway lock, so once `revoke` returns nothing more of that run
@@ -1086,7 +1093,7 @@ final class MacGateway: @unchecked Sendable {
         if let idx = paired.firstIndex(where: { $0.id == deviceID }) {
             let firstUseOfCurrentKey = viaCurrentKey && paired[idx].currentKeyUsed != true
             if firstUseOfCurrentKey { paired[idx].currentKeyUsed = true }
-            if firstUseOfCurrentKey || (paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) ?? true) {
+            if firstUseOfCurrentKey || (paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) != false) {
                 paired[idx].lastSeenAt = now
                 // Last-seen alone is not security-relevant; the first use of a rotated key is (M1).
                 persistPairedLocked(bump: firstUseOfCurrentKey)

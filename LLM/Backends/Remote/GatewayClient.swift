@@ -262,12 +262,18 @@ final class GatewayClient: @unchecked Sendable {
     }
 
     /// Confirms that the paired Mac answers at `root` and still accepts this device.
+    /// A 200 that names another Mac or device is not a confirmation: it throws `.untrusted`.
+    /// (It used to throw `.rejected(200, "")`, which the phone's pairing check read as verified;
+    /// found by the Desktop channel port, 12-07.)
     func hello() async throws -> [String: Any] {
         let response = try await send("GET", "/v1/hello")
-        guard response.status == 200, let json = response.json,
+        guard response.status == 200 else {
+            throw GatewayClientError.rejected(response.status, (response.json?["error"] as? String) ?? "")
+        }
+        guard let json = response.json,
               json["mac_id"] as? String == credentials.macID,
               json["device_id"] as? String == credentials.deviceID else {
-            throw GatewayClientError.rejected(response.status, (response.json?["error"] as? String) ?? "")
+            throw GatewayClientError.untrusted("the hello names another Mac or device")
         }
         if let expires = (json["expires_at"] as? NSNumber)?.doubleValue {
             credentials.expiresAt = Date(timeIntervalSince1970: expires)

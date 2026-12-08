@@ -2,6 +2,43 @@ import XCTest
 import CryptoKit
 @testable import PhoneClawGateway
 
+/// Stands in for the paired Mac without a network: opens each sealed request with the Mac's key
+/// and answers a sealed 200 hello naming whatever ids the test sets.
+private final class FakeMac: URLProtocol {
+    static var identity = P256.KeyAgreement.PrivateKey()
+    static var deviceKey = P256.KeyAgreement.PrivateKey().publicKey
+    static var macID = "", deviceID = "", answerMacID = "", answerDeviceID = ""
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var body = request.httpBody ?? Data()
+        if body.isEmpty, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable { let n = stream.read(&chunk, maxLength: chunk.count); if n <= 0 { break }; body.append(chunk, count: n) }
+        }
+        do {
+            let opened = try GatewayChannel.open(body, macKey: Self.identity, deviceKey: Self.deviceKey,
+                                                 macID: Self.macID, deviceID: Self.deviceID)
+            var sealer = GatewayChannel.FrameSealer(key: opened.responseKey)
+            var out = try sealer.seal(JSONEncoder().encode(GatewayChannel.ResponseHead(status: 200, contentType: "application/json")))
+            out += try sealer.seal(JSONSerialization.data(withJSONObject: [
+                "mac_id": Self.answerMacID, "device_id": Self.answerDeviceID,
+                "expires_at": Int64(Date().addingTimeInterval(3600).timeIntervalSince1970)]))
+            out += try sealer.seal(Data(), final: true)
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                                                   headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: out)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
 /// GatewayChannel v1 against a real gateway on loopback: pairing with a compared code, sealed
 /// requests, framed streams, replay refusal, rotation, expiry and revocation. The phone shows
 /// "Paired" only after a sealed request succeeds, so these pin the answers that relies on.
@@ -36,6 +73,19 @@ final class PairingVerificationTests: XCTestCase {
                 lock.lock(); _cancelled = true; lock.unlock()
                 throw error
             }
+        }
+    }
+
+    /// Counts the runs that reach it (unauthorized-execution checks).
+    private final class Counting: GatewayProvider, @unchecked Sendable {
+        let id = "count"
+        private let lock = NSLock()
+        private var _runs = 0
+        var runs: Int { lock.lock(); defer { lock.unlock() }; return _runs }
+        func health() async -> GatewayProviderHealth { GatewayProviderHealth(reachable: true, models: ["m1"], detail: nil) }
+        func chat(model: String, body: Data, yield: @Sendable @escaping (String) -> Void) async throws {
+            lock.lock(); _runs += 1; lock.unlock()
+            yield("data: ran\n\n")
         }
     }
 
@@ -169,6 +219,130 @@ final class PairingVerificationTests: XCTestCase {
         XCTAssertLessThan(slow.produced, 100)
         XCTAssertEqual(Array(frames.dropFirst(framesAtRevoke)), [], "nothing of the run reaches the device after revoke")
         XCTAssertFalse(frames.contains { $0.contains("[DONE]") }, "a stopped run never reads as complete")
+    }
+
+    /// Desktop-port finding (12-07): a sealed 200 hello that names another Mac or another device
+    /// is not a confirmation. It used to surface as `.rejected(200, "")`, which the phone's
+    /// pairing check mapped to `.verified`.
+    func testAHelloNamingAnotherMacOrDeviceIsNotAConfirmation() async throws {
+        let device = P256.KeyAgreement.PrivateKey()
+        FakeMac.identity = identity
+        FakeMac.deviceKey = device.publicKey
+        FakeMac.macID = macID; FakeMac.deviceID = "device-1"
+        let creds = GatewayCredentials(macID: macID, deviceID: "device-1", macPublicKey: identity.publicKey,
+                                       deviceKey: device, expiresAt: Date().addingTimeInterval(3600))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeMac.self]
+        let session = URLSession(configuration: config)
+        let base = URL(string: "http://fake-mac.invalid:1")!
+        func hello() async -> String {
+            do { _ = try await GatewayClient(root: base, credentials: creds, session: session).hello(); return "verified" }
+            catch { return String(describing: error) }
+        }
+        FakeMac.answerMacID = macID; FakeMac.answerDeviceID = "device-1"
+        let matching = await hello()
+        XCTAssertEqual(matching, "verified", "control: the right ids confirm")
+        FakeMac.answerMacID = "another-mac"
+        let otherMac = await hello()
+        XCTAssertTrue(otherMac.hasPrefix("untrusted("), "another Mac's id is untrusted, never a 200 refusal: \(otherMac)")
+        FakeMac.answerMacID = macID; FakeMac.answerDeviceID = "device-2"
+        let otherDevice = await hello()
+        XCTAssertTrue(otherDevice.hasPrefix("untrusted("), "another device's id is untrusted: \(otherDevice)")
+    }
+
+    /// R-SEC-NR-1 unauthorized execution: no device the Mac does not currently accept (stranger,
+    /// revoked, expired, a replay) ever starts a provider run.
+    func testUnauthorizedDevicesNeverReachAProvider() async throws {
+        let counting = Counting()
+        var gw = try await started(gateway(providers: [Echo(), counting]))
+        let creds = try await pair()
+        let body = try JSONSerialization.data(withJSONObject: ["model": "count/m1", "messages": [["role": "user", "content": "x"]]])
+        func run(_ c: GatewayCredentials) async -> String {
+            do { for try await _ in GatewayClient(root: root, credentials: c).stream("POST", "/v1/chat/completions", body: body) {}; return "ran" }
+            catch { return String(describing: error) }
+        }
+        let allowed = await run(creds)
+        XCTAssertEqual(allowed, "ran"); XCTAssertEqual(counting.runs, 1, "control: the paired device runs")
+
+        let stranger = GatewayCredentials(macID: macID, deviceID: creds.deviceID, macPublicKey: identity.publicKey,
+                                          deviceKey: P256.KeyAgreement.PrivateKey(), expiresAt: Date().addingTimeInterval(3600))
+        _ = await run(stranger)
+        // A captured sealed chat request replayed byte for byte.
+        let sealed = try GatewayChannel.seal(GatewayChannel.makeEnvelope(method: "POST", path: "/v1/chat/completions", body: body),
+                                             macKey: identity.publicKey, deviceKey: creds.deviceKey, macID: macID, deviceID: creds.deviceID)
+        let headers = ["X-NetRunner-Device": creds.deviceID]
+        _ = await plain("POST", "v1/sealed", body: sealed.wire, headers: headers)
+        let runsAfterFirstUse = counting.runs
+        _ = await plain("POST", "v1/sealed", body: sealed.wire, headers: headers)
+        XCTAssertEqual(counting.runs, runsAfterFirstUse, "a replayed request runs nothing")
+
+        gw.stop(); setExpiry(Date().addingTimeInterval(-1)); gw = try await started(gateway(providers: [Echo(), counting]))
+        let expired = await run(creds)
+        XCTAssertNotEqual(expired, "ran", "an expired credential runs nothing")
+        gw.stop(); setExpiry(Date().addingTimeInterval(3600)); gw = try await started(gateway(providers: [Echo(), counting]))
+        defer { gw.stop() }
+        gw.revoke(deviceID: creds.deviceID)
+        let revoked = await run(creds)
+        XCTAssertNotEqual(revoked, "ran", "a revoked device runs nothing")
+        XCTAssertEqual(counting.runs, runsAfterFirstUse, "stranger, replay, expired and revoked: no provider run")
+    }
+
+    /// R-SEC-NR-1 concurrent requests: one device's concurrent sealed requests are each answered
+    /// once, and revoking it stops every one of its running streams, not just one.
+    func testConcurrentRequestsAndRevocationOfAllRuns() async throws {
+        let slow = Slow()
+        let gw = try await started(gateway(providers: [Echo(), slow]))
+        defer { gw.stop() }
+        let creds = try await pair()
+        let ids = await withTaskGroup(of: String?.self) { group -> [String] in
+            for _ in 0..<8 {
+                group.addTask { [root] in
+                    (try? await GatewayClient(root: root, credentials: creds).hello())?["device_id"] as? String
+                }
+            }
+            var out: [String] = []
+            for await id in group { if let id { out.append(id) } }
+            return out
+        }
+        XCTAssertEqual(ids, Array(repeating: creds.deviceID, count: 8), "eight concurrent hellos, eight answers")
+
+        let body = try JSONSerialization.data(withJSONObject: ["model": "slow/m1", "messages": [["role": "user", "content": "go"]]])
+        let began = Date()
+        let ends = await withTaskGroup(of: String.self) { group -> [String] in
+            for _ in 0..<3 {
+                group.addTask { [root] in
+                    do { for try await _ in GatewayClient(root: root, credentials: creds).stream("POST", "/v1/chat/completions", body: body) {}
+                         return "finished" }
+                    catch { return String(describing: error) }
+                }
+            }
+            group.addTask { try? await Task.sleep(nanoseconds: 400_000_000); gw.revoke(deviceID: creds.deviceID); return "revoked" }
+            var out: [String] = []
+            for await e in group { out.append(e) }
+            return out
+        }
+        XCTAssertEqual(ends.filter { $0 == "revoked" }.count, 1)
+        XCTAssertEqual(ends.filter { $0 == revokedOutcome }.count, 3, "every running stream ends with the sealed revoked answer: \(ends)")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 3, "none ran to its end")
+    }
+
+    /// R-SEC-NR-1 interrupted pairing: a pairing that is started and abandoned, or whose gateway
+    /// restarts before the reveal, saves nothing and blocks nobody.
+    func testInterruptedPairingSavesNothing() async throws {
+        var gw = try await started(gateway())
+        let abandoned = try await GatewayPairing.begin(root: root, deviceName: "Abandoned")
+        gw.stop()
+        gw = try await started(gateway())
+        defer { gw.stop() }
+        var finishError = ""
+        do { _ = try await abandoned.finish() } catch { finishError = String(describing: error) }
+        XCTAssertTrue(finishError.contains("pairing"), "a reveal after a restart is refused: \(finishError)")
+        XCTAssertTrue(gw.pairedDevicesSnapshot().isEmpty, "nothing was saved")
+        XCTAssertEqual(owner.asked.count, 0, "and the owner was never asked")
+        _ = try await GatewayPairing.begin(root: root, deviceName: "Left open")   // never finished
+        let next = try await pair("Next")
+        let nextAnswer = await outcome(next)
+        XCTAssertEqual(nextAnswer, "verified", "an attempt left open does not block the next pairing")
     }
 
     /// Sealed revocation (12-07 verification of fb9b964): a revoked device is told so in a

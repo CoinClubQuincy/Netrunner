@@ -345,19 +345,16 @@ final class LANConnectionManager {
             return .verified
         } catch let error as GatewayClientError where error.endsPairing {
             return .rejected
-        } catch GatewayClientError.rejected(let code, _) {
-            return pairCheck(statusCode: code)
+        } catch GatewayClientError.rejected {
+            // A sealed refusal other than revoked/expired (clock skew, a rate limit, an older
+            // gateway) keeps the pairing. Only a hello that returned normally is `.verified`:
+            // no error, whatever status it carries, ever reads as verified.
+            return .unreachable
         } catch GatewayClientError.refusedUnverified {
             return .refusedUnverified
         } catch {
             return .unreachable
         }
-    }
-
-    /// A sealed refusal other than revoked/expired (clock skew, a rate limit, an older gateway)
-    /// keeps the pairing: only `GatewayClientError.revoked` ends it (12-07 hardening).
-    static func pairCheck(statusCode code: Int) -> PairCheck {
-        code == 200 ? .verified : .unreachable
     }
 
     /// Verifies a saved binding; a binding the gateway rejects (or a pre-v1 token) is removed so
