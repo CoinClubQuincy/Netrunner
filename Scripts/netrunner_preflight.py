@@ -374,6 +374,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # App Intents slice 1 (local only): state reading, result shaping, Quickhacks off, unknown state.
+        with tempfile.TemporaryDirectory(prefix="netrunner-intent-tests-") as tmp:
+            binary = Path(tmp) / "intent-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6", "-parse-as-library", str(root / "UI/NRAdaptiveLayout.swift"),
+                                     str(root / "UI/NRWorkspaceNav.swift"), str(root / "UI/NRAppIntentModel.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NRAppIntentModelTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Executive, continuity and authority contracts have separate executable entry points.
         with tempfile.TemporaryDirectory(prefix="stella-integration-tests-") as tmp:
             ledger = ["Tools/StellaAuthorityLedger.swift"]
