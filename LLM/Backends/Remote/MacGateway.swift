@@ -30,6 +30,13 @@ struct GatewayHTTPRequest {
 
     static let maxHeaderBytes = 16 * 1024
     static let maxBodyBytes = 8 * 1024 * 1024
+    /// Pairing and every other unsealed request carry a few hundred bytes (review M5).
+    static let maxSmallBodyBytes = 16 * 1024
+
+    /// Body limit by route: only a sealed request may be large; everything else is small.
+    static func maxBody(method: String, path: String) -> Int {
+        (method == "POST" && path == "/v1/sealed") ? maxBodyBytes : maxSmallBodyBytes
+    }
 
     enum Problem: Equatable { case headerTooLarge, bodyTooLarge, chunked, malformed }
 
@@ -39,7 +46,8 @@ struct GatewayHTTPRequest {
         return request
     }
 
-    enum Scan { case incomplete, complete(GatewayHTTPRequest) }
+    /// `awaitingBody`: the header is complete and valid; this many body bytes are declared.
+    enum Scan { case incomplete, awaitingBody(Int), complete(GatewayHTTPRequest) }
 
     /// Like `parse`, but reports a request that can never be accepted.
     static func scan(_ buffer: Data) throws -> Scan {
@@ -71,9 +79,11 @@ struct GatewayHTTPRequest {
         let bodyStart = headerEnd.upperBound
         let lengthText = headers["content-length"] ?? "0"
         guard let contentLength = Int(lengthText), contentLength >= 0 else { throw ProblemError(problem: .malformed) }
-        guard contentLength <= maxBodyBytes else { throw ProblemError(problem: .bodyTooLarge) }
+        guard contentLength <= maxBody(method: String(parts[0]), path: String(parts[1])) else {
+            throw ProblemError(problem: .bodyTooLarge)
+        }
         let available = buffer.distance(from: bodyStart, to: buffer.endIndex)
-        guard available >= contentLength else { return .incomplete }
+        guard available >= contentLength else { return .awaitingBody(contentLength) }
         let body = contentLength > 0
             ? buffer.subdata(in: bodyStart..<buffer.index(bodyStart, offsetBy: contentLength))
             : Data()
@@ -348,6 +358,21 @@ enum GatewayPeerPolicy {
         }
     }
 
+    /// Keys a peer is counted under for connection and pairing limits (review M5: keyed on the
+    /// address text alone, a peer could rotate IPv6 addresses inside its /64 to escape them).
+    /// IPv4 and IPv4-mapped addresses count by address; IPv6 by address and by its /64.
+    static func limitKeys(_ peerText: String) -> [String] {
+        let bare = peerText.split(separator: "%").first.map(String.init) ?? peerText
+        if let v4 = IPv4Address(bare) { return ["v4:\(v4)"] }
+        guard let v6 = IPv6Address(bare) else { return ["name:\(bare)"] }
+        let b = [UInt8](v6.rawValue)
+        if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff {
+            return ["v4:\(b[12]).\(b[13]).\(b[14]).\(b[15])"]
+        }
+        let prefix = stride(from: 0, to: 8, by: 2).map { String(format: "%02x%02x", b[$0], b[$0 + 1]) }.joined(separator: ":")
+        return ["v6:\(GatewayChannel.hex(b))", "v6/64:\(prefix)"]
+    }
+
     /// A device name as shown to the owner: printable, single line, at most 64 characters.
     static func sanitizedName(_ raw: String?) -> String {
         let scalars = (raw ?? "").unicodeScalars.filter {
@@ -364,9 +389,18 @@ enum GatewayPeerPolicy {
 final class MacGateway: @unchecked Sendable {
     static let maxConnections = 64
     static let maxConnectionsPerPeer = 16
+    /// All addresses of one IPv6 /64 together (M5).
+    static let maxConnectionsPerPrefix = 32
     static let receiveDeadline: TimeInterval = 30
     static let pairingWindow: TimeInterval = 120
-    static let pairingAttemptsPerTenMinutes = 10
+    /// Pairing starts in any 10 minutes: per peer key, and for everyone together (M4). One peer
+    /// can no longer use up the whole budget or hold the only pairing slot.
+    static let pairingAttemptsPerPeer = 5
+    static let pairingAttemptsPerTenMinutes = 30
+    /// Pairings waiting for their reveal at once, at most one per peer key (M4).
+    static let maxPendingPairings = 8
+    /// Body bytes declared by requests not yet authenticated, all connections together (M5).
+    static let preAuthBodyBudget = 64 * 1024 * 1024
 
     let port: UInt16
     let macID: String
@@ -395,8 +429,11 @@ final class MacGateway: @unchecked Sendable {
     private let replay: GatewayChannel.ReplayGuard
     private var connectionsByPeer: [String: Int] = [:]
     private var connectionCount = 0
-    private var pending: PendingPairing?
-    private var pairingAttempts: [Date] = []
+    private var pendings: [String: PendingPairing] = [:]   // by pairing id
+    private var pairingAttempts: [(at: Date, keys: [String])] = []
+    /// True while the owner is being asked about a pairing: one prompt at a time (M4).
+    private var prompting = false
+    private let budget = PreAuthBudget(limit: MacGateway.preAuthBodyBudget)
     private var stopped = false
     /// Provider work running for each device (chat and agent turns), so revoking a device can
     /// stop it (review M3, 12-07).
@@ -408,6 +445,7 @@ final class MacGateway: @unchecked Sendable {
         let commitment: String
         let macNonce: Data
         let peer: String
+        let keys: [String]
         let created: Date
         var finishing = false
     }
@@ -522,7 +560,7 @@ final class MacGateway: @unchecked Sendable {
     private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 
     func stop() {
-        lock.lock(); stopped = true; pending = nil; lock.unlock()
+        lock.lock(); stopped = true; pendings = [:]; lock.unlock()
         listener?.cancel(); listener = nil
     }
 
@@ -534,24 +572,34 @@ final class MacGateway: @unchecked Sendable {
         func markDone() -> Bool { lock.lock(); defer { lock.unlock() }; let was = done; done = true; return !was }
     }
 
+    private static func limit(forKey key: String) -> Int {
+        key.hasPrefix("v6/64:") ? maxConnectionsPerPrefix : maxConnectionsPerPeer
+    }
+
     private func accept(_ conn: NWConnection) {
         let (host, peer) = GatewayPeerPolicy.describe(conn.endpoint)
         guard allowPeer(host) else { conn.cancel(); return }
+        let keys = GatewayPeerPolicy.limitKeys(peer)
         lock.lock()
-        let admitted = connectionCount < Self.maxConnections && (connectionsByPeer[peer] ?? 0) < Self.maxConnectionsPerPeer
-        if admitted { connectionCount += 1; connectionsByPeer[peer, default: 0] += 1 }
+        let admitted = connectionCount < Self.maxConnections
+            && keys.allSatisfy { (connectionsByPeer[$0] ?? 0) < Self.limit(forKey: $0) }
+        if admitted { connectionCount += 1; keys.forEach { connectionsByPeer[$0, default: 0] += 1 } }
         lock.unlock()
         guard admitted else { conn.cancel(); return }
 
         let released = ConnectionState()
+        let reservation = PreAuthBudget.Reservation(budget)
         conn.stateUpdateHandler = { [weak self] state in
             switch state {
             case .cancelled, .failed:
+                reservation.release()
                 guard released.markDone(), let self else { return }
                 self.lock.lock()
                 self.connectionCount -= 1
-                let left = (self.connectionsByPeer[peer] ?? 1) - 1
-                self.connectionsByPeer[peer] = left > 0 ? left : nil
+                for key in keys {
+                    let left = (self.connectionsByPeer[key] ?? 1) - 1
+                    self.connectionsByPeer[key] = left > 0 ? left : nil
+                }
                 self.lock.unlock()
             default: break
             }
@@ -561,22 +609,33 @@ final class MacGateway: @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + Self.receiveDeadline) {
             if received.markDone() { conn.cancel() }
         }
-        receive(conn, buffer: Data(), peer: peer, received: received)
+        receive(conn, buffer: ReceiveBuffer(), peer: peer, received: received, reservation: reservation)
     }
 
-    private func receive(_ conn: NWConnection, buffer: Data, peer: String, received: ConnectionState) {
+    /// Grows in place (M5: the buffer used to be copied whole on every receive).
+    private final class ReceiveBuffer: @unchecked Sendable { var data = Data() }
+
+    private func receive(_ conn: NWConnection, buffer: ReceiveBuffer, peer: String, received: ConnectionState,
+                         reservation: PreAuthBudget.Reservation) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else { conn.cancel(); return }
-            var buf = buffer
-            if let data, !data.isEmpty { buf.append(data) }
+            if let data, !data.isEmpty { buffer.data.append(data) }
             do {
-                switch try GatewayHTTPRequest.scan(buf) {
+                switch try GatewayHTTPRequest.scan(buffer.data) {
                 case .complete(let req):
+                    reservation.release()
                     guard received.markDone() else { return }   // deadline already fired
                     Task { await self.route(req, peer: peer, conn: conn) }
+                case .awaitingBody(let declared):
+                    // A large unauthenticated body must fit the shared budget (M5).
+                    guard reservation.hold(declared) else {
+                        guard received.markDone() else { return }
+                        self.sendStatus(conn, 503, "Gateway busy; try again"); return
+                    }
+                    fallthrough
                 case .incomplete:
                     if isComplete || error != nil { conn.cancel() } else {
-                        self.receive(conn, buffer: buf, peer: peer, received: received)
+                        self.receive(conn, buffer: buffer, peer: peer, received: received, reservation: reservation)
                     }
                 }
             } catch let problem as GatewayHTTPRequest.ProblemError {
@@ -623,20 +682,31 @@ final class MacGateway: @unchecked Sendable {
         }
         guard let identity = lockedIdentity() else { sendStatus(conn, 503, "Gateway not ready"); return }
         let now = Date()
+        let keys = GatewayPeerPolicy.limitKeys(peer)
         lock.lock()
-        pairingAttempts.removeAll { now.timeIntervalSince($0) > 600 }
-        if let current = pending, now.timeIntervalSince(current.created) < Self.pairingWindow {
-            lock.unlock(); sendStatus(conn, 429, "Another pairing is in progress"); return
+        // Review M4: several pairings may wait at once, one per peer key, each peer with its own
+        // attempt budget, so one LAN peer can no longer hold the only slot or spend everyone's.
+        pairingAttempts.removeAll { now.timeIntervalSince($0.at) > 600 }
+        pendings = pendings.filter { now.timeIntervalSince($0.value.created) < Self.pairingWindow }
+        if let mine = pendings.values.first(where: { !Set($0.keys).isDisjoint(with: keys) }) {
+            guard !mine.finishing else {
+                lock.unlock(); sendStatus(conn, 429, "This device's pairing is waiting for the owner"); return
+            }
+            pendings[mine.id] = nil   // a peer starting again replaces its own attempt
         }
-        guard pairingAttempts.count < Self.pairingAttemptsPerTenMinutes else {
+        let byPeer = pairingAttempts.filter { !Set($0.keys).isDisjoint(with: keys) }.count
+        guard byPeer < Self.pairingAttemptsPerPeer, pairingAttempts.count < Self.pairingAttemptsPerTenMinutes else {
             lock.unlock(); sendStatus(conn, 429, "Too many pairing attempts; try again later"); return
         }
-        pairingAttempts.append(now)
+        guard pendings.count < Self.maxPendingPairings else {
+            lock.unlock(); sendStatus(conn, 429, "Too many pairings in progress; try again shortly"); return
+        }
+        pairingAttempts.append((now, keys))
         let attempt = PendingPairing(id: GatewayChannel.randomBytes(16).base64EncodedString(),
                                      name: GatewayPeerPolicy.sanitizedName(json["name"] as? String),
                                      commitment: commitment, macNonce: GatewayChannel.randomBytes(16),
-                                     peer: peer, created: now)
-        pending = attempt
+                                     peer: peer, keys: keys, created: now)
+        pendings[attempt.id] = attempt
         lock.unlock()
         sendJSON(conn, 200, gatewayJSONString([
             "version": GatewayChannel.version,
@@ -658,24 +728,36 @@ final class MacGateway: @unchecked Sendable {
             sendStatus(conn, 400, "Bad pairing request"); return
         }
         let started = Date()
-        let claimed: PendingPairing? = locked {
-            guard var attempt = pending, attempt.id == pairingID, !attempt.finishing, attempt.peer == peer,
-                  started.timeIntervalSince(attempt.created) < Self.pairingWindow else { return nil }
+        enum Claim { case claimed(PendingPairing), expired, ownerBusy }
+        let claim: Claim = locked {
+            guard var attempt = pendings[pairingID], !attempt.finishing, attempt.peer == peer,
+                  started.timeIntervalSince(attempt.created) < Self.pairingWindow else { return .expired }
+            let raw = deviceKey.x963Representation
+            guard GatewayChannel.commitment(devicePublicKey: raw, deviceNonce: deviceNonce) == attempt.commitment else {
+                pendings[pairingID] = nil
+                return .expired
+            }
+            // One owner prompt at a time (M4): a second device cannot stack a prompt over the
+            // one the owner is reading. It may retry its finish while its window lasts.
+            guard !prompting else { return .ownerBusy }
+            prompting = true
             attempt.finishing = true
-            pending = attempt
-            return attempt
+            pendings[pairingID] = attempt
+            return .claimed(attempt)
         }
-        guard let attempt = claimed else { sendStatus(conn, 403, "Pairing expired; start again"); return }
+        let attempt: PendingPairing
+        switch claim {
+        case .claimed(let a): attempt = a
+        case .ownerBusy: sendStatus(conn, 429, "The owner is answering another pairing; try again"); return
+        case .expired: sendStatus(conn, 403, "Pairing refused or expired; start again"); return
+        }
 
         let raw = deviceKey.x963Representation
-        guard GatewayChannel.commitment(devicePublicKey: raw, deviceNonce: deviceNonce) == attempt.commitment else {
-            clearPending(attempt.id)
-            sendStatus(conn, 403, "Pairing refused"); return
-        }
         let code = GatewayChannel.comparisonCode(macID: macID, macPublicKey: identity.publicKey.x963Representation,
                                                  devicePublicKey: raw, deviceNonce: deviceNonce,
                                                  macNonce: attempt.macNonce)
         let approved = await (onPairRequest?(GatewayPairRequest(name: attempt.name, peer: peer, code: code)) ?? false)
+        locked { prompting = false }
         clearPending(attempt.id)
         guard approved else { sendStatus(conn, 403, "Pairing denied"); return }
         // The device stops waiting after 150 s; an approval after that would pair a device that
@@ -696,7 +778,7 @@ final class MacGateway: @unchecked Sendable {
     }
 
     private func clearPending(_ id: String) {
-        locked { if pending?.id == id { pending = nil } }
+        locked { pendings[id] = nil }
     }
 
     private func lockedIdentity() -> P256.KeyAgreement.PrivateKey? {
@@ -1160,6 +1242,54 @@ final class MacGateway: @unchecked Sendable {
         let floor = max(current.epoch, recorded ?? 0)
         try? saveStore(PairedStore(devices: list, revoked: current.revoked, epoch: floor + 1),
                        macID: macID, identity: identity, anchor: anchor, recorded: recorded)
+    }
+}
+
+/// Body bytes that unauthenticated requests may hold in memory at once (review M5: 64 connections
+/// x 8 MiB was 512 MiB before anything was authenticated).
+final class PreAuthBudget: @unchecked Sendable {
+    let limit: Int
+    private let lock = NSLock()
+    private(set) var used = 0
+
+    init(limit: Int) { self.limit = limit }
+
+    func take(_ bytes: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard bytes >= 0, used + bytes <= limit else { return false }
+        used += bytes
+        return true
+    }
+
+    func give(_ bytes: Int) { lock.lock(); used = max(0, used - bytes); lock.unlock() }
+
+    var inUse: Int { lock.lock(); defer { lock.unlock() }; return used }
+
+    /// One connection's share; released once, when its request is complete or it closes.
+    final class Reservation: @unchecked Sendable {
+        private let budget: PreAuthBudget
+        private let lock = NSLock()
+        private var held = 0
+        private var released = false
+        init(_ budget: PreAuthBudget) { self.budget = budget }
+
+        /// Holds `bytes` (idempotent for the same request); false when the budget is spent.
+        func hold(_ bytes: Int) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard !released else { return false }
+            if held == bytes { return true }
+            budget.give(held); held = 0
+            guard budget.take(bytes) else { return false }
+            held = bytes
+            return true
+        }
+
+        func release() {
+            lock.lock(); defer { lock.unlock() }
+            guard !released else { return }
+            released = true
+            budget.give(held); held = 0
+        }
     }
 }
 

@@ -331,6 +331,96 @@ final class PairingVerificationTests: XCTestCase {
         XCTAssertThrowsError(try second.start())   // after-only
     }   // after-only
 
+    private func startPairing(at base: URL) async -> Int {
+        var req = URLRequest(url: base.appendingPathComponent("pair/start"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 5
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["name": "x", "commitment": String(repeating: "c", count: 64)])
+        guard let (_, resp) = try? await URLSession.shared.data(for: req) else { return -1 }
+        return (resp as? HTTPURLResponse)?.statusCode ?? -1
+    }
+
+    private var root6: URL { URL(string: "http://[::1]:\(port)")! }
+
+    /// M4 (review 12-07): one LAN peer can neither hold the only pairing slot nor spend the
+    /// pairing budget of everyone else.
+    func testOnePeerCannotBlockPairingForOthers() async throws {
+        let gw = try await started(gateway())
+        defer { gw.stop() }
+        let first = await startPairing(at: root)
+        XCTAssertEqual(first, 200)
+        let again = await startPairing(at: root)
+        XCTAssertEqual(again, 200, "a peer starting again replaces its own attempt")
+        let other = await startPairing(at: root6)
+        XCTAssertEqual(other, 200, "another peer can pair while the first one's attempt is open")
+        var last = 0
+        for _ in 0..<4 { last = await startPairing(at: root) }
+        XCTAssertEqual(last, 429, "a peer that keeps starting runs out of its own budget")
+        let stillOther = await startPairing(at: root6)
+        XCTAssertEqual(stillOther, 200, "and that does not use up anyone else's")
+    }
+
+    /// M4: the owner is asked about one pairing at a time; a second device cannot stack its
+    /// prompt over the one being answered.
+    func testOwnerIsAskedAboutOnePairingAtATime() async throws {
+        let asked = Owner()
+        let gw = MacGateway(port: port, macID: macID, name: "Test Mac", providers: [Echo()], defaultProviderID: "echo",
+                            identity: identity, onPairRequest: { request in
+                                _ = asked.decide(request)
+                                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                                return true
+                            })
+        _ = try await started(gw)
+        defer { gw.stop() }
+        let a = try await GatewayPairing.begin(root: root, deviceName: "A")
+        let b = try await GatewayPairing.begin(root: root6, deviceName: "B")
+        async let finishA: GatewayCredentials? = try? a.finish()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        var secondError = ""
+        do { _ = try await b.finish() } catch { secondError = String(describing: error) }
+        let firstResult = await finishA
+        XCTAssertNotNil(firstResult, "the first pairing completes")
+        XCTAssertTrue(secondError.contains("429"), "the second waits its turn: \(secondError)")
+        XCTAssertEqual(asked.asked.map(\.name), ["A"], "only one prompt was shown")
+    }
+
+    /// M5 (review 12-07): unauthenticated requests other than a sealed one carry small bodies.
+    func testPreAuthBodiesAreCappedByRoute() async throws {
+        let gw = try await started(gateway())
+        defer { gw.stop() }
+        let big = Data(repeating: UInt8(ascii: " "), count: 20_000) + Data("{}".utf8)
+        let status = await plain("POST", "pair/start", body: big)
+        XCTAssertEqual(status, 413, "a 20 KB pairing body is refused before it is parsed")
+        func head(_ path: String, _ length: Int) -> Data { Data("POST \(path) HTTP/1.1\r\nContent-Length: \(length)\r\n\r\n".utf8) }   // after-only
+        XCTAssertThrowsError(try GatewayHTTPRequest.scan(head("/pair/finish", 17_000)))   // after-only
+        XCTAssertThrowsError(try GatewayHTTPRequest.scan(head("/v1/sealed", 9 << 20)))   // after-only
+        guard case .awaitingBody(1000)? = try? GatewayHTTPRequest.scan(head("/v1/sealed", 1000)) else {   // after-only
+            return XCTFail("a sealed request may declare a larger body")   // after-only
+        }   // after-only
+    }
+
+    /// M5: the shared budget for unauthenticated bodies.
+    func testPreAuthBudgetIsSharedAndReleasedOnce() {   // after-only
+        let budget = PreAuthBudget(limit: 100)   // after-only
+        let a = PreAuthBudget.Reservation(budget), b = PreAuthBudget.Reservation(budget)   // after-only
+        XCTAssertTrue(a.hold(60)); XCTAssertTrue(a.hold(60), "holding the same request again is free")   // after-only
+        XCTAssertFalse(b.hold(50), "over the shared limit")   // after-only
+        a.release(); a.release()   // after-only
+        XCTAssertEqual(budget.inUse, 0, "released once")   // after-only
+        XCTAssertTrue(b.hold(50))   // after-only
+        XCTAssertFalse(a.hold(10), "a released reservation holds nothing more")   // after-only
+    }   // after-only
+
+    /// M5: IPv6 peers are also counted by their /64, so address churn cannot escape the limits.
+    func testPeerLimitKeysGroupIPv6ByPrefix() {   // after-only
+        let a = GatewayPeerPolicy.limitKeys("fd00:1:2:3::a"), b = GatewayPeerPolicy.limitKeys("fd00:1:2:3:ffff::b")   // after-only
+        XCTAssertEqual(a.count, 2); XCTAssertNotEqual(a[0], b[0], "different addresses")   // after-only
+        XCTAssertEqual(a[1], b[1], "same /64")   // after-only
+        XCTAssertNotEqual(a[1], GatewayPeerPolicy.limitKeys("fd00:1:2:4::a")[1])   // after-only
+        XCTAssertEqual(GatewayPeerPolicy.limitKeys("::ffff:192.168.1.5"), GatewayPeerPolicy.limitKeys("192.168.1.5"), "mapped IPv4 is IPv4")   // after-only
+        XCTAssertEqual(GatewayPeerPolicy.limitKeys("fe80::1%en0"), GatewayPeerPolicy.limitKeys("fe80::1"))   // after-only
+    }   // after-only
+
     func testPairedDeviceTalksSealedAndPairingSurvivesRestart() async throws {
         let gw = try await started(gateway())
         let legacy = await plain("POST", "pair", body: Data("{}".utf8))
