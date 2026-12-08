@@ -127,6 +127,8 @@ struct ContentView: View {
     /// Counts this view's creations: it must be created once per unlock, never again on a
     /// fold, unfold or rotation (NRDuoLayout; read by the layout diagnostics and UI test).
     @StateObject private var lifetime = NRViewLifetime("stella")
+    /// Pending stop after the scene went inactive (see onChange(of: scenePhase)).
+    @State private var inactiveStopTask: Task<Void, Never>?
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
@@ -317,6 +319,10 @@ struct ContentView: View {
             restoreReviewDraft(for: id)
         }
         .onChange(of: scenePhase) { _, newPhase in
+            // Any phase change settles a pending inactive stop: active again cancels it,
+            // background stops at once below.
+            inactiveStopTask?.cancel()
+            inactiveStopTask = nil
             if newPhase == .active { briefingDismissed = false }
             if newPhase == .active {
                 audioCapture.refreshPermissionStatus()
@@ -351,8 +357,19 @@ struct ContentView: View {
                 print("[UI] Scene inactive while live audio is running; preserving audio and inference session")
                 return
             }
-            engine.cancelActiveGeneration()
-            _ = audioCapture.stopCapture()
+            // Inactive, not background: a fold/unfold, Control Center or a system sheet can make
+            // the scene inactive for a moment. Stop Stella's reply and the microphone only if
+            // the scene is still not active a second later, so a posture change never cuts a
+            // reply off. Going to the background still stops everything at once (above), and
+            // the app lock tears the whole session down.
+            inactiveStopTask?.cancel()
+            inactiveStopTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                NRPerf.mark("scene.inactive_stop")
+                engine.cancelActiveGeneration()
+                _ = audioCapture.stopCapture()
+            }
         }
         .onOpenURL { url in
             handleExternalLaunchURL(url)
