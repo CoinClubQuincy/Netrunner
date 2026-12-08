@@ -22,6 +22,7 @@ enum NRWorkspaceNavTests {
         sidebarWidths()
         persistence()
         edgeSwipe()
+        overlay()
         print("NRWorkspaceNav: \(passed) checks passed")
     }
 
@@ -158,8 +159,9 @@ enum NRWorkspaceNavTests {
               && NRSidebarForm.header.width(textScale: 1) == 0 && NRSidebarForm.none.width(textScale: 1) == 0, "form widths")
         check(NRSidebarForm.labelled.width(textScale: 1.4) == full * 1.4, "the labelled sidebar grows with the text")
         // Header form: four 44 pt workspace icons fit in Stella's narrowest column beside her title.
-        check(NRWorkspaceNav.headerIconsWidth == 4 * 44, "four 44 pt header icons")
-        check(NRWorkspaceNav.headerIconsWidth + 96 <= NRAdaptiveLayout.stellaMinWidth, "header icons fit Stella's 340 pt column")
+        check(NRWorkspaceNav.headerIconsWidth == 5 * 44, "four 44 pt workspace icons and the expand control")
+        check(44 + NRWorkspaceNav.headerIconsWidth + 56 <= NRAdaptiveLayout.stellaMinWidth,
+              "menu button, Stella's title, the icons and the expand control fit her 340 pt column")
         check(NRSidebarForm.header.showsWorkspaces && NRSidebarForm.rail.showsWorkspaces && NRSidebarForm.labelled.showsWorkspaces
               && !NRSidebarForm.none.showsWorkspaces, "every two-column form shows the four workspaces")
 
@@ -219,8 +221,66 @@ enum NRWorkspaceNavTests {
         check(!opens(8, 90, 0, two: true), "unfolded: the sidebar is already there")
         check(!opens(8, 90, 0, v: 120), "a slow drag (text selection) does not")
         check(opens(8, 90, 0, v: NRWorkspaceNav.edgeSwipeMinVelocity), "a flick at the minimum speed does")
-        // The same rule serves every compact page (Stella, Multi-Terminal, Cyberdeck).
-        check(NRWorkspaceNav.edgeHandleWidth >= 12 && NRWorkspaceNav.edgeHandleWidth <= NRWorkspaceNav.edgeWidth,
-              "the workspace pages' edge strip is narrow and inside the swipe zone")
+        // Folded Multi-Terminal / Cyberdeck: a simultaneous page gesture that only acts on a
+        // flick starting within 16 pt of the edge; everything else passes through.
+        func page(_ x: CGFloat, _ dx: CGFloat, _ dy: CGFloat, v: CGFloat = 900) -> Bool {
+            NRWorkspaceNav.edgeSwipeOpensSidebar(startX: x, dx: dx, dy: dy, velocityX: v, twoColumn: false,
+                                                 edge: NRWorkspaceNav.pageEdgeWidth)
+        }
+        check(NRWorkspaceNav.pageEdgeWidth == 16, "workspace pages: 16 pt edge")
+        check(page(10, 90, 5), "workspace page: an edge flick opens the sidebar")
+        check(!page(20, 90, 5), "workspace page: a flick starting 20 pt in is the page's own drag")
+        check(!page(4, 0, 0, v: 0), "workspace page: a tap at the edge passes through")
+        check(!page(4, 90, 0, v: 150), "workspace page: a slow pan or selection from the edge passes through")
+        check(!page(4, 20, 120), "workspace page: a board scroll from the edge passes through")
+        check(!page(4, -90, 0), "workspace page: a leftward map pan passes through")
+    }
+
+    // MARK: Expandable sidebar over the columns (rail and header forms)
+
+    static func overlay() {
+        // Offered wherever the labels are not shown permanently.
+        check(NRSidebarOverlay.canOffer(.rail) && NRSidebarOverlay.canOffer(.header), "rail and header icons offer the labelled sidebar")
+        check(!NRSidebarOverlay.canOffer(.labelled) && !NRSidebarOverlay.canOffer(.none), "not when labels show, nor folded")
+        // The expand control keeps the owner's choice where the labels fit, else slides them over.
+        check(NRWorkspaceNav.expandAction(form: .rail, labelledFits: true) == .persist, "room for labels: keep them open")
+        check(NRWorkspaceNav.expandAction(form: .rail, labelledFits: false) == .overlay, "no room: slide the labels over the columns")
+        check(NRWorkspaceNav.expandAction(form: .header, labelledFits: false) == .overlay, "header icons: slide the labels over")
+
+        var o = NRSidebarOverlay()
+        check(!o.isOpen, "closed at first")
+        o.handle(.open, form: .labelled)
+        check(!o.isOpen, "never opens where the labels already show")
+        for (event, label) in [(NRSidebarOverlay.Event.select, "a selection"), (.outsideTap, "an outside tap"),
+                               (.escape, "VoiceOver escape"), (.layoutChanged(.medium, .expanded), "a layout-class change"),
+                               (.layoutChanged(.medium, .compact), "a fold")] {
+            o = NRSidebarOverlay()
+            o.handle(.open, form: .rail)
+            check(o.isOpen, "opens from the rail before \(label)")
+            o.handle(event, form: .rail)
+            check(!o.isOpen, "closes on \(label)")
+        }
+        o = NRSidebarOverlay()
+        o.handle(.open, form: .header)
+        o.handle(.layoutChanged(.medium, .medium), form: .header)
+        check(o.isOpen, "a resize inside the same layout keeps it open")
+        o.handle(.formChanged(.rail), form: .rail)
+        check(o.isOpen, "header -> rail keeps it open")
+        o.handle(.formChanged(.labelled), form: .labelled)
+        check(!o.isOpen, "closes once the labels show permanently")
+        o.handle(.toggle, form: .header)
+        check(o.isOpen, "toggle opens")
+        o.handle(.toggle, form: .header)
+        check(!o.isOpen, "toggle closes")
+        // It floats over the columns: their widths and Stella's column do not change.
+        for total: CGFloat in [700, 734, 820, 868, 924] {
+            let w = NRSidebarOverlay.width(total: total, textScale: 1)
+            check(w == NRWorkspaceNav.sidebarExpandedWidth && w < total, "overlay width at \(Int(total)) pt")
+            let m = NRWorkspaceNav.layoutMode(width: total, height: 900, previous: nil)
+            let f = NRWorkspaceNav.sidebarForm(total: total, mode: m, expandedPreferred: true)
+            check(NRSidebarOverlay.reservedWidth == 0 && f.width(textScale: 1) == NRSidebarForm.width(f)(textScale: 1),
+                  "the overlay reserves no width at \(Int(total)) pt")
+        }
+        check(NRSidebarOverlay.width(total: 150, textScale: 1.6) == 150, "never wider than the window")
     }
 }
