@@ -18,6 +18,11 @@ class NRJourney: XCTestCase {
     /// realFaceID: true.
     func launch(_ extra: [String] = [], realFaceID: Bool = false) {
         app.launchArguments = extra + (realFaceID ? [] : ["-NRTestUnlock", "YES"])
+        // Layout-only runs on a simulator without a local model (runner env
+        // TEST_RUNNER_NR_LAYOUT_PREVIEW=1): open the workspace past model setup.
+        if ProcessInfo.processInfo.environment["NR_LAYOUT_PREVIEW"] == "1" {
+            app.launchArguments += ["-NRLayoutPreview", "YES"]
+        }
         app.launch()
         step("launched")
     }
