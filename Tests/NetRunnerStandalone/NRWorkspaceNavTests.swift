@@ -6,7 +6,7 @@ import Foundation
 /// the saved sidebar state. Compiled with UI/NRAdaptiveLayout.swift and UI/NRWorkspaceNav.swift.
 @main
 enum NRWorkspaceNavTests {
-    static var passed = 0
+    nonisolated(unsafe) static var passed = 0
 
     static func check(_ good: Bool, _ label: String) {
         guard good else { FileHandle.standardError.write(Data(("FAIL " + label + "\n").utf8)); exit(1) }
