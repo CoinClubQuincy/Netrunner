@@ -203,6 +203,8 @@ struct NetRunnerRoot: View {
     @AppStorage(NRDuoDiagnostics.enabledKey) private var showDiagnostics = false   // DUO-DIAG
     /// Unfolded sidebar: labelled (true) or the icon rail. Read back by NRSidebarStore (tested).
     @AppStorage(NRSidebarStore.expandedKey) private var sidebarExpanded = true
+    /// The labelled sidebar slid over the columns from the rail or the header icons (transient).
+    @State private var sidebarOverlay = NRSidebarOverlay()
 
     private var arcConfigured: Bool { !arcLAN.isEmpty || !arcTailnet.isEmpty }
 
@@ -337,8 +339,8 @@ struct NetRunnerRoot: View {
             let wide = layout.twoColumn
             let form = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
                                                   expandedPreferred: sidebarExpanded)
-            let canOpenSidebar = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
-                                                            expandedPreferred: true) == .labelled
+            let labelledFits = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
+                                                          expandedPreferred: true) == .labelled
             let sidebar = form.width(textScale: textScale)
             let columns = NRWorkspaceNav.contentWidth(total: geo.size.width, sidebar: sidebar)
             let stellaWidth = NRAdaptiveLayout.stellaWidth(total: columns, fraction: duo.stellaFraction,
@@ -347,7 +349,7 @@ struct NetRunnerRoot: View {
             // ContentView inside them) keep their place in the view tree across a fold.
             HStack(spacing: 0) {
                 if wide && (form == .rail || form == .labelled) {
-                    workspaceSidebar(width: sidebar, canOpen: canOpenSidebar)
+                    workspaceSidebar(width: sidebar, form: form, labelledFits: labelledFits)
                 }
                 VStack(spacing: 0) {
                     if wide {
@@ -362,7 +364,14 @@ struct NetRunnerRoot: View {
                 }
             }
             .background(Theme.bg.ignoresSafeArea())
-            .onChange(of: layout, initial: true) { _, new in duo.noteMode(new) }
+            // The over-the-columns sidebar floats above everything here: it reserves no width,
+            // so the layout, the columns and Stella's view never change when it opens or closes.
+            .overlay(alignment: .leading) { sidebarOverlayView(total: geo.size.width, form: form) }
+            .onChange(of: layout, initial: true) { old, new in
+                duo.noteMode(new)
+                sidebarOverlay.handle(.layoutChanged(old, new), form: form)
+            }
+            .onChange(of: form) { _, new in sidebarOverlay.handle(.formChanged(new), form: new) }
             #if DEBUG || NR_DIAGNOSTICS
             // DUO-DIAG: temporary development read-out of the real window geometry.
             .overlay(alignment: .top) {
@@ -608,6 +617,15 @@ struct NetRunnerRoot: View {
                         ForEach(NRWorkspaceNav.items, id: \.self) { item in
                             headerItem(item, selected: item == selected)
                         }
+                        // Expandable sidebar: the labels slide over the columns.
+                        Button { expandSidebar(form: .header, labelledFits: false) } label: {
+                            Image(systemName: "sidebar.leading")
+                                .font(.system(size: 16)).foregroundStyle(Theme.textSecondary)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Expand sidebar")
+                        .accessibilityIdentifier("nav.sidebar.toggle")
                     }
                     .padding(.trailing, 4)
                 }
@@ -653,13 +671,18 @@ struct NetRunnerRoot: View {
     /// workspaces; Stella stays on screen in her column, so her item is marked live, and the
     /// selected item is the workspace beside her. Labelled, or the icon rail when the owner
     /// collapses it or the window has no room for labels. Never a bottom bar.
-    private func workspaceSidebar(width: CGFloat, canOpen: Bool) -> some View {
+    /// `overlay`: the same sidebar slid over the columns (from the rail or the header icons).
+    private func workspaceSidebar(width: CGFloat, form: NRSidebarForm, labelledFits: Bool,
+                                  overlay: Bool = false) -> some View {
         let labelled = width > NRWorkspaceNav.railWidth
         let selected = NRWorkspaceNav.selected(mode: mode, saved: duo.workspace, showQuickhack: showQuickhack,
                                                twoColumn: true, phonePage: phonePage)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                iconButton("line.3.horizontal", "Open navigation") { showDrawer = true }
+                iconButton("line.3.horizontal", "Open navigation") {
+                    closeSidebarOverlay()
+                    showDrawer = true
+                }
                 if labelled {
                     Text("NETRUNNER")
                         .font(Theme.mono(12, weight: .semibold)).tracking(2.5)
@@ -676,14 +699,21 @@ struct NetRunnerRoot: View {
             }
             Spacer(minLength: 8)
             sidebarButton(title: "Settings", symbol: "gearshape", labelled: labelled, id: "nav.tab.Settings") {
+                closeSidebarOverlay()
                 showSettings = true
             }
-            if canOpen {
-                sidebarButton(title: sidebarExpanded ? "Collapse sidebar" : "Expand sidebar",
-                              symbol: sidebarExpanded ? "sidebar.left" : "sidebar.leading",
-                              labelled: labelled, id: "nav.sidebar.toggle") {
-                    withAnimation(.easeOut(duration: 0.2)) { sidebarExpanded.toggle() }
+            // The rail always offers the labels (beside the columns where they fit, else over them).
+            if overlay {
+                sidebarButton(title: "Close sidebar", symbol: "sidebar.left", labelled: labelled,
+                              id: "nav.sidebar.toggle") { closeSidebarOverlay() }
+            } else if form == .labelled {
+                sidebarButton(title: "Collapse sidebar", symbol: "sidebar.left", labelled: labelled,
+                              id: "nav.sidebar.toggle") {
+                    withAnimation(.easeOut(duration: 0.2)) { sidebarExpanded = false }
                 }
+            } else {
+                sidebarButton(title: "Expand sidebar", symbol: "sidebar.leading", labelled: labelled,
+                              id: "nav.sidebar.toggle") { expandSidebar(form: form, labelledFits: labelledFits) }
             }
         }
         .padding(.bottom, 8)
@@ -693,7 +723,37 @@ struct NetRunnerRoot: View {
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspaces")
-        .accessibilityIdentifier("nav.sidebar")
+        .accessibilityIdentifier(overlay ? "nav.sidebar.overlay" : "nav.sidebar")
+    }
+
+    private func expandSidebar(form: NRSidebarForm, labelledFits: Bool) {
+        switch NRWorkspaceNav.expandAction(form: form, labelledFits: labelledFits) {
+        case .persist:
+            withAnimation(.easeOut(duration: 0.2)) { sidebarExpanded = true }
+        case .overlay:
+            sidebarOverlay.handle(.open, form: form)
+        }
+    }
+
+    private func closeSidebarOverlay() { sidebarOverlay.handle(.select, form: .rail) }
+
+    /// The labelled sidebar over the columns: a dimmed backdrop closes it on an outside tap;
+    /// accessibility-modal, and the VoiceOver escape gesture closes it.
+    private func sidebarOverlayView(total: CGFloat, form: NRSidebarForm) -> some View {
+        ZStack(alignment: .leading) {
+            if sidebarOverlay.isOpen {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                    .onTapGesture { sidebarOverlay.handle(.outsideTap, form: form) }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                workspaceSidebar(width: NRSidebarOverlay.width(total: total, textScale: textScale), form: form,
+                                 labelledFits: false, overlay: true)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { sidebarOverlay.handle(.escape, form: form) }
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: sidebarOverlay.isOpen)
     }
 
     private func sidebarItem(_ item: NRWorkspace, labelled: Bool, selected: Bool, live: Bool) -> some View {
@@ -784,6 +844,7 @@ struct NetRunnerRoot: View {
 
     /// A workspace chosen in the sidebar (unfolded) or the drawer (folded).
     private func perform(_ item: NRWorkspace) {
+        closeSidebarOverlay()   // a selection closes the over-the-columns sidebar
         switch NRWorkspaceNav.action(for: item, quickhackEnabled: quickhackEnabled) {
         case let .select(m, closesQuickhack):
             if closesQuickhack { selectWorkspace(m) } else { setMode(m) }
@@ -877,24 +938,16 @@ struct NetRunnerRoot: View {
                 }
                 workspaceView(mode: current, width: wide ? max(0, width - chatWidth - 1) : width, height: height, wide: wide)
                     // Folded Multi-Terminal / Cyberdeck pages: a flick from the leading edge opens
-                    // the sidebar there too (one-handed). A narrow strip, so it never takes the
-                    // terminals' or the map's own drags.
-                    .overlay(alignment: .leading) {
-                        if !wide {
-                            Color.clear
-                                .frame(width: NRWorkspaceNav.edgeHandleWidth)
-                                .frame(maxHeight: .infinity)
-                                .contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 16).onEnded { value in
-                                    if NRWorkspaceNav.edgeSwipeOpensSidebar(
-                                        startX: value.startLocation.x, dx: value.translation.width,
-                                        dy: value.translation.height, velocityX: value.velocity.width, twoColumn: false) {
-                                        showDrawer = true
-                                    }
-                                })
-                                .accessibilityHidden(true)
+                    // the sidebar there too (one-handed). Simultaneous and pass-through: it acts
+                    // only on a fast swipe starting within 16 pt of the edge, so taps, text
+                    // selection, map pans and Board scrolls work as before. Off when unfolded.
+                    .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { value in
+                        if NRWorkspaceNav.edgeSwipeOpensSidebar(
+                            startX: value.startLocation.x, dx: value.translation.width, dy: value.translation.height,
+                            velocityX: value.velocity.width, twoColumn: wide, edge: NRWorkspaceNav.pageEdgeWidth) {
+                            showDrawer = true
                         }
-                    }
+                    }, including: wide ? .subviews : .all)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
