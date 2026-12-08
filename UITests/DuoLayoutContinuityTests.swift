@@ -32,11 +32,12 @@ final class DuoLayoutContinuityTests: NRJourney {
     private func int(_ key: String) -> Int { Int(value(key)) ?? -1 }
 
     /// Whether Stella and the workspace should sit side by side now: a phone is one column in
-    /// portrait and two (medium) in landscape; an iPad (shortest side 700 pt or more) is two
+    /// portrait and two (medium) in landscape; an iPad (shortest side 764 pt or more: two columns
+    /// plus the workspace sidebar rail, R-DUO-2) is two
     /// columns in both orientations (medium in portrait, expanded in landscape).
     private var expectTwoColumn: Bool {
         let f = app.windows.firstMatch.frame
-        if min(f.width, f.height) >= 700 { return true }
+        if min(f.width, f.height) >= 764 { return true }
         return XCUIDevice.shared.orientation.isLandscape
     }
 
