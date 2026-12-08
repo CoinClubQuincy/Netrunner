@@ -327,7 +327,8 @@ final class LANConnectionManager {
 
     // MARK: Verified pairing
 
-    /// `rejected`: the paired Mac said no in a sealed answer, or the key expired: pair again.
+    /// `rejected`: the paired Mac said in a sealed answer that it revoked this device or that its
+    /// key expired, or the key expired here: pair again. The only result that removes a pairing.
     /// `refusedUnverified`: an unsealed refusal at the Mac's address. The pairing is kept.
     enum PairCheck: Equatable { case verified, rejected, refusedUnverified, unreachable }
 
@@ -342,6 +343,8 @@ final class LANConnectionManager {
         do {
             _ = try await GatewayClient(root: root, credentials: credentials, session: session).hello()
             return .verified
+        } catch let error as GatewayClientError where error.endsPairing {
+            return .rejected
         } catch GatewayClientError.rejected(let code, _) {
             return pairCheck(statusCode: code)
         } catch GatewayClientError.refusedUnverified {
@@ -351,12 +354,10 @@ final class LANConnectionManager {
         }
     }
 
+    /// A sealed refusal other than revoked/expired (clock skew, a rate limit, an older gateway)
+    /// keeps the pairing: only `GatewayClientError.revoked` ends it (12-07 hardening).
     static func pairCheck(statusCode code: Int) -> PairCheck {
-        switch code {
-        case 200: return .verified
-        case 401, 403, 426: return .rejected
-        default: return .unreachable
-        }
+        code == 200 ? .verified : .unreachable
     }
 
     /// Verifies a saved binding; a binding the gateway rejects (or a pre-v1 token) is removed so
@@ -378,7 +379,8 @@ final class LANConnectionManager {
             result = await Self.check(root: fresh, credentials: credentials)
             if result == .verified { var healed = binding; healed.endpoint = fresh.absoluteString; bindings.save(healed); root = fresh }
         }
-        // Only a sealed refusal or an expired key removes the pairing (never an unsealed reply).
+        // Only the Mac's sealed revoked/expired answer or an expired key removes the pairing
+        // (never an unsealed reply, never another sealed refusal).
         if result == .rejected { bindings.remove(macID: binding.macID) }
         if result == .verified, credentials.needsRotation { await rotate(binding, root: root, credentials: credentials) }
         return result

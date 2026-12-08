@@ -119,6 +119,109 @@ struct PairedDevice: Identifiable, Sendable, Hashable, Codable {
     func expired(at now: Date = Date()) -> Bool { (expiresAt ?? .distantPast) <= now }
 }
 
+/// A revoked device's tombstone: its id and the keys it held when it was revoked, kept until its
+/// credential would have expired. A request sealed by one of those keys can be opened, so the Mac
+/// answers it with a sealed "revoked" the device can trust, instead of an unsealed refusal that
+/// anything at the Mac's address could send (12-07 verification of fb9b964). Public keys only.
+struct RevokedDevice: Sendable, Hashable, Codable {
+    let id: String
+    let publicKeys: [String]
+    let revokedAt: Date
+    /// After this the device's own credential has expired and it forgets the Mac by itself.
+    let until: Date
+
+    static let limit = 1024
+
+    init(id: String, publicKeys: [String], revokedAt: Date, until: Date) {
+        self.id = id; self.publicKeys = publicKeys; self.revokedAt = revokedAt; self.until = until
+    }
+
+    init(revoking device: PairedDevice, at now: Date) {
+        var keys = device.publicKey.map { [$0] } ?? []
+        if let previous = device.previousPublicKey, (device.previousValidUntil ?? .distantPast) > now { keys.append(previous) }
+        self.init(id: device.id, publicKeys: keys, revokedAt: now,
+                  until: max(device.expiresAt ?? now, device.previousValidUntil ?? now))
+    }
+
+    /// Live tombstones only, newest `limit` kept.
+    static func pruned(_ list: [RevokedDevice], now: Date) -> [RevokedDevice] {
+        let live = list.filter { $0.until > now }.sorted { $0.revokedAt > $1.revokedAt }
+        return Array(live.prefix(limit))
+    }
+}
+
+/// The paired-device store as loaded or saved: devices, tombstones and the store's version.
+struct PairedStore: Equatable {
+    var devices: [PairedDevice] = []
+    var revoked: [RevokedDevice] = []
+    /// Raised on every security-relevant change (pair, revoke, rotate, first use of a rotated
+    /// key) and mirrored in a `GatewayStoreAnchor`; an older copy of the store is refused.
+    var epoch: UInt64 = 0
+}
+
+/// What loading the store found.
+enum PairedStoreState: String, Equatable, Sendable {
+    case fresh            // nothing stored yet
+    case loaded
+    case migratedFromV1   // unversioned store from before 12-07, accepted once
+    case discardedAltered // unsigned or HMAC failed: every device pairs again
+    case rolledBack       // older than the anchor (or anchor missing): every device pairs again
+}
+
+/// Where the store's version is kept so that copying an older store file back cannot roll it
+/// back (review M6, 12-07). The app keeps it in the NetRunner Key Service next to the identity key.
+protocol GatewayStoreAnchor: AnyObject {
+    func read() throws -> UInt64?
+    func write(_ epoch: UInt64) throws
+}
+
+final class KeyServiceStoreAnchor: GatewayStoreAnchor {
+    static let service = "ai.phoneclaw.gateway.store-version"
+    private let keys: NetRunnerKeyService
+    private let slot: NetRunnerKeySlot
+
+    init(keys: NetRunnerKeyService, macID: String) {
+        self.keys = keys
+        self.slot = NetRunnerKeySlot(service: Self.service, account: macID, access: .afterFirstUnlock)
+    }
+
+    func read() throws -> UInt64? {
+        guard let raw = try GatewayIdentity.readStrict(slot, keys: keys, actor: "gateway.store") else { return nil }
+        guard let value = String(data: raw, encoding: .utf8).flatMap(UInt64.init) else {
+            throw GatewayIdentityError.damaged(slot.id)
+        }
+        return value
+    }
+
+    func write(_ epoch: UInt64) throws {
+        try keys.store(String(epoch), in: slot, actor: "gateway.store")
+    }
+}
+
+/// In-process anchor, shared per macID so gateway restarts inside one process (tests) see it.
+/// Used only when the gateway is given an identity key directly (tests), never by the app.
+final class MemoryStoreAnchor: GatewayStoreAnchor, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var anchors: [String: MemoryStoreAnchor] = [:]
+    static func shared(macID: String) -> MemoryStoreAnchor {
+        lock.lock(); defer { lock.unlock() }
+        if let anchor = anchors[macID] { return anchor }
+        let anchor = MemoryStoreAnchor()
+        anchors[macID] = anchor
+        return anchor
+    }
+
+    private let lock = NSLock()
+    private var value: UInt64?
+    var failWrites = false
+    func read() throws -> UInt64? { lock.lock(); defer { lock.unlock() }; return value }
+    func write(_ epoch: UInt64) throws {
+        lock.lock(); defer { lock.unlock() }
+        if failWrites { throw NetRunnerKeyServiceError.storage(-1) }
+        value = epoch
+    }
+}
+
 /// What the owner is asked to approve: the device's name as it gave it, where the request came
 /// from, and the code its screen should be showing.
 struct GatewayPairRequest: Sendable, Equatable {
@@ -135,10 +238,15 @@ enum GatewayIdentity {
         NetRunnerKeySlot(service: service, account: macID, access: .afterFirstUnlock)
     }
 
+    /// Loads the identity, or creates one only when none was ever stored. A key that exists but
+    /// cannot be read (Keychain prompt denied, item locked) or does not parse is an error, never a
+    /// reason to make a new one: a new identity silently breaks every paired phone (review M6).
     static func loadOrCreate(macID: String, keys: NetRunnerKeyService = .shared) throws -> P256.KeyAgreement.PrivateKey {
         let slot = slot(macID: macID)
-        if let raw = try keys.reveal(slot, actor: "gateway.identity"),
-           let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) {
+        if let raw = try readStrict(slot, keys: keys, actor: "gateway.identity") {
+            guard let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) else {
+                throw GatewayIdentityError.damaged(slot.id)
+            }
             return key
         }
         let key = P256.KeyAgreement.PrivateKey()
@@ -146,9 +254,35 @@ enum GatewayIdentity {
         return key
     }
 
+    /// nil only when the slot holds nothing. The Keychain answers a denied or cancelled prompt
+    /// like a missing item, so an item that exists but reads as nothing is reported as unreadable.
+    static func readStrict(_ slot: NetRunnerKeySlot, keys: NetRunnerKeyService, actor: String) throws -> Data? {
+        if let raw = try keys.reveal(slot, actor: actor) { return raw }
+        if keys.contains(slot) { throw GatewayIdentityError.unreadable(slot.id) }
+        return nil
+    }
+
     /// Forgets the identity: every paired device must pair again.
     static func forget(macID: String, keys: NetRunnerKeyService = .shared) throws {
         try keys.forget(slot(macID: macID), actor: "gateway.identity")
+    }
+}
+
+/// Why the gateway refused to start rather than replace a key it could not read.
+enum GatewayIdentityError: Error, LocalizedError, Equatable {
+    case unreadable(String)
+    case damaged(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadable(let slot):
+            return "The gateway could not read its key from the Keychain (\(slot)): access was denied or the "
+                + "Keychain is locked. It did not make a new key, because every paired phone would stop working. "
+                + "Allow NetRunner Gateway to use the Keychain item and start the gateway again."
+        case .damaged(let slot):
+            return "The gateway's key in the Keychain (\(slot)) is damaged. It did not make a new key on its own. "
+                + "Delete that Keychain item to start over; every phone must then pair again."
+        }
     }
 }
 
@@ -249,6 +383,15 @@ final class MacGateway: @unchecked Sendable {
     private var listener: NWListener?
     private let lock = NSLock()
     private var paired: [PairedDevice]
+    /// Tombstones of revoked devices (sealed "revoked" answers).
+    private var revoked: [RevokedDevice] = []
+    private var epoch: UInt64 = 0
+    /// The version last read from or written to the anchor.
+    private var anchoredEpoch: UInt64?
+    private var anchor: GatewayStoreAnchor?
+    private let keyService: NetRunnerKeyService?
+    private let anchorOverride: GatewayStoreAnchor?
+    private var _storeState: PairedStoreState = .fresh
     private let replay: GatewayChannel.ReplayGuard
     private var connectionsByPeer: [String: Int] = [:]
     private var connectionCount = 0
@@ -274,6 +417,9 @@ final class MacGateway: @unchecked Sendable {
     /// - allowPeer: which peers may connect; defaults to `GatewayPeerPolicy.isLocal`.
     /// - replayStore: file that keeps the replay record across restarts (the app passes one;
     ///   nil keeps it in memory only).
+    /// - keys: key service for the identity and the store anchor (default: the shared one).
+    /// - storeAnchor: where the paired-device store's version is kept. Default: the key service;
+    ///   with an `identity` given directly and no `keys` (tests), an in-process anchor.
     init(
         port: UInt16, macID: String, name: String,
         providers: [GatewayProvider], defaultProviderID: String,
@@ -282,8 +428,12 @@ final class MacGateway: @unchecked Sendable {
         onPairedChanged: (@Sendable () -> Void)? = nil,
         onRuntimeEvent: (@Sendable (String) -> Void)? = nil,
         allowPeer: (@Sendable (NWEndpoint.Host?) -> Bool)? = nil,
-        replayStore: URL? = nil
+        replayStore: URL? = nil,
+        keys: NetRunnerKeyService? = nil,
+        storeAnchor: GatewayStoreAnchor? = nil
     ) {
+        self.keyService = keys
+        self.anchorOverride = storeAnchor
         self.replay = GatewayChannel.ReplayGuard(store: replayStore)
         self.port = port; self.macID = macID; self.name = name
         self.providers = providers; self.defaultProviderID = defaultProviderID
@@ -295,6 +445,9 @@ final class MacGateway: @unchecked Sendable {
         self.paired = []   // loaded at start, once the identity key is available
     }
 
+    /// What loading the paired-device store found at start.
+    var storeState: PairedStoreState { locked { _storeState } }
+
     /// The Mac's channel public key, for display and tests.
     var publicKey: P256.KeyAgreement.PublicKey? { lock.lock(); defer { lock.unlock() }; return identity?.publicKey }
 
@@ -304,9 +457,30 @@ final class MacGateway: @unchecked Sendable {
         guard NWEndpoint.Port(rawValue: port) != nil else {
             throw NSError(domain: "MacGateway", code: 1, userInfo: [NSLocalizedDescriptionKey: "bad port"])
         }
-        let key = try identityOverride ?? GatewayIdentity.loadOrCreate(macID: macID)
-        let stored = Self.loadPaired(macID: macID, identity: key)
-        lock.lock(); identity = key; paired = stored; stopped = false; lock.unlock()
+        let keys = keyService ?? .shared
+        let key = try identityOverride ?? GatewayIdentity.loadOrCreate(macID: macID, keys: keys)
+        let storeAnchor: GatewayStoreAnchor = anchorOverride
+            ?? ((identityOverride == nil || keyService != nil) ? KeyServiceStoreAnchor(keys: keys, macID: macID)
+                                                               : MemoryStoreAnchor.shared(macID: macID))
+        // An unreadable anchor stops the start (thrown), like an unreadable identity key.
+        let recorded = try storeAnchor.read()
+        let (stored, state) = try Self.loadStore(macID: macID, identity: key, anchor: storeAnchor)
+        lock.lock()
+        identity = key; anchor = storeAnchor; paired = stored.devices; revoked = stored.revoked; epoch = stored.epoch
+        anchoredEpoch = recorded
+        _storeState = state; stopped = false
+        // Anything but a clean load is rewritten at once under a new version.
+        if state != .loaded && state != .fresh { persistPairedLocked(bump: true) }
+        lock.unlock()
+        switch state {
+        case .rolledBack:
+            print("[gateway] stored pairings are older than their recorded version; every device must pair again")
+            onRuntimeEvent?("Stored pairings were replaced by an older copy; every device must pair again")
+        case .discardedAltered:
+            print("[gateway] stored pairings were unsigned or altered; every device must pair again")
+            onRuntimeEvent?("Stored pairings were altered; every device must pair again")
+        default: break
+        }
         try listen(attempt: 0)
         print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type)")
     }
@@ -513,7 +687,7 @@ final class MacGateway: @unchecked Sendable {
         let device = PairedDevice(id: "device-\(UUID().uuidString)", name: attempt.name, pairedAt: now, lastSeenAt: now,
                                   publicKey: GatewayChannel.encode(deviceKey),
                                   expiresAt: now.addingTimeInterval(GatewayChannel.credentialLifetime))
-        locked { paired.append(device); persistPairedLocked() }
+        locked { paired.append(device); persistPairedLocked(bump: true) }
         onPairedChanged?()
         sendJSON(conn, 200, gatewayJSONString([
             "device_id": device.id,
@@ -542,9 +716,30 @@ final class MacGateway: @unchecked Sendable {
             sendStatus(conn, 401, "Unknown device"); return
         }
         let now = Date()
-        let device = locked { paired.first { $0.id == deviceID && $0.isChannelV1 } }
-        guard let device, !device.expired(at: now) else {
-            sendStatus(conn, 401, "Unknown or expired device; pair again"); return
+        let (device, tombstone) = locked {
+            (paired.first { $0.id == deviceID && $0.isChannelV1 }, revoked.first { $0.id == deviceID && $0.until > now })
+        }
+        // A revoked or expired device is told so in a sealed answer, which proves it comes from
+        // this Mac; only that (or its own expiry) lets the device delete its pairing. Anything
+        // that cannot be opened with a key the Mac holds or held for that id stays an unsealed
+        // 401, which a device never acts on (H2).
+        guard let device else {
+            if let tombstone,
+               let opened = Self.open(req.body, identity: identity, keys: tombstone.publicKeys, macID: macID, deviceID: deviceID) {
+                SealedResponder(conn: conn, key: opened.responseKey).whole(401, Self.revokedAnswer)
+            } else {
+                sendStatus(conn, 401, "Unknown or expired device; pair again")
+            }
+            return
+        }
+        if device.expired(at: now) {
+            if let opened = Self.open(req.body, identity: identity, keys: [device.publicKey].compactMap { $0 },
+                                      macID: macID, deviceID: deviceID) {
+                SealedResponder(conn: conn, key: opened.responseKey).whole(401, Self.expiredAnswer)
+            } else {
+                sendStatus(conn, 401, "Unknown or expired device; pair again")
+            }
+            return
         }
         var keys: [(P256.KeyAgreement.PublicKey, Bool)] = []
         if let current = device.publicKey.flatMap({ try? GatewayChannel.publicKey($0) }) { keys.append((current, true)) }
@@ -595,6 +790,25 @@ final class MacGateway: @unchecked Sendable {
         }
     }
 
+    /// The sealed answers that end a pairing on the device (GatewayClient `.revoked`).
+    static let revokedAnswer: [String: Any] = [
+        "error": "This device was removed on the Mac; pair again", "code": GatewayChannel.revokedCode, "revoked": true,
+    ]
+    static let expiredAnswer: [String: Any] = [
+        "error": "This device's pairing expired; pair again", "code": GatewayChannel.expiredCode,
+    ]
+
+    private static func open(_ wire: Data, identity: P256.KeyAgreement.PrivateKey, keys: [String],
+                             macID: String, deviceID: String) -> GatewayChannel.Opened? {
+        for text in keys {
+            guard let key = try? GatewayChannel.publicKey(text) else { continue }
+            if let opened = try? GatewayChannel.open(wire, macKey: identity, deviceKey: key, macID: macID, deviceID: deviceID) {
+                return opened
+            }
+        }
+        return nil
+    }
+
     /// Rotation rules (review M1, 12-07):
     /// - only inside the last `rotateWithin` (+1 h for clock skew) of the credential's life, so a
     ///   held key cannot be renewed forever at will;
@@ -610,7 +824,7 @@ final class MacGateway: @unchecked Sendable {
         let encoded = GatewayChannel.encode(key)
         lock.lock()
         guard let idx = paired.firstIndex(where: { $0.id == deviceID }) else {
-            lock.unlock(); responder.whole(401, ["error": "Unknown device"]); return
+            lock.unlock(); responder.whole(401, Self.revokedAnswer); return
         }
         var device = paired[idx]
         if device.publicKey == encoded {
@@ -639,7 +853,7 @@ final class MacGateway: @unchecked Sendable {
         }
         device.expiresAt = now.addingTimeInterval(GatewayChannel.credentialLifetime)
         paired[idx] = device
-        persistPairedLocked()
+        persistPairedLocked(bump: true)
         lock.unlock()
         onPairedChanged?()
         responder.whole(200, ["expires_at": Int64(device.expiresAt!.timeIntervalSince1970)])
@@ -792,7 +1006,8 @@ final class MacGateway: @unchecked Sendable {
             if firstUseOfCurrentKey { paired[idx].currentKeyUsed = true }
             if firstUseOfCurrentKey || (paired[idx].lastSeenAt.map({ now.timeIntervalSince($0) > 30 }) ?? true) {
                 paired[idx].lastSeenAt = now
-                persistPairedLocked()
+                // Last-seen alone is not security-relevant; the first use of a rotated key is (M1).
+                persistPairedLocked(bump: firstUseOfCurrentKey)
                 changed = true
             }
         }
@@ -808,19 +1023,38 @@ final class MacGateway: @unchecked Sendable {
 
     /// Forgets a device. Its key stops working for the next request, and work it started that
     /// is still running is cancelled (review M3).
+    /// The device's keys are kept as a tombstone so its next request gets a sealed "revoked".
     func revoke(deviceID: String) {
+        let now = Date()
         lock.lock()
+        var tombstones = revoked
+        if let device = paired.first(where: { $0.id == deviceID }) {
+            tombstones.append(RevokedDevice(revoking: device, at: now))
+        }
+        revoked = RevokedDevice.pruned(tombstones, now: now)
         paired.removeAll { $0.id == deviceID }
-        persistPairedLocked()
+        persistPairedLocked(bump: true)
         let running = work.removeValue(forKey: deviceID).map { Array($0.values) } ?? []
         lock.unlock()
         running.forEach { $0.cancel() }
         onPairedChanged?()
     }
 
-    private func persistPairedLocked() {
-        guard let identity else { return }
-        Self.savePaired(paired, macID: macID, identity: identity)
+    /// Saves the store; `bump` raises its version first (every security-relevant change).
+    private func persistPairedLocked(bump: Bool) {
+        guard let identity, let anchor else { return }
+        let next = PairedStore(devices: paired, revoked: RevokedDevice.pruned(revoked, now: Date()),
+                               epoch: bump ? epoch + 1 : epoch)
+        do {
+            try Self.saveStore(next, macID: macID, identity: identity, anchor: anchor, recorded: anchoredEpoch)
+            anchoredEpoch = max(anchoredEpoch ?? 0, next.epoch)
+        } catch {
+            // The store itself was written; only its version could not be recorded, so an older
+            // copy restored from now on would not be detected. Say so; never hide it.
+            print("[gateway] could not record the paired-device store version (\(GatewayLogPolicy.kind(error)))")
+            onRuntimeEvent?("Could not record the paired-device store version; check Keychain access")
+        }
+        epoch = next.epoch
     }
 
     static func pairedDefaultsKey(macID: String) -> String {
@@ -830,40 +1064,102 @@ final class MacGateway: @unchecked Sendable {
     /// The paired list sits in preferences, which any process of this user can write. It is
     /// stored with an HMAC under a key derived from the Mac's identity key (held in the NetRunner
     /// Key Service), so adding a device's public key there without that key is detected.
-    private struct StoredPairings: Codable {
+    ///
+    /// Version 2 (review M6, 12-07) adds tombstones and a version number covered by the HMAC and
+    /// mirrored in a `GatewayStoreAnchor` outside the preferences: a validly signed but older
+    /// copy put back (one from before a revocation, say) is refused, so it cannot bring a revoked
+    /// device back.
+    private struct StoredPairingsV1: Codable {
         let rows: Data
         let mac: Data
     }
 
-    private static func storeKey(macID: String, identity: P256.KeyAgreement.PrivateKey) -> SymmetricKey {
+    private struct StoredPairingsV2: Codable {
+        let version: Int
+        let epoch: UInt64
+        let body: Data
+        let mac: Data
+    }
+
+    private struct StoreBody: Codable {
+        var devices: [PairedDevice]
+        var revoked: [RevokedDevice]
+    }
+
+    private static func storeKey(macID: String, identity: P256.KeyAgreement.PrivateKey, version: Int) -> SymmetricKey {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: identity.rawRepresentation),
-                               salt: Data("nr-paired-store/1".utf8), info: Data(macID.utf8), outputByteCount: 32)
+                               salt: Data("nr-paired-store/\(version)".utf8), info: Data(macID.utf8), outputByteCount: 32)
     }
 
-    /// Loads channel-v1 pairings. A list that is unsigned (pre-v1 bearer-token rows) or fails its
-    /// HMAC is discarded whole: those devices pair again.
-    static func loadPaired(macID: String, identity: P256.KeyAgreement.PrivateKey) -> [PairedDevice] {
-        let defaultsKey = pairedDefaultsKey(macID: macID)
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return [] }
-        guard let stored = try? JSONDecoder().decode(StoredPairings.self, from: data),
-              HMAC<SHA256>.isValidAuthenticationCode(stored.mac, authenticating: stored.rows,
-                                                      using: storeKey(macID: macID, identity: identity)),
-              let list = try? JSONDecoder().decode([PairedDevice].self, from: stored.rows) else {
-            print("[gateway] stored pairings were unsigned or altered; every device must pair again")
-            UserDefaults.standard.removeObject(forKey: defaultsKey)
-            return []
-        }
-        let usable = list.filter(\.isChannelV1)
-        if usable.count != list.count { savePaired(usable, macID: macID, identity: identity) }
-        return usable
+    private static func authenticated(epoch: UInt64, body: Data) -> Data {
+        Data("nr-paired-store/2".utf8) + GatewayChannel.uint32(UInt32(epoch >> 32)) + GatewayChannel.uint32(UInt32(epoch & 0xffff_ffff)) + body
     }
 
-    static func savePaired(_ list: [PairedDevice], macID: String, identity: P256.KeyAgreement.PrivateKey) {
-        guard let rows = try? JSONEncoder().encode(list) else { return }
-        let mac = Data(HMAC<SHA256>.authenticationCode(for: rows, using: storeKey(macID: macID, identity: identity)))
-        if let data = try? JSONEncoder().encode(StoredPairings(rows: rows, mac: mac)) {
-            UserDefaults.standard.set(data, forKey: pairedDefaultsKey(macID: macID))
+    /// Loads the store. Throws only when the anchor cannot be read (the gateway must not start
+    /// without knowing which version is current). Every refusal returns no devices.
+    static func loadStore(macID: String, identity: P256.KeyAgreement.PrivateKey, anchor: GatewayStoreAnchor,
+                          now: Date = Date()) throws -> (PairedStore, PairedStoreState) {
+        let expected = try anchor.read()
+        let floor = expected ?? 0
+        guard let data = UserDefaults.standard.data(forKey: pairedDefaultsKey(macID: macID)) else {
+            // Nothing stored. If a version was recorded, the store was deleted: nothing to trust.
+            return (PairedStore(epoch: floor), expected == nil ? .fresh : .rolledBack)
         }
+        if let v2 = try? JSONDecoder().decode(StoredPairingsV2.self, from: data), v2.version == 2 {
+            guard HMAC<SHA256>.isValidAuthenticationCode(v2.mac, authenticating: authenticated(epoch: v2.epoch, body: v2.body),
+                                                         using: storeKey(macID: macID, identity: identity, version: 2)),
+                  let body = try? JSONDecoder().decode(StoreBody.self, from: v2.body) else {
+                return (PairedStore(epoch: floor), .discardedAltered)
+            }
+            // A versioned store with no recorded version, or one older than recorded: refused.
+            guard let expected, v2.epoch >= expected else {
+                return (PairedStore(epoch: max(floor, v2.epoch)), .rolledBack)
+            }
+            return (PairedStore(devices: body.devices.filter(\.isChannelV1),
+                                revoked: RevokedDevice.pruned(body.revoked, now: now), epoch: v2.epoch), .loaded)
+        }
+        if let v1 = try? JSONDecoder().decode(StoredPairingsV1.self, from: data) {
+            // An unversioned copy after versioning began is a rollback.
+            guard expected == nil else { return (PairedStore(epoch: floor), .rolledBack) }
+            guard HMAC<SHA256>.isValidAuthenticationCode(v1.mac, authenticating: v1.rows,
+                                                         using: storeKey(macID: macID, identity: identity, version: 1)),
+                  let list = try? JSONDecoder().decode([PairedDevice].self, from: v1.rows) else {
+                return (PairedStore(), .discardedAltered)
+            }
+            return (PairedStore(devices: list.filter(\.isChannelV1)), .migratedFromV1)
+        }
+        return (PairedStore(epoch: floor), .discardedAltered)
+    }
+
+    /// Writes the store, then records its version in the anchor when it is newer. Written in
+    /// that order, a crash in between leaves a store newer than the anchor, which loads.
+    /// `recorded` is the anchor's current value as the caller knows it (nil: none).
+    static func saveStore(_ store: PairedStore, macID: String, identity: P256.KeyAgreement.PrivateKey,
+                          anchor: GatewayStoreAnchor, recorded: UInt64?) throws {
+        let body = try JSONEncoder().encode(StoreBody(devices: store.devices, revoked: store.revoked))
+        let mac = Data(HMAC<SHA256>.authenticationCode(for: authenticated(epoch: store.epoch, body: body),
+                                                       using: storeKey(macID: macID, identity: identity, version: 2)))
+        let data = try JSONEncoder().encode(StoredPairingsV2(version: 2, epoch: store.epoch, body: body, mac: mac))
+        UserDefaults.standard.set(data, forKey: pairedDefaultsKey(macID: macID))
+        if recorded.map({ $0 < store.epoch }) ?? true { try anchor.write(store.epoch) }
+    }
+
+    // Test and tooling helpers: read or replace the device list under a new version, using the
+    // in-process anchor the gateway uses when it is given its identity directly.
+    static func loadPaired(macID: String, identity: P256.KeyAgreement.PrivateKey,
+                           anchor: GatewayStoreAnchor? = nil) -> [PairedDevice] {
+        let anchor = anchor ?? MemoryStoreAnchor.shared(macID: macID)
+        return ((try? loadStore(macID: macID, identity: identity, anchor: anchor))?.0.devices) ?? []
+    }
+
+    static func savePaired(_ list: [PairedDevice], macID: String, identity: P256.KeyAgreement.PrivateKey,
+                           anchor: GatewayStoreAnchor? = nil) {
+        let anchor = anchor ?? MemoryStoreAnchor.shared(macID: macID)
+        let current = (try? loadStore(macID: macID, identity: identity, anchor: anchor))?.0 ?? PairedStore()
+        let recorded = (try? anchor.read()) ?? nil
+        let floor = max(current.epoch, recorded ?? 0)
+        try? saveStore(PairedStore(devices: list, revoked: current.revoked, epoch: floor + 1),
+                       macID: macID, identity: identity, anchor: anchor, recorded: recorded)
     }
 }
 

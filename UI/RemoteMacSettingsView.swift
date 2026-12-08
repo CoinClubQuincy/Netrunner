@@ -332,7 +332,7 @@ struct RemoteMacSettingsView: View {
             let result = await engine.lan.verify(binding)
             checks[binding.macID] = result
             if result == .rejected {
-                status = "\(binding.name) no longer accepts this phone (its gateway was reinstalled or reset). Tap it to pair again."
+                status = "\(binding.name) removed this phone, or the pairing expired (the Mac said so in a sealed answer). Tap it to pair again."
                 statusOK = false
             }
         }

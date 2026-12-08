@@ -99,13 +99,22 @@ final class PairingVerificationTests: XCTestCase {
         return creds
     }
 
-    /// A revoked or unknown device cannot be answered sealed (the Mac no longer holds its key),
-    /// so the refusal arrives unsealed and the phone must treat it as unverified.
+    /// An unknown key cannot be answered sealed (the Mac never held it), so the refusal arrives
+    /// unsealed and the phone must treat it as unverified.
     private func refused(_ creds: GatewayCredentials) async -> Bool {
         do { _ = try await GatewayClient(root: root, credentials: creds).hello(); return false } catch GatewayClientError.refusedUnverified(401, _) {
             return true
         } catch { return false }
     }
+
+    /// How a hello ends, as text, e.g. `revoked("device.revoked")` or `refusedUnverified(401, ...)`.
+    private func outcome(_ creds: GatewayCredentials) async -> String {
+        do { _ = try await GatewayClient(root: root, credentials: creds).hello(); return "verified" }
+        catch { return String(describing: error) }
+    }
+
+    private let revokedOutcome = #"revoked("device.revoked")"#
+    private let expiredOutcome = #"revoked("credentials.expired")"#
 
     /// H2 (review 12-07): an unsealed 401/403/426 at the Mac's address must surface as
     /// `refusedUnverified`, never as the sealed `rejected` that deletes a pairing.
@@ -142,23 +151,185 @@ final class PairingVerificationTests: XCTestCase {
         let body = try JSONSerialization.data(withJSONObject: ["model": "slow/m1", "messages": [["role": "user", "content": "go"]]])
         var frames: [String] = []
         var framesAtRevoke = -1
+        var ended = "finished"
         let began = Date()
-        for try await frame in GatewayClient(root: root, credentials: creds).stream("POST", "/v1/chat/completions", body: body) {
-            frames.append(String(decoding: frame, as: UTF8.self))
-            if frames.count == 3, framesAtRevoke < 0 {
-                gw.revoke(deviceID: creds.deviceID)
-                framesAtRevoke = frames.count
+        do {
+            for try await frame in GatewayClient(root: root, credentials: creds).stream("POST", "/v1/chat/completions", body: body) {
+                frames.append(String(decoding: frame, as: UTF8.self))
+                if frames.count == 3, framesAtRevoke < 0 {
+                    gw.revoke(deviceID: creds.deviceID)
+                    framesAtRevoke = frames.count
+                }
             }
-        }
+        } catch { ended = String(describing: error) }
+        XCTAssertEqual(ended, revokedOutcome, "the stream ends with the Mac's sealed revoked answer")
         XCTAssertLessThan(Date().timeIntervalSince(began), 3, "the stream ended promptly, not after the full 5 s run")
         for _ in 0..<40 where !slow.ended { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertTrue(slow.cancelled, "the provider run was cancelled")
         XCTAssertLessThan(slow.produced, 100)
-        let after = Array(frames.dropFirst(framesAtRevoke))
-        XCTAssertEqual(after.count, 1, "after revoke the device gets one more frame: \(after)")
-        XCTAssertTrue(after.first?.contains("\"code\":\"device.revoked\"") == true, "that frame is the sealed revoked event")
+        XCTAssertEqual(Array(frames.dropFirst(framesAtRevoke)), [], "nothing of the run reaches the device after revoke")
         XCTAssertFalse(frames.contains { $0.contains("[DONE]") }, "a stopped run never reads as complete")
     }
+
+    /// Sealed revocation (12-07 verification of fb9b964): a revoked device is told so in a
+    /// sealed answer it can trust, on every path, across a restart and for a key in its rotation
+    /// grace; a key the Mac never held cannot obtain or forge that answer; and only that answer
+    /// (or an expired key) ends a pairing on the phone.
+    func testARevokedDeviceGetsASealedRevokedAnswerItCanTrust() async throws {
+        var gw = try await started(gateway())
+        let creds = try await pair()
+        gw.stop(); setExpiry(Date().addingTimeInterval(2 * 24 * 3600)); gw = try await started(gateway())
+        let rotated = try await GatewayClient(root: root, credentials: creds).rotate()   // creds is now in its grace
+        gw.revoke(deviceID: creds.deviceID)
+        let current = await outcome(rotated)
+        XCTAssertEqual(current, revokedOutcome, "whole-response path")
+        let previous = await outcome(creds)
+        XCTAssertEqual(previous, revokedOutcome, "the key in its rotation grace is told too")
+        let body = try JSONSerialization.data(withJSONObject: ["model": "echo/m1", "messages": [["role": "user", "content": "a"]]])
+        var streamEnd = "finished"
+        do { for try await _ in GatewayClient(root: root, credentials: rotated).stream("POST", "/v1/chat/completions", body: body) {} }
+        catch { streamEnd = String(describing: error) }
+        XCTAssertEqual(streamEnd, revokedOutcome, "stream path")
+
+        gw.stop(); gw = try await started(gateway())
+        defer { gw.stop() }
+        let afterRestart = await outcome(rotated)
+        XCTAssertEqual(afterRestart, revokedOutcome, "the tombstone survives a restart")
+
+        let forger = GatewayCredentials(macID: macID, deviceID: creds.deviceID, macPublicKey: identity.publicKey,
+                                        deviceKey: P256.KeyAgreement.PrivateKey(), expiresAt: Date().addingTimeInterval(3600))
+        let forged = await outcome(forger)
+        XCTAssertTrue(forged.hasPrefix("refusedUnverified(401"), "another key using the revoked id gets no sealed answer: \(forged)")
+
+        XCTAssertTrue(GatewayClientError.revoked(GatewayChannel.revokedCode).endsPairing)   // after-only
+        XCTAssertTrue(GatewayClientError.revoked(GatewayChannel.expiredCode).endsPairing)   // after-only
+        for kept in [GatewayClientError.rejected(401, ""), .rejected(403, ""), .refusedUnverified(401, ""),   // after-only
+                     .refusedUnverified(426, ""), .unreachable("x"), .untrusted("x"), .pairing("x")] {   // after-only
+            XCTAssertFalse(kept.endsPairing, "\(kept) must keep the pairing")   // after-only
+        }   // after-only
+        XCTAssertNil(GatewayClientError.endingCode(status: 401, body: Data(#"{"error":"x"}"#.utf8)), "a 401 without the code")   // after-only
+        XCTAssertNil(GatewayClientError.endingCode(status: 403, body: Data(#"{"code":"device.revoked"}"#.utf8)), "only a 401")   // after-only
+    }
+
+    /// Tombstones last until the revoked credential would have expired, and are bounded.
+    func testTombstonesArePrunedAtExpiryAndBounded() {   // after-only
+        let now = Date()   // after-only
+        let live = RevokedDevice(id: "a", publicKeys: [], revokedAt: now, until: now.addingTimeInterval(60))   // after-only
+        let dead = RevokedDevice(id: "b", publicKeys: [], revokedAt: now, until: now.addingTimeInterval(-1))   // after-only
+        XCTAssertEqual(RevokedDevice.pruned([live, dead], now: now), [live])   // after-only
+        let many = (0..<(RevokedDevice.limit + 10)).map {   // after-only
+            RevokedDevice(id: "d\($0)", publicKeys: [], revokedAt: now.addingTimeInterval(Double($0)), until: now.addingTimeInterval(3600))   // after-only
+        }   // after-only
+        let kept = RevokedDevice.pruned(many, now: now)   // after-only
+        XCTAssertEqual(kept.count, RevokedDevice.limit)   // after-only
+        XCTAssertEqual(kept.first?.id, "d\(RevokedDevice.limit + 9)", "the newest are kept")   // after-only
+    }   // after-only
+
+    /// M6 (review 12-07): putting back an older, validly signed copy of the device store (one
+    /// from before a revocation) must not bring the revoked device back.
+    func testAnOlderCopyOfTheStoreCannotBringBackARevokedDevice() async throws {
+        var gw = try await started(gateway())
+        let creds = try await pair()
+        let key = MacGateway.pairedDefaultsKey(macID: macID)
+        let beforeRevocation = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        gw.revoke(deviceID: creds.deviceID)
+        gw.stop()
+        UserDefaults.standard.set(beforeRevocation, forKey: key)   // another process of this user rolls it back
+        gw = try await started(gateway())
+        defer { gw.stop() }
+        let answer = await outcome(creds)
+        XCTAssertNotEqual(answer, "verified", "the revoked device stays revoked")
+        XCTAssertTrue(gw.pairedDevicesSnapshot().isEmpty, "the rolled-back store is not trusted")
+        XCTAssertEqual(gw.storeState, .rolledBack, "and the gateway says why")   // after-only
+        // The gateway rewrote the store under a newer version: a fresh pairing works and survives.
+        let fresh = try await pair("Fresh")
+        let freshAnswer = await outcome(fresh)
+        XCTAssertEqual(freshAnswer, "verified")
+    }
+
+    /// M6: the unversioned store from before 12-07 is migrated once; once a version is recorded,
+    /// an unversioned copy is a rollback.
+    func testUnversionedStoreMigratesOnceThenCountsAsRollback() async throws {   // after-only
+        let device = PairedDevice(id: "device-old", name: "Old", pairedAt: Date(), lastSeenAt: nil,   // after-only
+                                  publicKey: GatewayChannel.encode(P256.KeyAgreement.PrivateKey().publicKey),   // after-only
+                                  expiresAt: Date().addingTimeInterval(3600))   // after-only
+        let rows = try JSONEncoder().encode([device])   // after-only
+        let v1Key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: identity.rawRepresentation),   // after-only
+                                           salt: Data("nr-paired-store/1".utf8), info: Data(macID.utf8), outputByteCount: 32)   // after-only
+        let v1 = try JSONSerialization.data(withJSONObject: [   // after-only
+            "rows": rows.base64EncodedString(),   // after-only
+            "mac": Data(HMAC<SHA256>.authenticationCode(for: rows, using: v1Key)).base64EncodedString()])   // after-only
+        let key = MacGateway.pairedDefaultsKey(macID: macID)   // after-only
+        UserDefaults.standard.set(v1, forKey: key)   // after-only
+        var gw = try await started(gateway())   // after-only
+        XCTAssertEqual(gw.storeState, .migratedFromV1)   // after-only
+        XCTAssertEqual(gw.pairedDevicesSnapshot().map(\.id), ["device-old"])   // after-only
+        gw.stop()   // after-only
+        UserDefaults.standard.set(v1, forKey: key)   // after-only
+        gw = try await started(gateway())   // after-only
+        defer { gw.stop() }   // after-only
+        XCTAssertEqual(gw.storeState, .rolledBack)   // after-only
+        XCTAssertTrue(gw.pairedDevicesSnapshot().isEmpty)   // after-only
+    }   // after-only
+
+    /// Reads as a denied Keychain prompt for the given services: the item exists, the read
+    /// returns nothing (what SecItemCopyMatching's errSecUserCanceled/errSecAuthFailed map to).
+    private final class DenyingBackend: NetRunnerKeyBackend {
+        var items: [String: Data] = [:]
+        var denied: Set<String> = []
+        func read(service: String, account: String, reason: String?) throws -> Data? {
+            denied.contains(service) ? nil : items["\(service)/\(account)"]
+        }
+        func write(_ data: Data, service: String, account: String, access: NetRunnerKeyAccess) throws {
+            items["\(service)/\(account)"] = data
+        }
+        func delete(service: String, account: String) throws { items.removeValue(forKey: "\(service)/\(account)") }
+        func exists(service: String, account: String) -> Bool { items["\(service)/\(account)"] != nil }
+    }
+
+    /// M6 (review 12-07): a denied or damaged Keychain read never makes the gateway replace its
+    /// identity key (which would break every paired phone); it fails with a clear reason.
+    func testIdentityIsNeverReplacedWhenTheKeychainRefusesToReadIt() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nr-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let backend = DenyingBackend()
+        let keys = NetRunnerKeyService(backend: backend, sealer: nil, directory: dir)
+        let original = try GatewayIdentity.loadOrCreate(macID: macID, keys: keys)   // first run creates it
+        let slotID = "\(GatewayIdentity.service)/\(macID)"
+        let stored = try XCTUnwrap(backend.items[slotID])
+
+        backend.denied = [GatewayIdentity.service]
+        XCTAssertThrowsError(try GatewayIdentity.loadOrCreate(macID: macID, keys: keys), "a denied read is an error")
+        XCTAssertEqual(backend.items[slotID], stored, "the stored identity was not replaced")
+        let gw = MacGateway(port: port, macID: macID, name: "Test Mac", providers: [Echo()], defaultProviderID: "echo", keys: keys)   // after-only
+        XCTAssertThrowsError(try gw.start()) {   // after-only
+            XCTAssertEqual($0 as? GatewayIdentityError, .unreadable(slotID))   // after-only
+            XCTAssertTrue(($0 as? LocalizedError)?.errorDescription?.contains("did not make a new key") == true)   // after-only
+        }   // after-only
+
+        backend.denied = []
+        backend.items[slotID] = Data("not a key".utf8)
+        XCTAssertThrowsError(try GatewayIdentity.loadOrCreate(macID: macID, keys: keys), "a damaged key is an error")
+        XCTAssertEqual(backend.items[slotID], Data("not a key".utf8), "and is not replaced either")
+        backend.items[slotID] = stored
+        XCTAssertEqual(try GatewayIdentity.loadOrCreate(macID: macID, keys: keys).rawRepresentation, original.rawRepresentation)
+    }
+
+    /// M6: the store version lives in the key service; an unreadable anchor also stops the start.
+    func testGatewayDoesNotStartWithoutItsStoreVersion() throws {   // after-only
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nr-keys-\(UUID().uuidString)")   // after-only
+        defer { try? FileManager.default.removeItem(at: dir) }   // after-only
+        let backend = DenyingBackend()   // after-only
+        let keys = NetRunnerKeyService(backend: backend, sealer: nil, directory: dir)   // after-only
+        let first = MacGateway(port: port, macID: macID, name: "Test Mac", providers: [Echo()], defaultProviderID: "echo", keys: keys)   // after-only
+        try first.start()   // after-only
+        first.revoke(deviceID: "nothing")   // a security-relevant write records the version   // after-only
+        first.stop()   // after-only
+        XCTAssertNotNil(backend.items["\(KeyServiceStoreAnchor.service)/\(macID)"], "the version is in the key service")   // after-only
+        backend.denied = [KeyServiceStoreAnchor.service]   // after-only
+        let second = MacGateway(port: port, macID: macID, name: "Test Mac", providers: [Echo()], defaultProviderID: "echo", keys: keys)   // after-only
+        XCTAssertThrowsError(try second.start())   // after-only
+    }   // after-only
 
     func testPairedDeviceTalksSealedAndPairingSurvivesRestart() async throws {
         let gw = try await started(gateway())
@@ -224,20 +395,20 @@ final class PairingVerificationTests: XCTestCase {
         rows[0].expiresAt = Date().addingTimeInterval(-1)
         MacGateway.savePaired(rows, macID: macID, identity: identity)
         gw = try await started(gateway())
-        let refusedExpired = await refused(rotated)
-        XCTAssertTrue(refusedExpired, "an expired credential is refused")
+        let expiredAnswer = await outcome(rotated)
+        XCTAssertEqual(expiredAnswer, expiredOutcome, "an expired credential is told so, sealed")
 
         gw.stop()
         MacGateway.savePaired(current, macID: macID, identity: identity)
         gw = try await started(gateway())
         defer { gw.stop() }
         await GatewayClient(root: root, credentials: rotated).unpair()
-        let refusedUnpaired = await refused(rotated)
-        XCTAssertTrue(refusedUnpaired, "a device that unpaired is refused")
+        let unpairedAnswer = await outcome(rotated)
+        XCTAssertEqual(unpairedAnswer, revokedOutcome, "a device that unpaired is refused, sealed")
         let second = try await pair("Second")
         gw.revoke(deviceID: second.deviceID)
-        let refusedRevoked = await refused(second)
-        XCTAssertTrue(refusedRevoked, "owner revocation takes effect at once")
+        let revokedAnswer = await outcome(second)
+        XCTAssertEqual(revokedAnswer, revokedOutcome, "owner revocation takes effect at once, sealed")
     }
 
     /// M1 (review 12-07): rotation cannot renew a key at will, and the previous key cannot push

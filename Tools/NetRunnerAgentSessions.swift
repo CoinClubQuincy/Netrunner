@@ -219,6 +219,9 @@ final class NetRunnerAgentSessionStore: ObservableObject {
                     }
                 }
                 if !done, !partial.isEmpty { _ = completion.accept(String(decoding: partial, as: UTF8.self)) }
+            } catch GatewayClientError.revoked {
+                self?.extendLast(sessionID, "[The Mac removed this phone, so this work was stopped. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                throw StellaDeviceError.unavailable
             } catch GatewayClientError.rejected(let code, _) {
                 if code == 401 || code == 403 || code == 426 {
                     self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
