@@ -161,9 +161,21 @@ pub async fn gateway_pair_finish(handle: String, pairings: State<'_, Pairings>) 
     };
     match gateway::finish_pairing(&origin, &start).await {
         Ok(creds) => {
-            let mut g = pairings.0.lock().map_err(|_| "Internal state error.".to_string())?;
-            let p = g.get_mut(&handle).ok_or("This pairing attempt has ended. Start again.")?;
-            p.credentials = Some(creds);
+            // Cancelled (or timed out) while the owner was deciding: ask the Mac to forget us.
+            let unwanted = match pairings.0.lock() {
+                Ok(mut g) => match g.get_mut(&handle) {
+                    Some(p) => {
+                        p.credentials = Some(creds);
+                        None
+                    }
+                    None => Some(creds),
+                },
+                Err(_) => Some(creds),
+            };
+            if let Some(creds) = unwanted {
+                gateway::unpair(&origin, &creds).await;
+                return Err("This pairing attempt has ended. Nothing was saved.".into());
+            }
             Ok(())
         }
         Err(e) => {
