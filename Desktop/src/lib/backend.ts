@@ -8,6 +8,7 @@
 
 import { SSEDecoder } from "../contracts/session";
 import { ARC_SCHEMA } from "../contracts/arc";
+import { typedCodeMatches } from "../contracts/pairing";
 
 export type DocumentName = "conversation" | "graphs" | "sessions" | "settings";
 
@@ -33,14 +34,40 @@ export interface AppInfo {
   arch: string;
 }
 
+/** `gateway_pair_begin`: show `code` while the owner approves on the Mac. */
+export interface PairBegun {
+  handle: string;
+  code: string;
+  mac_id: string;
+}
+
+export interface Paired {
+  gateway_id: string;
+  origin: string;
+  mac_id: string;
+}
+
+/** `gateway_check`, sealed (nr-gateway/1). Only "rejected" means the Mac refused this computer. */
+export type PairCheck = "verified" | "rejected" | "refused_unverified" | "unreachable";
+
 export interface Backend {
   readonly mode: "native" | "demo";
   appInfo(): Promise<AppInfo>;
   read(name: DocumentName): Promise<string | null>;
   write(name: DocumentName, json: string): Promise<void>;
-  gatewayPair(base: string, deviceName: string): Promise<{ gateway_id: string; origin: string }>;
-  gatewayForget(gatewayId: string): Promise<void>;
-  gatewayHasToken(gatewayId: string): Promise<boolean>;
+  // NetRunner Gateway over nr-gateway/1. The Rust core holds the device key; this side sees
+  // only codes and outcomes. Pairing is three steps, and step 3 is the owner typing the code
+  // their Mac showed: nothing is saved before it (H1, src/contracts/pairing.ts).
+  gatewayPairBegin(base: string, deviceName: string): Promise<PairBegun>;
+  /** Waits for the owner's approval on the Mac and a sealed hello. Saves nothing. */
+  gatewayPairFinish(handle: string): Promise<void>;
+  /** Saves the pairing only if `typedCode` matches; throws otherwise. */
+  gatewayPairConfirm(handle: string, typedCode: string): Promise<Paired>;
+  gatewayPairCancel(handle: string): Promise<void>;
+  gatewayCheck(base: string, gatewayId: string): Promise<PairCheck>;
+  /** Asks the Mac (sealed, best effort) to forget this computer, then deletes the key. */
+  gatewayForget(base: string | undefined, gatewayId: string): Promise<void>;
+  gatewayHasCredential(gatewayId: string): Promise<boolean>;
   gatewayModels(base: string, gatewayId: string): Promise<ModelInfo[]>;
   ollamaModels(base: string): Promise<ModelInfo[]>;
   /** Starts a streaming chat; resolves to a stream id usable with `chatCancel`. */
@@ -79,9 +106,13 @@ async function nativeBackend(): Promise<Backend> {
     appInfo: () => call("app_info"),
     read: (name) => call("store_read", { name }),
     write: (name, json) => call("store_write", { name, json }),
-    gatewayPair: (base, deviceName) => call("gateway_pair", { base, deviceName }),
-    gatewayForget: (gatewayId) => call("gateway_forget", { gatewayId }),
-    gatewayHasToken: (gatewayId) => call("gateway_has_token", { gatewayId }),
+    gatewayPairBegin: (base, deviceName) => call("gateway_pair_begin", { base, deviceName }),
+    gatewayPairFinish: (handle) => call("gateway_pair_finish", { handle }),
+    gatewayPairConfirm: (handle, typedCode) => call("gateway_pair_confirm", { handle, typedCode }),
+    gatewayPairCancel: (handle) => call("gateway_pair_cancel", { handle }),
+    gatewayCheck: (base, gatewayId) => call("gateway_check", { base, gatewayId }),
+    gatewayForget: (base, gatewayId) => call("gateway_forget", { base: base ?? null, gatewayId }),
+    gatewayHasCredential: (gatewayId) => call("gateway_has_credential", { gatewayId }),
     gatewayModels: (base, gatewayId) => call("gateway_models", { base, gatewayId }),
     ollamaModels: (base) => call("ollama_models", { base }),
     async chatStart(target, body, handlers) {
@@ -167,6 +198,8 @@ export function demoBackend(storage: Pick<Storage, "getItem" | "setItem"> | null
   const timers = new Map<string, ReturnType<typeof setInterval>>();
   let arcToken = false;
   const paired = new Set<string>();
+  // Demo pairing: a fixed, labelled code; the real flow and its rules are the same.
+  const demoPairs = new Map<string, { code: string; approved: boolean }>();
   return {
     mode: "demo",
     appInfo: async () => ({ version: "0.1.0-demo", os: "browser", arch: "web" }),
@@ -175,13 +208,29 @@ export function demoBackend(storage: Pick<Storage, "getItem" | "setItem"> | null
       JSON.parse(json);
       set("netrunner.demo." + name, json);
     },
-    gatewayPair: async () => {
+    gatewayPairBegin: async () => {
+      const handle = crypto.randomUUID();
+      demoPairs.set(handle, { code: "123456", approved: false });
+      return { handle, code: "123456", mac_id: "demo-mac" };
+    },
+    gatewayPairFinish: async (handle) => {
+      const p = demoPairs.get(handle);
+      if (!p) throw new Error("This pairing attempt has ended. Start again.");
+      p.approved = true;
+    },
+    gatewayPairConfirm: async (handle, typedCode) => {
+      const p = demoPairs.get(handle);
+      if (!p?.approved) throw new Error("The Mac has not approved this pairing yet.");
+      if (!typedCodeMatches(p.code, typedCode)) throw new Error("That is not the code this computer shows.");
+      demoPairs.delete(handle);
       const id = crypto.randomUUID().toUpperCase();
       paired.add(id);
-      return { gateway_id: id, origin: DEMO_GATEWAY_ORIGIN };
+      return { gateway_id: id, origin: DEMO_GATEWAY_ORIGIN, mac_id: "demo-mac" };
     },
-    gatewayForget: async (id) => void paired.delete(id),
-    gatewayHasToken: async (id) => paired.has(id) || id.startsWith("DEMO"),
+    gatewayPairCancel: async (handle) => void demoPairs.delete(handle),
+    gatewayCheck: async (_base, id) => (paired.has(id) || id.startsWith("DEMO") ? "verified" : "rejected"),
+    gatewayForget: async (_base, id) => void paired.delete(id),
+    gatewayHasCredential: async (id) => paired.has(id) || id.startsWith("DEMO"),
     gatewayModels: async () => DEMO_MODELS,
     ollamaModels: async () => [{ id: "llama3.2", display_name: "llama3.2 (demo)" }],
     async chatStart(_target, body, handlers) {

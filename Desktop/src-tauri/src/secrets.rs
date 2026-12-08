@@ -75,15 +75,21 @@ fn gateway_account(gateway_id: &str) -> Result<&str, String> {
     }
 }
 
-pub fn gateway_token(gateway_id: &str) -> Result<Option<String>, String> {
+/// The nr-gateway/1 credential for one paired Mac (`Credentials::encoded()`, "nrk1:..."): this
+/// computer's device private key, the Mac's public key, both ids and the expiry. A value saved
+/// by a pre-v1 build (a bearer token) is still returned here so it can be refused, never sent.
+pub fn gateway_credential(gateway_id: &str) -> Result<Option<String>, String> {
     get(SERVICE_GATEWAY, gateway_account(gateway_id)?)
 }
 
-pub fn set_gateway_token(gateway_id: &str, token: &str) -> Result<(), String> {
-    set(SERVICE_GATEWAY, gateway_account(gateway_id)?, token)
+pub fn set_gateway_credential(gateway_id: &str, encoded: &str) -> Result<(), String> {
+    if !encoded.starts_with(crate::channel::CREDENTIAL_PREFIX) {
+        return Err("Only an nr-gateway/1 credential can be saved for a Mac.".into());
+    }
+    set(SERVICE_GATEWAY, gateway_account(gateway_id)?, encoded)
 }
 
-pub fn forget_gateway_token(gateway_id: &str) -> Result<(), String> {
+pub fn forget_gateway_credential(gateway_id: &str) -> Result<(), String> {
     forget(SERVICE_GATEWAY, gateway_account(gateway_id)?)
 }
 

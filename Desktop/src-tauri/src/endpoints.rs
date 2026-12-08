@@ -3,8 +3,9 @@
 //! The web view never makes network requests itself (the CSP allows IPC only). Every request
 //! goes through a command in this crate, and every command checks its endpoint here first.
 //!
-//! * NetRunner Gateway (a paired Mac): plain HTTP with a bearer token, so it must be on this
-//!   machine, the local network, a link-local address, a `.local` name or a tailnet.
+//! * NetRunner Gateway (a paired Mac): plain HTTP carrying nr-gateway/1 sealed requests only
+//!   (no bearer token; see gateway.rs), and still only on this machine, the local network, a
+//!   link-local address, a `.local` name or a tailnet.
 //! * Ollama on this computer: loopback only.
 //! * ARC: https only, no credentials, path, query or fragment in the address, read-only paths.
 
@@ -144,11 +145,6 @@ pub fn arc_token_ok(token: &str) -> bool {
     (32..=4096).contains(&token.len()) && token.bytes().all(|b| (33..=126).contains(&b))
 }
 
-/// Gateway pairing tokens are opaque, but never control characters or whitespace.
-pub fn gateway_token_ok(token: &str) -> bool {
-    (16..=4096).contains(&token.len()) && token.bytes().all(|b| (33..=126).contains(&b))
-}
-
 #[allow(dead_code)]
 pub fn is_ip_private(ip: IpAddr) -> bool {
     match ip {
@@ -233,8 +229,5 @@ mod tests {
         assert!(arc_token_ok(&"a".repeat(32)));
         assert!(!arc_token_ok(&"a".repeat(31)));
         assert!(!arc_token_ok(&format!("{} ", "a".repeat(40))));
-        assert!(gateway_token_ok("0123456789abcdef"));
-        assert!(!gateway_token_ok("short"));
-        assert!(!gateway_token_ok("has space in it ok"));
     }
 }

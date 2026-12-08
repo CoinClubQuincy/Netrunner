@@ -124,7 +124,7 @@ total and 16 per peer; request headers up to 16 KiB, bodies up to 8 MiB with `Co
 | --- | --- |
 | Mac gateway | v1 only |
 | iPhone / iPad app | v1 (pairing with the code, sealed chat, rotation, unpair) |
-| Desktop (Tauri) | Still pre-v1: pairing with an upgraded gateway fails with 426. Needs a Rust implementation that passes the vectors below. |
+| Desktop (Tauri) | v1 in source (2026-12-07, X8): TypeScript reference `Desktop/src/contracts/channel.ts` passes every vector below; the app's Rust core (`Desktop/src-tauri/src/channel.rs`, `gateway.rs`) is written but not yet compiled or run live. The bearer path is removed. |
 | Android | Does not use the Mac gateway. |
 
 ## Test vectors

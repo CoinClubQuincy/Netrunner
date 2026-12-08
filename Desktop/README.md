@@ -58,7 +58,7 @@ Evidence levels follow the [acceptance ledger](../Docs/NETRUNNER_ACCEPTANCE_LEDG
 | Plan contract, identical to the phone's (validate, dictate, revise, add a step, protected end) | UNIT; the phone's Swift tests check the same 18 fixtures | — |
 | Plan editing: draft, explicit save, nested steps, conditional links, protected end condition | UNIT + PREVIEW | — |
 | Stella through Ollama on this computer | SOURCE + PREVIEW | LIVE reply from a local Ollama |
-| Pairing with NetRunner Gateway; token in the OS credential store | SOURCE + PREVIEW | LIVE pairing with a running gateway |
+| Pairing and requests over nr-gateway/1 (the phone's encrypted channel): 6-digit code, owner approval on the Mac, code typed back on this computer before saving; HPKE-sealed requests; authenticated response frames | UNIT for the TypeScript reference (Swift vectors, pairing state machine, H1/H2, replay, rotation, legacy refusal); SOURCE only for the Rust core, which is **uncompiled** | `cargo test` in CI; LIVE pairing with a running gateway |
 | Claude Code sessions in Multi-Terminal (plan, evaluate, build) with exact-request approval | UNIT (request builder) + PREVIEW | LIVE session on a paired Mac |
 | Read-only ARC status and observations | UNIT (paths, endpoint and token rules) + PREVIEW | LIVE HTTPS endpoint; owner authorization hold |
 | Endpoint and storage rules in the Rust core | UNIT (`cargo test`) | — |
@@ -158,9 +158,10 @@ Everything starts local. Open **Connections**, the plug icon at the bottom of th
 **Paired Macs (NetRunner Gateway)**
 1. On the Mac, run NetRunner Gateway (see [`MacGateway/`](../MacGateway)). It listens on port 18080.
 2. Enter the Mac's address, for example `192.168.1.20:18080` or `studio.local:18080`, and choose **Pair**.
-3. Approve the request on the Mac. The gateway issues a token, and the desktop stores it in this computer's credential store.
+3. This computer shows a 6-digit code. The Mac asks whether to allow it and shows its own code: allow it only if the codes match.
+4. Type the code your Mac showed into this computer. Only then is the pairing saved. This computer's private key stays in its credential store.
 
-Only addresses on this computer, the local network, a link-local address, a `.local` name or a tailnet (`100.64.0.0/10`, `*.ts.net`) are accepted. The gateway speaks plain HTTP with a bearer token, so it must never be reached across the open internet.
+Only addresses on this computer, the local network, a link-local address, a `.local` name or a tailnet (`100.64.0.0/10`, `*.ts.net`) are accepted. The transport is plain HTTP, but every request after pairing is sealed with HPKE so only the paired Mac can read it, and every answer is authenticated frame by frame ([nr-gateway/1](../Docs/GATEWAY_CHANNEL.md)). There is no bearer token, and a pairing saved by an older version is refused and never sent: forget that Mac and pair again.
 
 **ARC (read-only)**
 1. Turn on **Use ARC**.
@@ -178,7 +179,7 @@ The ARC side is `netrunner_gateway/` in the [ARC repository](https://github.com/
 | Where it may connect | Gateway: loopback, private LAN ranges, link-local, `.local`, tailnet. Ollama: loopback only. ARC: `https` only, with no credentials, path, query or fragment in the address. Everything else is refused. |
 | What it may ask ARC | Only `GET /v1/status`, `/v1/capabilities`, `/v1/jobs`, `/v1/observe/<one of 12>` and `/v1/events/<cursor>`. It never submits or cancels jobs. |
 | Redirects and size | Redirects are never followed. Responses are capped: ARC 256 KiB, model lists 1 MiB, a streamed reply 64 MiB. |
-| Credentials | Pairing tokens and the ARC token live in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service. The web view can store or forget one and ask whether one exists. It can never read one back. Credentials never appear in plans, sessions, settings or model messages. |
+| Credentials | The gateway device key (nr-gateway/1) and the ARC token live in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service. The web view can store or forget one and ask whether one exists. It can never read one back. Credentials never appear in plans, sessions, settings or model messages. |
 | Local data | The conversation, plans, sessions and settings are JSON files in the app's data directory, written atomically. A file that fails to load is set aside and never overwritten in that run, so a corrupted file is never silently replaced. |
 | Agent work | `plan` mode is read-only. `build` turns and command requests need approval of the exact request body. The gateway on the Mac enforces workspaces, permitted commands and the never-push/deploy/publish rule independently. |
 | Native surface | No shell, filesystem, opener or updater plugin is enabled. The complete list of native commands is in [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs). |
@@ -221,6 +222,7 @@ flowchart TB
 | Planning graph | `Tools/NetRunnerGoalGraph.swift` | `src/contracts/graph.ts` | Both test every file in [`Docs/contracts/fixtures/`](../Docs/contracts/fixtures). Schema: [`netrunner-goal-graph.schema.json`](../Docs/contracts/netrunner-goal-graph.schema.json) |
 | Agent sessions and gateway turns | `Tools/NetRunnerAgentSessions.swift`, `MacGateway/.../ClaudeCodeProvider.swift` | `src/contracts/session.ts` | Request-builder and SSE tests in `session.test.ts` |
 | ARC observations and transport rules | `Tools/ArcBridge.swift` | `src/contracts/arc.ts`, `src-tauri/src/endpoints.rs` | `arc.test.ts` reads the observation list out of the Swift source and compares it |
+| Gateway channel nr-gateway/1 | `LLM/Backends/Remote/GatewayChannel.swift`, `GatewayClient.swift`, `LANBinding.swift` | `src/contracts/channel.ts`, `gatewayClient.ts`, `pairing.ts` (tested reference); `src-tauri/src/channel.rs`, `gateway.rs` (app, uncompiled) | `channel.test.ts` reads the Swift test vectors out of `GatewayChannelTests.swift` and matches every one |
 
 Read [Docs/contracts/README.md](../Docs/contracts/README.md) before changing a contract.
 
@@ -278,8 +280,9 @@ Open <http://localhost:1420>. In a browser the app runs on the **demo backend**:
 | --- | --- |
 | "Ollama is not running on this computer." | Start Ollama (`ollama serve`) and choose **Refresh** in Connections. |
 | "NetRunner Gateway is reached on this computer, the local network or a tailnet only." | The address is public. Use the Mac's LAN address, `.local` name or tailnet address. |
-| Pairing waits and then fails | The request needs approval on the Mac within three minutes. Check that the gateway is running and that nothing blocks port 18080. |
-| "This gateway is not paired. Pair it again." | The credential was removed from the system store. Forget the Mac and pair again. |
+| Pairing waits and then fails | The request needs approval on the Mac within about two minutes. Check that the gateway is running and that nothing blocks port 18080. |
+| "Something at the Mac's address refused…, but it could not prove it is your Mac" | An unsealed refusal. The pairing is kept. If the Mac's owner revoked this computer, forget the Mac and pair again. |
+| "This pairing is from an older NetRunner version or is missing." | The credential is a pre-nr-gateway/1 token or was removed from the system store. Forget the Mac and pair again. |
 | Linux: "The system credential store is unavailable" | No Secret Service is running. Install and unlock GNOME Keyring or KWallet. |
 | "Your saved plans could not be read…" | The file in the app data directory is not valid. It is left untouched for you to inspect, and the app will not overwrite it in this run. |
 
@@ -293,7 +296,7 @@ App data directory:
 ```text
 Desktop/
 ├── src/
-│   ├── contracts/        graph.ts, session.ts, arc.ts and their tests (pure, shared with the phone)
+│   ├── contracts/        graph.ts, session.ts, arc.ts, channel.ts + gatewayClient.ts + pairing.ts (nr-gateway/1 reference) and their tests
 │   ├── lib/              backend.ts (native or demo), state.tsx (documents), stella.ts
 │   ├── components/       GraphCanvas.tsx (plan map), ui.tsx (dialog, icons)
 │   ├── views/            StellaChat, MultiTerminal, CyberdeckMap, Connections
@@ -301,7 +304,7 @@ Desktop/
 │   ├── App.tsx           shell, navigation, shortcuts
 │   └── styles.css        design tokens from the founder UX reference
 ├── src-tauri/
-│   ├── src/              lib.rs (command list), commands.rs, endpoints.rs, secrets.rs, store.rs
+│   ├── src/              lib.rs (command list), commands.rs, channel.rs + gateway.rs (nr-gateway/1), endpoints.rs, secrets.rs, store.rs
 │   ├── capabilities/     the window's permissions (core only)
 │   ├── icons/            generated from the iOS app icon
 │   └── tauri.conf.json   window, CSP and bundle settings

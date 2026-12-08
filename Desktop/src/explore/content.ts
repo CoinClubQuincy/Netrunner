@@ -171,7 +171,7 @@ export const VOCABULARY: Term[] = [
     shared: false,
     text: {
       simple: "A small app on your Mac that lets your phone and desktop use the Mac's models and coding sessions, after you pair them.",
-      technical: "OpenAI-style HTTP on the local network or a tailnet. Pairing issues a token that is stored in the system credential store.",
+      technical: "nr-gateway/1 on the local network or a tailnet: pairing compares a 6-digit code on both screens, then every request is HPKE-sealed (P-256, AES-256-GCM) to the Mac. The device key stays in the system credential store; there is no bearer token.",
     },
   },
   {
@@ -355,7 +355,7 @@ export const MODEL_SOURCES: Record<ModelSource, { label: string; where: Layered;
     where: {
       simple: "Your words go to your own Mac on your network, and the Mac answers.",
       detailed: "If the Mac uses a cloud model for that answer, the Mac's settings decide that, and the route is shown.",
-      technical: "POST /v1/chat/completions to the paired gateway with a bearer token from the credential store. Live on the phone; on the desktop, still to be run against a real gateway.",
+      technical: "A sealed POST /v1/chat/completions to the paired gateway (nr-gateway/1); the answer streams back in authenticated frames. Live on the phone; on the desktop, still to be run against a real gateway.",
     },
     evidence: ["source"],
   },
