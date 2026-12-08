@@ -251,9 +251,13 @@ enum NRWorkspaceNavTests {
         check(!o.isOpen, "closed at first")
         o.handle(.open, form: .labelled)
         check(!o.isOpen, "never opens where the labels already show")
-        for (event, label) in [(NRSidebarOverlay.Event.select, "a selection"), (.outsideTap, "an outside tap"),
-                               (.escape, "VoiceOver escape"), (.layoutChanged(.medium, .expanded), "a layout-class change"),
-                               (.layoutChanged(.medium, .compact), "a fold")] {
+        let closers: [(NRSidebarOverlay.Event, String)] = [
+            (NRSidebarOverlay.Event.select, "a selection"), (NRSidebarOverlay.Event.outsideTap, "an outside tap"),
+            (NRSidebarOverlay.Event.escape, "VoiceOver escape"),
+            (NRSidebarOverlay.Event.layoutChanged(.medium, .expanded), "a layout-class change"),
+            (NRSidebarOverlay.Event.layoutChanged(.medium, .compact), "a fold"),
+        ]
+        for (event, label) in closers {
             o = NRSidebarOverlay()
             o.handle(.open, form: .rail)
             check(o.isOpen, "opens from the rail before \(label)")
@@ -278,8 +282,8 @@ enum NRWorkspaceNavTests {
             check(w == NRWorkspaceNav.sidebarExpandedWidth && w < total, "overlay width at \(Int(total)) pt")
             let m = NRWorkspaceNav.layoutMode(width: total, height: 900, previous: nil)
             let f = NRWorkspaceNav.sidebarForm(total: total, mode: m, expandedPreferred: true)
-            check(NRSidebarOverlay.reservedWidth == 0 && f.width(textScale: 1) == NRSidebarForm.width(f)(textScale: 1),
-                  "the overlay reserves no width at \(Int(total)) pt")
+            let reserved: CGFloat = f.width(textScale: 1) + NRSidebarOverlay.reservedWidth
+            check(reserved == f.width(textScale: 1) && f != .labelled, "the overlay reserves no width at \(Int(total)) pt")
         }
         check(NRSidebarOverlay.width(total: 150, textScale: 1.6) == 150, "never wider than the window")
     }
