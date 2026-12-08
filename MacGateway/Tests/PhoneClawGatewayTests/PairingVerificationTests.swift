@@ -14,6 +14,31 @@ final class PairingVerificationTests: XCTestCase {
         }
     }
 
+    /// Streams one numbered line every 50 ms for 5 s unless cancelled; records what it did.
+    private final class Slow: GatewayProvider, @unchecked Sendable {
+        let id = "slow"
+        private let lock = NSLock()
+        private var _produced = 0, _cancelled = false, _ended = false
+        var produced: Int { lock.lock(); defer { lock.unlock() }; return _produced }
+        var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return _cancelled }
+        var ended: Bool { lock.lock(); defer { lock.unlock() }; return _ended }
+        func health() async -> GatewayProviderHealth { GatewayProviderHealth(reachable: true, models: ["m1"], detail: nil) }
+        func chat(model: String, body: Data, yield: @Sendable @escaping (String) -> Void) async throws {
+            defer { lock.lock(); _ended = true; lock.unlock() }
+            do {
+                for i in 0..<100 {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    lock.lock(); _produced += 1; lock.unlock()
+                    yield("data: line\(i)\n\n")
+                }
+                yield("data: [DONE]\n\n")
+            } catch {
+                lock.lock(); _cancelled = true; lock.unlock()
+                throw error
+            }
+        }
+    }
+
     private final class Owner: @unchecked Sendable {
         var allow = true
         var asked: [GatewayPairRequest] = []
@@ -35,9 +60,9 @@ final class PairingVerificationTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: MacGateway.pairedDefaultsKey(macID: macID))
     }
 
-    private func gateway(replayStore: URL? = nil) -> MacGateway {
+    private func gateway(replayStore: URL? = nil, providers: [GatewayProvider] = [Echo()]) -> MacGateway {
         let owner = owner
-        return MacGateway(port: port, macID: macID, name: "Test Mac", providers: [Echo()], defaultProviderID: "echo",
+        return MacGateway(port: port, macID: macID, name: "Test Mac", providers: providers, defaultProviderID: "echo",
                           identity: identity, onPairRequest: { owner.decide($0) }, replayStore: replayStore)
     }
 
@@ -104,6 +129,35 @@ final class PairingVerificationTests: XCTestCase {
         let hello = try await GatewayClient(root: root, credentials: creds).hello()
         XCTAssertEqual(hello["device_id"] as? String, creds.deviceID)
         gw.stop()
+    }
+
+    /// M3 (review 12-07): revoking a device stops the work it started. The provider run is
+    /// cancelled, nothing more of it reaches the device, and the stream ends with a sealed
+    /// device.revoked event and no [DONE], so the device cannot read it as complete.
+    func testRevokingADeviceStopsItsRunningWork() async throws {
+        let slow = Slow()
+        let gw = try await started(gateway(providers: [Echo(), slow]))
+        defer { gw.stop() }
+        let creds = try await pair()
+        let body = try JSONSerialization.data(withJSONObject: ["model": "slow/m1", "messages": [["role": "user", "content": "go"]]])
+        var frames: [String] = []
+        var framesAtRevoke = -1
+        let began = Date()
+        for try await frame in GatewayClient(root: root, credentials: creds).stream("POST", "/v1/chat/completions", body: body) {
+            frames.append(String(decoding: frame, as: UTF8.self))
+            if frames.count == 3, framesAtRevoke < 0 {
+                gw.revoke(deviceID: creds.deviceID)
+                framesAtRevoke = frames.count
+            }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(began), 3, "the stream ended promptly, not after the full 5 s run")
+        for _ in 0..<40 where !slow.ended { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(slow.cancelled, "the provider run was cancelled")
+        XCTAssertLessThan(slow.produced, 100)
+        let after = Array(frames.dropFirst(framesAtRevoke))
+        XCTAssertEqual(after.count, 1, "after revoke the device gets one more frame: \(after)")
+        XCTAssertTrue(after.first?.contains("\"code\":\"device.revoked\"") == true, "that frame is the sealed revoked event")
+        XCTAssertFalse(frames.contains { $0.contains("[DONE]") }, "a stopped run never reads as complete")
     }
 
     func testPairedDeviceTalksSealedAndPairingSurvivesRestart() async throws {

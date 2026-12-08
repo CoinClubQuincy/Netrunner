@@ -255,6 +255,9 @@ final class MacGateway: @unchecked Sendable {
     private var pending: PendingPairing?
     private var pairingAttempts: [Date] = []
     private var stopped = false
+    /// Provider work running for each device (chat and agent turns), so revoking a device can
+    /// stop it (review M3, 12-07).
+    private var work: [String: [UUID: Task<Void, Error>]] = [:]
 
     private struct PendingPairing {
         let id: String
@@ -581,7 +584,7 @@ final class MacGateway: @unchecked Sendable {
         case ("POST", "/v1/model/prepare"):
             await handlePrepare(body, responder)
         case ("POST", "/v1/chat/completions"):
-            await handleChat(body, responder)
+            await handleChat(body, deviceID: deviceID, responder)
         case ("POST", "/v1/device/rotate"):
             rotate(deviceID, body: body, now: now, viaCurrentKey: viaCurrentKey, responder)
         case ("POST", "/v1/device/revoke"):
@@ -677,7 +680,14 @@ final class MacGateway: @unchecked Sendable {
     }
 
     /// Routes by the model's provider prefix; no prefix means the default provider.
-    private func handleChat(_ body: Data, _ responder: SealedResponder) async {
+    ///
+    /// Authorization is not a one-time check at the door (review M3, 12-07). The provider run is
+    /// registered under the device, `revoke` cancels it (the provider then stops its HTTP stream
+    /// or terminates its process), and every line is re-checked against the device's
+    /// authorization under the gateway lock, so once `revoke` returns nothing more of that run
+    /// reaches the device. A stopped run ends with a sealed `device.revoked` event and no [DONE],
+    /// so the device never reads it as complete.
+    private func handleChat(_ body: Data, deviceID: String, _ responder: SealedResponder) async {
         let (providerID, bareModel) = routeModel(GatewayBody.model(body) ?? "")
         guard let provider = providers.first(where: { $0.id == providerID }) else {
             responder.whole(404, ["error": "Unknown provider"]); return
@@ -693,15 +703,61 @@ final class MacGateway: @unchecked Sendable {
             responder.whole(404, ["error": "Model \(bareModel) not found on provider \(providerID)"]); return
         }
         responder.head(200, "text/event-stream")
+        let rewritten = GatewayBody.rewriteModel(body, to: bareModel)
+        let runID = UUID()
+        let job: Task<Void, Error>? = locked {
+            guard isAuthorizedLocked(deviceID, at: Date()) else { return nil }
+            let job = Task<Void, Error> { [weak self] in
+                try await provider.chat(model: bareModel, body: rewritten, yield: { line in
+                    self?.sendIfAuthorized(deviceID, Data(line.utf8), responder)
+                })
+            }
+            work[deviceID, default: [:]][runID] = job
+            return job
+        }
+        guard let job else { endRevoked(responder); return }
+        var failure: Error?
         do {
-            try await provider.chat(model: bareModel, body: GatewayBody.rewriteModel(body, to: bareModel),
-                                    yield: { line in responder.chunk(Data(line.utf8)) })
+            try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         } catch {
+            failure = error
+        }
+        locked {
+            work[deviceID]?[runID] = nil
+            if work[deviceID]?.isEmpty == true { work[deviceID] = nil }
+        }
+        guard isAuthorized(deviceID) else { endRevoked(responder); return }
+        if let error = failure {
             print("[gateway] provider \(providerID) chat failed (\(GatewayLogPolicy.kind(error)))")
             let payload: [String: Any] = ["choices": [["delta": ["content": "\nProvider \(providerID) error: \(error.localizedDescription)"]]]]
             responder.chunk(Data("data: \(gatewayJSONString(payload))\n\n".utf8))
         }
         responder.end()
+    }
+
+    /// The sealed event that ends a stream whose device lost its authorization mid-run.
+    static let revokedEvent: String = "data: " + gatewayJSONString(["error": [
+        "code": "device.revoked", "message": "This device was removed on the Mac; the work was stopped.",
+    ]]) + "\n\n"
+
+    private func endRevoked(_ responder: SealedResponder) {
+        responder.chunk(Data(Self.revokedEvent.utf8))
+        responder.end()
+    }
+
+    private func isAuthorizedLocked(_ deviceID: String, at now: Date) -> Bool {
+        paired.contains { $0.id == deviceID && $0.isChannelV1 && !$0.expired(at: now) }
+    }
+
+    func isAuthorized(_ deviceID: String) -> Bool { locked { isAuthorizedLocked(deviceID, at: Date()) } }
+
+    /// Sends one line of provider output only while the device is still authorized. Holding the
+    /// gateway lock makes `revoke` a clean cut: no line is sent after it returns.
+    private func sendIfAuthorized(_ deviceID: String, _ data: Data, _ responder: SealedResponder) {
+        locked {
+            guard isAuthorizedLocked(deviceID, at: Date()) else { return }
+            responder.chunk(data)
+        }
     }
 
     private func routeModel(_ requested: String) -> (providerID: String, bareModel: String) {
@@ -750,12 +806,15 @@ final class MacGateway: @unchecked Sendable {
         return paired.sorted { ($0.lastSeenAt ?? $0.pairedAt) > ($1.lastSeenAt ?? $1.pairedAt) }
     }
 
-    /// Forgets a device. Its key stops working for the next request.
+    /// Forgets a device. Its key stops working for the next request, and work it started that
+    /// is still running is cancelled (review M3).
     func revoke(deviceID: String) {
         lock.lock()
         paired.removeAll { $0.id == deviceID }
         persistPairedLocked()
+        let running = work.removeValue(forKey: deviceID).map { Array($0.values) } ?? []
         lock.unlock()
+        running.forEach { $0.cancel() }
         onPairedChanged?()
     }
 

@@ -332,13 +332,26 @@ struct AgentSessionProvider<Dialect: AgentDialect>: GatewayProvider {
             guard !chunk.isEmpty else { return }
             consume(state.feed(chunk))
         }
+        // Cancellation (review M3, 12-07: revoking a device stops its agent run) terminates the
+        // process. A cancel that lands before the process starts is caught after `run()`, and the
+        // exit handler is installed before `run()` so a fast exit is never missed.
         try await withTaskCancellationHandler {
-            try process.run()
-            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                 process.terminationHandler = { _ in c.resume() }
+                do { try process.run() } catch {
+                    process.terminationHandler = nil
+                    c.resume(throwing: error)
+                    return
+                }
+                if Task.isCancelled { process.terminate() }
             }
         } onCancel: {
             if process.isRunning { process.terminate() }
+        }
+        // A stopped run never ends with [DONE]: the caller must not read it as complete.
+        if Task.isCancelled {
+            out.fileHandleForReading.readabilityHandler = nil
+            throw CancellationError()
         }
         // The last lines (often the only reply text, plus the result) can still be in the pipe
         // when the process exits; read them before closing the stream (J7 12-02: a Build card's
