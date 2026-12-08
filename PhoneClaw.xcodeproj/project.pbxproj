@@ -71,6 +71,9 @@
 		DD0A0000000000000000A001 /* NRAdaptiveLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B001 /* NRAdaptiveLayout.swift */; };
 		DD0A0000000000000000A002 /* NRDuoLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B002 /* NRDuoLayout.swift */; };
 		DD0A0000000000000000A003 /* NRDuoDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B003 /* NRDuoDiagnostics.swift */; };
+		DD0A0000000000000000A004 /* NRCyberdeckBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B004 /* NRCyberdeckBoard.swift */; };
+		DD0A0000000000000000A005 /* NRTerminalPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B005 /* NRTerminalPane.swift */; };
+		DD0A0000000000000000A006 /* NRWebGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0000000000000000B006 /* NRWebGraph.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E07 /* NetRunnerQuickhack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */; };
 		4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */; };
 		5084E1CD2E831BC05F5E4374 /* PromptBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7C06DA449D1395217A42D5 /* PromptBuilder.swift */; };
@@ -398,6 +401,9 @@
 		DD0A0000000000000000B001 /* NRAdaptiveLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRAdaptiveLayout.swift; sourceTree = "<group>"; };
 		DD0A0000000000000000B002 /* NRDuoLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRDuoLayout.swift; sourceTree = "<group>"; };
 		DD0A0000000000000000B003 /* NRDuoDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRDuoDiagnostics.swift; sourceTree = "<group>"; };
+		DD0A0000000000000000B004 /* NRCyberdeckBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRCyberdeckBoard.swift; sourceTree = "<group>"; };
+		DD0A0000000000000000B005 /* NRTerminalPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRTerminalPane.swift; sourceTree = "<group>"; };
+		DD0A0000000000000000B006 /* NRWebGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRWebGraph.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E08 /* NetRunnerQuickhack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerQuickhack.swift; sourceTree = "<group>"; };
 		4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetRunnerSpokenField.swift; sourceTree = "<group>"; };
 		4F36212D86CBCD9B14BF1348 /* NetRunnerRunReports.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NetRunnerRunReports.swift; path = Tools/NetRunnerRunReports.swift; sourceTree = SOURCE_ROOT; };
@@ -1078,6 +1084,9 @@
 				DD0A0000000000000000B001 /* NRAdaptiveLayout.swift */,
 				DD0A0000000000000000B002 /* NRDuoLayout.swift */,
 				DD0A0000000000000000B003 /* NRDuoDiagnostics.swift */,
+				DD0A0000000000000000B004 /* NRCyberdeckBoard.swift */,
+				DD0A0000000000000000B005 /* NRTerminalPane.swift */,
+				DD0A0000000000000000B006 /* NRWebGraph.swift */,
 				4E7A1C0D2B3F4A5E6C7D8E0A /* NetRunnerSpokenField.swift */,
 				9FA6B9715802416AA19374A2 /* NetRunnerSetup.swift */,
 				C3B88A2ADADF69CEFD8B6E3F /* NetRunnerRunStore.swift */,
@@ -1535,6 +1544,9 @@
 				DD0A0000000000000000A001 /* NRAdaptiveLayout.swift in Sources */,
 				DD0A0000000000000000A002 /* NRDuoLayout.swift in Sources */,
 				DD0A0000000000000000A003 /* NRDuoDiagnostics.swift in Sources */,
+				DD0A0000000000000000A004 /* NRCyberdeckBoard.swift in Sources */,
+				DD0A0000000000000000A005 /* NRTerminalPane.swift in Sources */,
+				DD0A0000000000000000A006 /* NRWebGraph.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E09 /* NetRunnerSpokenField.swift in Sources */,
 				9FA6B9715802416AA19374A1 /* NetRunnerSetup.swift in Sources */,
 				0008DA63EA3ED1AF4AA8729F /* NetRunnerRunStore.swift in Sources */,
