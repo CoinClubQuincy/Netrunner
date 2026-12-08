@@ -132,8 +132,15 @@ enum NRWorkspaceNav {
         NRAdaptiveLayout.mode(width: width, height: height, textScale: textScale, previous: previous, override: override)
     }
 
-    /// Four 44 pt workspace icons in Stella's column header (the narrowest two-column form).
-    static let headerIconsWidth: CGFloat = 4 * 44
+    /// Four 44 pt workspace icons and the expand control in Stella's column header (the
+    /// narrowest two-column form).
+    static let headerIconsWidth: CGFloat = 5 * 44
+
+    /// The rail's and the header's expand control: keep the labels open where they fit beside
+    /// the columns (the owner's saved choice), otherwise slide them over the columns.
+    static func expandAction(form: NRSidebarForm, labelledFits: Bool) -> NRExpandAction {
+        labelledFits && form == .rail ? .persist : .overlay
+    }
 
     /// The sidebar's form for a two-column layout: the labelled sidebar where the owner keeps it
     /// open and both columns keep their full minimum beside it; else the rail where they still
@@ -156,11 +163,12 @@ enum NRWorkspaceNav {
     /// A slow drag (text selection) does not.
     static let edgeWidth: CGFloat = 24
     static let edgeSwipeMinVelocity: CGFloat = 300
-    /// Workspace pages (Multi-Terminal, Cyberdeck) take the swipe on a narrow leading strip.
-    static let edgeHandleWidth: CGFloat = 16
+    /// Workspace pages (Multi-Terminal, Cyberdeck): a pass-through page gesture that only acts
+    /// on a flick starting this close to the edge, so the pages' own taps, pans and scrolls work.
+    static let pageEdgeWidth: CGFloat = 16
     static func edgeSwipeOpensSidebar(startX: CGFloat, dx: CGFloat, dy: CGFloat, velocityX: CGFloat,
-                                      twoColumn: Bool) -> Bool {
-        !twoColumn && startX <= edgeWidth && dx >= 64 && dx > abs(dy) * 1.5 && velocityX >= edgeSwipeMinVelocity
+                                      twoColumn: Bool, edge: CGFloat = edgeWidth) -> Bool {
+        !twoColumn && startX <= edge && dx >= 64 && dx > abs(dy) * 1.5 && velocityX >= edgeSwipeMinVelocity
     }
 }
 
@@ -184,6 +192,49 @@ enum NRSidebarForm: String, Sendable {
     }
 
     var showsWorkspaces: Bool { self != .none }
+}
+
+enum NRExpandAction: Equatable, Sendable {
+    /// Save the owner's choice: the labelled sidebar beside the columns.
+    case persist
+    /// Slide the labelled sidebar over the columns for now.
+    case overlay
+}
+
+/// The labelled sidebar slid over the columns from the rail or the header icons. It reserves no
+/// width, so the layout mode, the column widths and Stella's view never change. Transient: it is
+/// never saved, and closes on a selection, an outside tap, VoiceOver escape and a layout change.
+struct NRSidebarOverlay: Equatable, Sendable {
+    enum Event: Sendable {
+        case open, toggle, select, outsideTap, escape
+        case layoutChanged(NRLayoutMode, NRLayoutMode)
+        case formChanged(NRSidebarForm)
+    }
+
+    static let reservedWidth: CGFloat = 0
+
+    private(set) var isOpen = false
+
+    static func canOffer(_ form: NRSidebarForm) -> Bool { form == .rail || form == .header }
+
+    static func width(total: CGFloat, textScale: CGFloat) -> CGFloat {
+        min(NRSidebarForm.labelled.width(textScale: textScale), max(0, total))
+    }
+
+    mutating func handle(_ event: Event, form: NRSidebarForm) {
+        switch event {
+        case .open:
+            if Self.canOffer(form) { isOpen = true }
+        case .toggle:
+            isOpen = isOpen ? false : Self.canOffer(form)
+        case .select, .outsideTap, .escape:
+            isOpen = false
+        case let .layoutChanged(old, new):
+            if old != new { isOpen = false }
+        case let .formChanged(new):
+            if !Self.canOffer(new) { isOpen = false }
+        }
+    }
 }
 
 /// The owner's sidebar choice (labelled or rail), kept across launches and folds.
