@@ -144,8 +144,10 @@ enum NRWorkspaceNavTests {
             (1048, .expanded, .rail), (1049, .expanded, .labelled),
         ]
         for (w, m, f) in expected {
-            let got = form(w)
-            check(got.0 == m && got.1 == f, "\(Int(w)) pt: \(m) with \(f) (got \(got.0) \(got.1))")
+            let got: (NRLayoutMode, NRSidebarForm) = form(w)
+            let ok: Bool = got.0 == m && got.1 == f
+            let label: String = "\(Int(w)) pt: \(m) with \(f) (got \(got.0) \(got.1))"
+            check(ok, label)
         }
         check(form(1200, open: false).1 == .rail, "owner collapsed it: rail")
         check(form(734, open: false).1 == .header, "collapsed and no room for the rail: header icons")
