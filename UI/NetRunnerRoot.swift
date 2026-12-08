@@ -330,26 +330,28 @@ struct NetRunnerRoot: View {
             // foldable reports itself as an iPhone folded and unfolded).
             // Compact / medium / expanded from the usable size inside the safe areas, the text
             // size and each panel's minimum usable size (NRAdaptiveLayout).
-            // Unfolded, the workspace sidebar's rail is part of the breakpoints (NRWorkspaceNav).
+            // Breakpoints as at 3c50eff (full width). Unfolded, the workspaces take the form the
+            // remaining width allows: labelled sidebar, rail, or icons in Stella's header.
             let layout = NRWorkspaceNav.layoutMode(width: geo.size.width, height: geo.size.height, textScale: textScale,
                                                    previous: duo.mode, override: layoutOverride)
             let wide = layout.twoColumn
-            let sidebar = NRWorkspaceNav.sidebarWidth(total: geo.size.width, mode: layout, textScale: textScale,
-                                                      expandedPreferred: sidebarExpanded)
-            let canOpenSidebar = NRWorkspaceNav.sidebarWidth(total: geo.size.width, mode: layout, textScale: textScale,
-                                                             expandedPreferred: true) > NRWorkspaceNav.railWidth
+            let form = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
+                                                  expandedPreferred: sidebarExpanded)
+            let canOpenSidebar = NRWorkspaceNav.sidebarForm(total: geo.size.width, mode: layout, textScale: textScale,
+                                                            expandedPreferred: true) == .labelled
+            let sidebar = form.width(textScale: textScale)
             let columns = NRWorkspaceNav.contentWidth(total: geo.size.width, sidebar: sidebar)
             let stellaWidth = NRAdaptiveLayout.stellaWidth(total: columns, fraction: duo.stellaFraction,
                                                            textScale: textScale)
             // The sidebar is added before the columns, so the columns (and Stella's single
             // ContentView inside them) keep their place in the view tree across a fold.
             HStack(spacing: 0) {
-                if wide {
+                if wide && (form == .rail || form == .labelled) {
                     workspaceSidebar(width: sidebar, canOpen: canOpenSidebar)
                 }
                 VStack(spacing: 0) {
                     if wide {
-                        expandedBar(stellaWidth: stellaWidth)
+                        expandedBar(stellaWidth: stellaWidth, headerIcons: form == .header)
                     } else if mode != .stella {
                         workBar(wide: false)
                     }
@@ -584,15 +586,31 @@ struct NetRunnerRoot: View {
 
     /// One persistent bar over both columns: Stella's title above Stella, the workspace's title
     /// and its controls above the workspace. The workspaces themselves are in the sidebar.
-    private func expandedBar(stellaWidth: CGFloat) -> some View {
+    /// `headerIcons`: two columns at their minimum leave no room for the rail, so the menu
+    /// button and the four workspace icons sit in Stella's header (4 x 44 pt fit her 340 pt).
+    private func expandedBar(stellaWidth: CGFloat, headerIcons: Bool) -> some View {
         let current = workspaceMode(expanded: true)
         return HStack(spacing: 0) {
             HStack(spacing: 2) {
+                if headerIcons {
+                    iconButton("line.3.horizontal", "Open navigation") { showDrawer = true }
+                }
                 Text("Stella")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .padding(.leading, 14)
+                    .lineLimit(1)
+                    .padding(.leading, headerIcons ? 0 : 14)
                 Spacer(minLength: 4)
+                if headerIcons {
+                    let selected = NRWorkspaceNav.selected(mode: mode, saved: duo.workspace, showQuickhack: showQuickhack,
+                                                           twoColumn: true, phonePage: phonePage)
+                    HStack(spacing: 0) {
+                        ForEach(NRWorkspaceNav.items, id: \.self) { item in
+                            headerItem(item, selected: item == selected)
+                        }
+                    }
+                    .padding(.trailing, 4)
+                }
             }
             .frame(width: stellaWidth, alignment: .leading)
             Rectangle().fill(Theme.border).frame(width: 1)
@@ -719,6 +737,31 @@ struct NetRunnerRoot: View {
         .accessibilityIdentifier(item.tabID)
     }
 
+    /// A workspace icon in Stella's header (the narrowest two-column form).
+    private func headerItem(_ item: NRWorkspace, selected: Bool) -> some View {
+        let off = item == .quickhack && !quickhackEnabled
+        let live = item == .stella && !selected
+        return Button { perform(item) } label: {
+            Image(systemName: item.symbol)
+                .font(.system(size: 16, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Theme.textPrimary : (off ? Theme.textTertiary : Theme.textSecondary))
+                .frame(width: 44, height: 44)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(selected ? Theme.accent : .clear).frame(width: 20, height: 2).offset(y: -6)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if live { Circle().fill(Theme.cyan).frame(width: 6, height: 6).offset(x: -10, y: 10) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityValue(off ? "Off" : (live ? "On screen" : ""))
+        .accessibilityHint(off ? "Quickhack mode is off" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(item.tabID)
+    }
+
     private func sidebarButton(title: String, symbol: String, labelled: Bool, id: String,
                                action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -818,7 +861,8 @@ struct NetRunnerRoot: View {
                         let drag = value.translation
                         // Folded, one-handed: a swipe from the leading edge opens the sidebar.
                         if NRWorkspaceNav.edgeSwipeOpensSidebar(startX: value.startLocation.x, dx: drag.width,
-                                                                dy: drag.height, twoColumn: wide) {
+                                                                dy: drag.height, velocityX: value.velocity.width,
+                                                                twoColumn: wide) {
                             showDrawer = true
                             return
                         }
@@ -832,6 +876,25 @@ struct NetRunnerRoot: View {
                     stellaDivider(width: stellaWidth, total: total)
                 }
                 workspaceView(mode: current, width: wide ? max(0, width - chatWidth - 1) : width, height: height, wide: wide)
+                    // Folded Multi-Terminal / Cyberdeck pages: a flick from the leading edge opens
+                    // the sidebar there too (one-handed). A narrow strip, so it never takes the
+                    // terminals' or the map's own drags.
+                    .overlay(alignment: .leading) {
+                        if !wide {
+                            Color.clear
+                                .frame(width: NRWorkspaceNav.edgeHandleWidth)
+                                .frame(maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                                .gesture(DragGesture(minimumDistance: 16).onEnded { value in
+                                    if NRWorkspaceNav.edgeSwipeOpensSidebar(
+                                        startX: value.startLocation.x, dx: value.translation.width,
+                                        dy: value.translation.height, velocityX: value.velocity.width, twoColumn: false) {
+                                        showDrawer = true
+                                    }
+                                })
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
