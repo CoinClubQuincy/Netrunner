@@ -363,6 +363,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # R-DUO-2 workspace navigation (sidebar/rail model, breakpoints, saved sidebar state).
+        with tempfile.TemporaryDirectory(prefix="netrunner-nav-tests-") as tmp:
+            binary = Path(tmp) / "nav-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6", "-parse-as-library", str(root / "UI/NRAdaptiveLayout.swift"),
+                                     str(root / "UI/NRWorkspaceNav.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NRWorkspaceNavTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Executive, continuity and authority contracts have separate executable entry points.
         with tempfile.TemporaryDirectory(prefix="stella-integration-tests-") as tmp:
             ledger = ["Tools/StellaAuthorityLedger.swift"]
