@@ -99,8 +99,8 @@ struct GetWorkspaceStateIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Workspace State"
     static var description = IntentDescription("The workspace NetRunner last showed, whether Quickhack Mode is on and the network mode, as JSON. Read from the device without opening the app; values are as last seen by the app in the foreground.")
     static var openAppWhenRun: Bool = false
-    // Exposes no conversation content (a workspace name and two settings).
-    static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    // Operational state: founder ruling 2026-12-08 requires device authentication.
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let report = NRIntentState.workspaceState(defaults: .standard, keys: .app)
