@@ -324,7 +324,8 @@ struct NetRunnerRoot: View {
 
     }
 
-    private var rootBody: some View {
+    /// Layout, overlays and presentations. Split from rootBody (Xcode 27 / Swift 6.4 type-check time limit).
+    private var rootChrome: some View {
         GeometryReader { geo in
             // The layout follows the window's logical width (never the device idiom: the
             // foldable reports itself as an iPhone folded and unfolded).
@@ -464,82 +465,87 @@ struct NetRunnerRoot: View {
                 }
             }
         }
-        .task {
-            refreshSavedModels()
-            await workspace.reload()
-        }
-        .task(id: scenePhase) {
-            if scenePhase == .active, let ticket = try? StellaAppLock.sessionTicket() {
-                try? await NetRunnerJournal.shared.reconcileRecovery(session: ticket)
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refreshSavedModels() }
-        }
-        .onChange(of: mode) { _, _ in Task { await workspace.reload() } }
-        .onReceive(NotificationCenter.default.publisher(for: .nrSavedGraphs)) { note in
-            Task {
+    }
+
+    /// Lifecycle, notification and App Intents handlers on top of rootChrome.
+    private var rootBody: some View {
+        rootChrome
+            .task {
+                refreshSavedModels()
                 await workspace.reload()
-                // A plan Stella just created (C1): once her reply has finished, open it on the
-                // Board so the objective carries straight into Cyberdeck.
-                guard let id = note.object as? UUID, workspace.graphs.contains(where: { $0.id == id }) else { return }
-                NRPerf.mark("cohesion.plan_open.wait")
-                while engine.isProcessing { try? await Task.sleep(nanoseconds: 200_000_000) }
-                try? await Task.sleep(nanoseconds: 1_200_000_000)   // let the confirmation be read
-                setMode(.map)
-                cyberdeckView = .board
-                directoryProjectID = id
-                boardPlanID = id
-                NRPerf.mark("cohesion.plan_opened")
             }
-        }
-        .task {
-            for await _ in NotificationCenter.default.notifications(named: .nrObservationRunsChanged) {
-                await workspace.reloadObservationRuns()
+            .task(id: scenePhase) {
+                if scenePhase == .active, let ticket = try? StellaAppLock.sessionTicket() {
+                    try? await NetRunnerJournal.shared.reconcileRecovery(session: ticket)
+                }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenDrawer)) { _ in
-            if navChrome.hasDrawer { showDrawer = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .nrSelectMode)) { note in
-            guard StellaAppLock.shared.unlocked, let mode = note.object as? NRMode else { return }
-            setMode(mode)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenModelSetup)) { _ in
-            showModelSetup = true
-            showSettings = true
-        }
-        // App Intents: Open Workspace / Ask Stella, acted on only while unlocked (the request is
-        // held until unlock and cleared by Lock). Quickhacks off still shows the alert, never opens.
-        .onAppear { consumeIntentRequest() }
-        .onReceive(NotificationCenter.default.publisher(for: .nrIntentRequest)) { _ in consumeIntentRequest() }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in
-            // Nav defect 7: say why nothing opens when Quickhack mode is off.
-            if quickhackEnabled { showQuickhack = true } else { showQuickhackOff = true }
-        }
-        .alert("Quickhacks are off", isPresented: $showQuickhackOff) {
-            Button("Turn on") { quickhackEnabled = true; showQuickhack = true }
-            Button("Not now", role: .cancel) {}
-        } message: {
-            Text("Quickhack mode is off. Turn it on to open your Quickhacks.")
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
-        // Compact: a terminal's spoken words show in Stella's review box, so show Stella.
-        .onReceive(NotificationCenter.default.publisher(for: .nrReviewDraft)) { _ in phonePage = 0 }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
-        .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in
-            guard StellaAppLock.shared.unlocked, let id = note.userInfo?["id"] as? UUID else { return }
-            briefingRunID = id
-            showObservationRuns = true
-        }
-        #if DEBUG
-        .task {
-            await NRSnapshotTour.runIfRequested(
-                setMode: { setMode($0) }, setPage: { phonePage = $0 },
-                showBoard: { cyberdeckView = .board }, openSettings: { showSettings = true }
-            )
-        }
-        #endif
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { refreshSavedModels() }
+            }
+            .onChange(of: mode) { _, _ in Task { await workspace.reload() } }
+            .onReceive(NotificationCenter.default.publisher(for: .nrSavedGraphs)) { note in
+                Task {
+                    await workspace.reload()
+                    // A plan Stella just created (C1): once her reply has finished, open it on the
+                    // Board so the objective carries straight into Cyberdeck.
+                    guard let id = note.object as? UUID, workspace.graphs.contains(where: { $0.id == id }) else { return }
+                    NRPerf.mark("cohesion.plan_open.wait")
+                    while engine.isProcessing { try? await Task.sleep(nanoseconds: 200_000_000) }
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)   // let the confirmation be read
+                    setMode(.map)
+                    cyberdeckView = .board
+                    directoryProjectID = id
+                    boardPlanID = id
+                    NRPerf.mark("cohesion.plan_opened")
+                }
+            }
+            .task {
+                for await _ in NotificationCenter.default.notifications(named: .nrObservationRunsChanged) {
+                    await workspace.reloadObservationRuns()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenDrawer)) { _ in
+                if navChrome.hasDrawer { showDrawer = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .nrSelectMode)) { note in
+                guard StellaAppLock.shared.unlocked, let mode = note.object as? NRMode else { return }
+                setMode(mode)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenModelSetup)) { _ in
+                showModelSetup = true
+                showSettings = true
+            }
+            // App Intents: Open Workspace / Ask Stella, acted on only while unlocked (the request is
+            // held until unlock and cleared by Lock). Quickhacks off still shows the alert, never opens.
+            .onAppear { consumeIntentRequest() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrIntentRequest)) { _ in consumeIntentRequest() }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenQuickhack)) { _ in
+                // Nav defect 7: say why nothing opens when Quickhack mode is off.
+                if quickhackEnabled { showQuickhack = true } else { showQuickhackOff = true }
+            }
+            .alert("Quickhacks are off", isPresented: $showQuickhackOff) {
+                Button("Turn on") { quickhackEnabled = true; showQuickhack = true }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("Quickhack mode is off. Turn it on to open your Quickhacks.")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .nrSendPrompt)) { _ in phonePage = 0 }
+            // Compact: a terminal's spoken words show in Stella's review box, so show Stella.
+            .onReceive(NotificationCenter.default.publisher(for: .nrReviewDraft)) { _ in phonePage = 0 }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenSession)) { _ in phonePage = 0 }
+            .onReceive(NotificationCenter.default.publisher(for: .nrOpenObservationRun)) { note in
+                guard StellaAppLock.shared.unlocked, let id = note.userInfo?["id"] as? UUID else { return }
+                briefingRunID = id
+                showObservationRuns = true
+            }
+            #if DEBUG
+            .task {
+                await NRSnapshotTour.runIfRequested(
+                    setMode: { setMode($0) }, setPage: { phonePage = $0 },
+                    showBoard: { cyberdeckView = .board }, openSettings: { showSettings = true }
+                )
+            }
+            #endif
     }
 
     private func refreshSavedModels() {
