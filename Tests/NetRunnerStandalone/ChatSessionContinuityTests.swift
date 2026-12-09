@@ -10,7 +10,11 @@ func log(_ message: String) { print(message) }
 @main
 struct ChatSessionContinuityTests {
     @MainActor static func main() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        // Honour $TMPDIR when set: FileManager.temporaryDirectory resolves to the
+        // per-user /var/folders/.../T, which sandboxed test runners may not write.
+        let tmpRoot = ProcessInfo.processInfo.environment["TMPDIR"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.temporaryDirectory
+        let folder = tmpRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let suite = "NetRunner.ChatSessionContinuity.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else {
             fatalError("Could not create isolated test defaults")
