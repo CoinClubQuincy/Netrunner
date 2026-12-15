@@ -21,7 +21,9 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 
 ## Pillar 3 — Vault
 - ✔ `Tools/NetRunnerVaultBroker.swift` — credential-broker core (standalone-tested, commit ca353f9).
-- ☐ NetRunnerKeyService-backed `VaultSecretSource`, Swift Crypto / SwiftOTP operator, Secure Enclave / Keychain, AutoFill/passkey credential-provider extension, KDBX import/export. **Needs Xcode + entitlements + device.**
+- ✔ `Tools/NetRunnerTOTP.swift` — RFC 4226 HOTP / RFC 6238 TOTP (CryptoKit), validated against the RFC test vectors; `NetRunnerTOTPOperator` returns only the code to the broker.
+- ✔ `Tools/NetRunnerVaultCrypto.swift` — HKDF per-compartment key derivation + AES-256-GCM seal/open; personal/bureauify/xdc proven cryptographically isolated (standalone-tested, 31 checks).
+- ☐ NetRunnerKeyService-backed `VaultSecretSource` providing the HKDF **root** from Secure Enclave / Keychain hardware backing; AutoFill/passkey credential-provider extension; KDBX import/export. **Needs Xcode + entitlements + device.**
 
 ## Pillar 4 — Stella Live (voice)
 - ☐ Full-duplex session, VAD, barge-in, streaming STT/TTS, AirPods routing, wake-word. **Needs AVFoundation/Speech + device.**

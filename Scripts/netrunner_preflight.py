@@ -389,6 +389,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Vault pillar: RFC 4226/6238 OTP vectors, compartment isolation, broker TOTP path.
+        with tempfile.TemporaryDirectory(prefix="netrunner-vault-complete-tests-") as tmp:
+            binary = Path(tmp) / "vault-complete-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerVaultBroker.swift"),
+                                     str(root / "Tools/NetRunnerTOTP.swift"),
+                                     str(root / "Tools/NetRunnerVaultCrypto.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerVaultCompleteTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
