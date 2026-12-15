@@ -1,0 +1,114 @@
+import Foundation
+
+// Durable portable records. Content is data, never an authorization or executable command.
+enum NRIntelligenceKind: String, Codable, CaseIterable, Sendable {
+    case knowledge, objective, project, task, cyberdeck, quickhack, agent, session, policy, evidence, event, schedule
+}
+
+struct NRIntelligenceRecord: Codable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    let kind: NRIntelligenceKind
+    let revision: Int
+    let title: String
+    let content: String
+    let related: [UUID]
+    let provenance: String
+}
+
+struct NRIntelligenceSnapshot: Codable, Equatable, Sendable {
+    let schema: Int
+    let objectID: UUID
+    let revision: Int
+    let records: [NRIntelligenceRecord]
+
+    func validate() throws {
+        guard schema == 1, revision >= 0, records.count <= 10_000 else { throw NRIntelligenceError.invalid }
+        let ids = Set(records.map(\.id))
+        guard ids.count == records.count else { throw NRIntelligenceError.invalid }
+        for r in records {
+            guard r.revision > 0, !r.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  r.title.utf8.count <= 512, r.content.utf8.count <= 128_000,
+                  !r.provenance.isEmpty, r.provenance.utf8.count <= 2_048,
+                  r.related.count <= 256, Set(r.related).count == r.related.count,
+                  r.related.allSatisfy({ ids.contains($0) && $0 != r.id }) else { throw NRIntelligenceError.invalid }
+        }
+    }
+
+    func projection(_ kind: NRIntelligenceKind) -> [NRIntelligenceRecord] {
+        records.filter { $0.kind == kind }
+    }
+
+    func search(_ query: String, limit: Int = 16) -> [NRIntelligenceRecord] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return Array(records.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.content.localizedCaseInsensitiveContains(query) }.prefix(max(0, min(limit, 32))))
+    }
+
+    // Compare-and-swap proposal. The host must independently authorize the exact write.
+    func applying(_ changes: [NRIntelligenceRecord], expectedRevision: Int) throws -> Self {
+        try validate()
+        guard revision == expectedRevision, revision < Int.max else { throw NRIntelligenceError.conflict }
+        guard !changes.isEmpty, Set(changes.map(\.id)).count == changes.count else { throw NRIntelligenceError.invalid }
+        var next = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        for record in changes {
+            if let old = next[record.id] {
+                guard old.kind == record.kind, old.revision < Int.max, record.revision == old.revision + 1 else { throw NRIntelligenceError.conflict }
+            } else { guard record.revision == 1 else { throw NRIntelligenceError.conflict } }
+            next[record.id] = record
+        }
+        let snapshot = Self(schema: schema, objectID: objectID, revision: revision + 1,
+                            records: next.values.sorted { $0.id.uuidString < $1.id.uuidString })
+        try snapshot.validate()
+        return snapshot
+    }
+}
+
+enum NRIntelligenceError: Error, Equatable { case invalid, conflict, wrongObject, tooLarge }
+
+// Providers implement their own authenticated read and atomic revision-bound write.
+// A write is not an agent tool: a trusted host must bind approval to the exact proposal.
+protocol NRIntelligenceSource: Sendable {
+    func read() async throws -> NRIntelligenceSnapshot
+    func commit(_ snapshot: NRIntelligenceSnapshot, replacing expected: NRIntelligenceSnapshot) async throws
+}
+
+// Local single-writer source, intended for an app-owned file, not a shared cloud mount.
+// Cloud providers require their own server-enforced conditional write implementation.
+actor NRLocalIntelligenceSource: NRIntelligenceSource {
+    private let url: URL
+    private let objectID: UUID
+    init(url: URL, objectID: UUID) { self.url = url; self.objectID = objectID }
+
+    func read() async throws -> NRIntelligenceSnapshot { try load() }
+
+    private func load() throws -> NRIntelligenceSnapshot {
+        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size <= 16 * 1024 * 1024 else { throw NRIntelligenceError.tooLarge }
+        let data = try Data(contentsOf: url)
+        guard data.count <= 16 * 1024 * 1024 else { throw NRIntelligenceError.tooLarge }
+        let value = try JSONDecoder().decode(NRIntelligenceSnapshot.self, from: data)
+        try value.validate()
+        guard value.objectID == objectID else { throw NRIntelligenceError.wrongObject }
+        return value
+    }
+
+    func commit(_ snapshot: NRIntelligenceSnapshot, replacing expected: NRIntelligenceSnapshot) async throws {
+        let current = try load()
+        guard current == expected, current.revision < Int.max, snapshot.revision == current.revision + 1 else { throw NRIntelligenceError.conflict }
+        guard snapshot.objectID == objectID else { throw NRIntelligenceError.wrongObject }
+        try snapshot.validate()
+        let old = Dictionary(uniqueKeysWithValues: current.records.map { ($0.id, $0) })
+        let changes = snapshot.records.filter { old[$0.id] != $0 }
+        let reconstructed = try current.applying(changes, expectedRevision: current.revision)
+        guard reconstructed == snapshot else { throw NRIntelligenceError.conflict }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(snapshot)
+        guard data.count <= 16 * 1024 * 1024 else { throw NRIntelligenceError.tooLarge }
+        #if os(iOS)
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        #else
+        try data.write(to: url, options: .atomic)
+        #endif
+        guard try load() == snapshot else { throw NRIntelligenceError.conflict }
+    }
+}
