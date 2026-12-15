@@ -186,7 +186,8 @@ final class ChatSessionStore {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard var record = try? decoder.decode(ChatSessionRecord.self, from: data) else { return nil }
+        guard var record = try? decoder.decode(ChatSessionRecord.self, from: data),
+              record.id == id else { return nil }
         record.messages = ChatMessage.repairInterruptedReplies(record.messages)
         return record
     }
@@ -425,10 +426,36 @@ final class ChatSessionStore {
 
     private func loadSessionsIndex() -> [ChatSessionSummary] {
         let url = sessionsIndexURL()
-        guard let data = try? Data(contentsOf: url) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([ChatSessionSummary].self, from: data)) ?? []
+        if let data = try? Data(contentsOf: url),
+           let index = try? decoder.decode([ChatSessionSummary].self, from: data) {
+            return index
+        }
+
+        // The index is a projection, not the authoritative conversation record.
+        // Recover summaries in memory from intact UUID-named files. Do not
+        // overwrite an unreadable index or delete any original record.
+        let directory = sessionsDirectoryURL()
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+        var recovered: [ChatSessionSummary] = []
+        var seen = Set<UUID>()
+        for file in files {
+            guard file.pathExtension == "json",
+                  let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
+                  file.lastPathComponent == sessionFileURL(for: id).lastPathComponent,
+                  let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink == false,
+                  !seen.contains(id),
+                  let record = loadSessionRecord(id: id) else { continue }
+            seen.insert(id)
+            recovered.append(.init(id: id, title: record.title, preview: record.preview,
+                                   updatedAt: record.updatedAt))
+        }
+        return recovered
     }
 
     // MARK: - URL Helpers

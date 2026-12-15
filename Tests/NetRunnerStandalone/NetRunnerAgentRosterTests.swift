@@ -35,10 +35,18 @@ enum NetRunnerAgentRosterTests {
         check(NetRunnerAgentRoster.choose(mode: "evaluate", offers: offers, current: "codex/codex-agent") == .agent("claude/claude-code"),
               "a mode the current agent cannot be held to moves to one that can")
 
-        check(NetRunnerAgentRoster.choose(mode: "build", offers: nil, current: nil) == .legacy("claude/claude-code"),
-              "an older gateway keeps working unchanged")
-        check(NetRunnerAgentRoster.choose(mode: "build", offers: [], current: "claude-code") == .legacy("claude/claude-code"),
-              "sessions saved with the bare name map to the gateway id")
+        check(NetRunnerAgentRoster.choose(mode: "build", offers: nil, current: nil) == .none(mode: "build"),
+              "failed discovery cannot authorize a build")
+        check(NetRunnerAgentRoster.choose(mode: "build", offers: [], current: "claude-code") == .none(mode: "build"),
+              "empty discovery cannot authorize a historical agent")
+        check(NetRunnerAgentRoster.choose(mode: "plan", offers: offers, current: "claude-code") == .agent("claude/claude-code"),
+              "legacy saved identity is mapped only against an advertised offer")
+        check(NetRunnerAgentRoster.choose(mode: "plan", offers: nil, current: "codex/codex-agent") == .none(mode: "plan"),
+              "failed discovery cannot dispatch even to the previously selected agent")
+        check(NetRunnerAgentRoster.choose(mode: "unknown", offers: offers, current: nil) == .none(mode: "unknown"),
+              "unknown modes are refused")
+        check(NetRunnerAgentRoster.choose(mode: "build", offers: offers + offers, current: nil) == .none(mode: "build"),
+              "duplicate model identities do not establish a unique governed offer")
         check(NetRunnerAgentRoster.offers(fromModelsJSON: Data("not json".utf8)).isEmpty, "unreadable list is no offers")
         check(NetRunnerAgentRoster.refusal(mode: "build", mac: "Studio").contains("nothing was sent"), "refusal says nothing ran")
         print("NetRunnerAgentRoster: all checks passed")
