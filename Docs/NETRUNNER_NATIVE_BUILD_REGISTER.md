@@ -44,6 +44,18 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ✔ `Tools/NetRunnerAutonomy.swift` — event-sourced host task ledger: validated transitions, approval pause/resume, idempotent terminal states + secret-free receipts, restart recovery (mid-run → interrupted/resumable), transition-derived notifications. Device-agnostic (no connectivity input). Standalone-tested, 16 checks.
 - ☐ Daemon host (MacGateway task runner surviving app termination), on-disk event store, BGTask + a zero-cost push/local-on-reconnect delivery path. **Needs the Mac build + device.**
 
+## Standalone test evidence (this environment)
+199 checks across 9 suites, all passing (direct `swiftc` compile + run, the same compiles the
+preflight `--swift-tests` blocks invoke): vault-broker 18, gateway-channel 23, ssh 44, acp 25,
+vault-complete 31, voice 15, transport 6, control 21, autonomy 16.
+
+## Known pre-existing baseline blocker (NOT introduced by this work)
+`Scripts/netrunner_preflight.py` source-preflight fails before `--swift-tests` runs:
+`stella-intelligence-search: registered but exposed by no skill (StellaKnowledge.swift)`. This
+check and `Tools/StellaKnowledge.swift` both predate this branch and were never touched here; it
+gates the swift-test wrapper on the baseline too. Resolve separately (owner / NetRunner session);
+our suites are verified by direct compile above meanwhile.
+
 ## Cross-cutting device-acceptance gates (from NETRUNNER_ARC.md / A17)
 - Xcode build + signing + install on physical iPhone Duo + Mac + ARC.
 - Performance gates (60/120 fps, <60 ms p95 input-to-photon, 8-hour persistence) measured on real hardware.
