@@ -112,3 +112,81 @@ actor NRLocalIntelligenceSource: NRIntelligenceSource {
         guard try load() == snapshot else { throw NRIntelligenceError.conflict }
     }
 }
+
+// Agent work is revision-bound. These types represent coordination, not permission to act.
+// Expired or interrupted dispatched work must be reconciled; it is never automatically reissued.
+enum NRWorkPhase: String, Codable, Sendable {
+    case ready, claimed, dispatched, evaluating, verified, blocked, unknown
+}
+
+struct NRWorkAssignment: Codable, Equatable, Sendable {
+    let objectID: UUID
+    let taskID: UUID
+    let taskRevision: Int
+    let objective: String
+    let acceptance: String
+    let requiredCapabilities: Set<String>
+    var phase: NRWorkPhase = .ready
+    var agentID: UUID? = nil
+    var attemptID: UUID? = nil
+    var leaseUntil: Date? = nil
+    var evidenceIDs: [UUID] = []
+
+    func claim(agent: UUID, capabilities: Set<String>, snapshot: NRIntelligenceSnapshot,
+               now: Date, leaseSeconds: TimeInterval) throws -> Self {
+        try snapshot.validate()
+        guard phase == .ready, snapshot.objectID == objectID,
+              snapshot.records.contains(where: { $0.id == taskID && $0.kind == .task && $0.revision == taskRevision }),
+              snapshot.records.contains(where: { $0.id == agent && $0.kind == .agent }),
+              !objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !acceptance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              requiredCapabilities.isSubset(of: capabilities),
+              leaseSeconds.isFinite, (1...3600).contains(leaseSeconds) else { throw NRIntelligenceError.conflict }
+        var next = self
+        next.phase = .claimed
+        next.agentID = agent
+        next.attemptID = UUID()
+        next.leaseUntil = now.addingTimeInterval(leaseSeconds)
+        return next
+    }
+
+    func dispatched(attempt: UUID, snapshot: NRIntelligenceSnapshot, now: Date) throws -> Self {
+        try snapshot.validate()
+        guard phase == .claimed, attemptID == attempt, let expiry = leaseUntil, expiry > now,
+              snapshot.objectID == objectID,
+              snapshot.records.contains(where: { $0.id == taskID && $0.kind == .task && $0.revision == taskRevision }) else { throw NRIntelligenceError.conflict }
+        var next = self
+        next.phase = .dispatched
+        return next
+    }
+
+    func awaitingEvaluation(attempt: UUID) throws -> Self {
+        guard phase == .dispatched, attemptID == attempt else { throw NRIntelligenceError.conflict }
+        var next = self
+        next.phase = .evaluating
+        return next
+    }
+
+    // The caller must independently verify the evidence and authorize this state change.
+    func verified(attempt: UUID, evaluator: UUID, evidence: [UUID], snapshot: NRIntelligenceSnapshot) throws -> Self {
+        try snapshot.validate()
+        guard phase == .evaluating, attemptID == attempt, evaluator != agentID,
+              snapshot.objectID == objectID,
+              snapshot.records.contains(where: { $0.id == evaluator && $0.kind == .agent }),
+              snapshot.records.contains(where: { $0.id == taskID && $0.kind == .task && $0.revision == taskRevision }),
+              !evidence.isEmpty, Set(evidence).count == evidence.count,
+              evidence.allSatisfy({ id in snapshot.records.contains(where: { $0.id == id && $0.kind == .evidence && $0.related.contains(taskID) }) })
+        else { throw NRIntelligenceError.conflict }
+        var next = self
+        next.phase = .verified
+        next.evidenceIDs = evidence
+        return next
+    }
+
+    func interrupted(attempt: UUID) throws -> Self {
+        guard attemptID == attempt, [.claimed, .dispatched, .evaluating].contains(phase) else { throw NRIntelligenceError.conflict }
+        var next = self
+        next.phase = phase == .claimed ? .blocked : .unknown
+        return next
+    }
+}
