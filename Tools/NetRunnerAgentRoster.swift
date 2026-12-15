@@ -53,10 +53,17 @@ enum NetRunnerAgentRoster {
 
     /// The agent for a turn in `mode`. Keeps the session's current agent when it can be held to
     /// the mode, so context carries over; otherwise prefers one that keeps session continuity.
-    /// `offers` is nil when the gateway's list could not be read or lists no agents at all.
+    /// Missing or empty discovery is not evidence of any governed capability.
+    /// Legacy gateways must advertise their capabilities before a turn is dispatched.
     static func choose(mode: String, offers: [NetRunnerAgentOffer]?, current: String?) -> NetRunnerAgentChoice {
-        guard let offers, !offers.isEmpty else { return .legacy(current.map(storedModel) ?? legacyModel) }
-        let able = offers.filter { $0.modes.contains(mode) }
+        guard ["plan", "build", "evaluate"].contains(mode), let offers, !offers.isEmpty else {
+            return .none(mode: mode)
+        }
+        // Conflicting duplicate identities cannot establish an unambiguous offer.
+        let grouped = Dictionary(grouping: offers, by: \.model)
+        let able = offers.filter { offer in
+            grouped[offer.model]?.count == 1 && offer.modes.contains(mode)
+        }
         if let current, let same = able.first(where: { $0.model == storedModel(current) }) { return .agent(same.model) }
         if let keeps = able.first(where: \.sessions) { return .agent(keeps.model) }
         if let any = able.first { return .agent(any.model) }
@@ -69,6 +76,6 @@ enum NetRunnerAgentRoster {
     }
 
     static func refusal(mode: String, mac: String) -> String {
-        "[No agent on \(mac) can be held to \(mode) mode, so nothing was sent. Enable one that can in the Mac's gateway settings.]"
+        "[No verified agent offer on \(mac) establishes \(mode) mode, so nothing was sent. Check the connection and gateway settings.]"
     }
 }
