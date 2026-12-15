@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E94F85B7C1D64314BA01CC01 /* NetRunnerIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = E94F85B7C1D64314BA01CC02 /* NetRunnerIntelligence.swift */; };
 		0008DA63EA3ED1AF4AA8729F /* NetRunnerRunStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B88A2ADADF69CEFD8B6E3F /* NetRunnerRunStore.swift */; };
 		06A562E919007CEE36406DCA /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		06D9CC213F5773BCAF9376C9 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
@@ -347,6 +348,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E94F85B7C1D64314BA01CC02 /* NetRunnerIntelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerIntelligence.swift; path = Tools/NetRunnerIntelligence.swift; sourceTree = SOURCE_ROOT; };
 		045B5553BA25D009855421D7 /* InterruptedReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InterruptedReply.swift; path = Agent/Engine/InterruptedReply.swift; sourceTree = SOURCE_ROOT; };
 		05853E0317CAA5E4BBEDD865 /* LiveOutputEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveOutputEvent.swift; path = Live/Turn/Types/LiveOutputEvent.swift; sourceTree = SOURCE_ROOT; };
 		094A760C8A6DFD5E317AF5B8 /* LiveMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveMetrics.swift; path = Live/Debug/LiveMetrics.swift; sourceTree = SOURCE_ROOT; };
@@ -976,6 +978,7 @@
 		D3A1B2C3D4E5F60718290200 /* Tools */ = {
 			isa = PBXGroup;
 			children = (
+				E94F85B7C1D64314BA01CC02 /* NetRunnerIntelligence.swift */,
 				D3A1B2C3D4E5F60718290101 /* ToolRegistry.swift */,
 				D3A1B2C3D4E5F607182901F1 /* ArcBridge.swift */,
 				D3A1B2C3D4E5F607182901F2 /* NetRunnerWorkspace.swift */,
@@ -1541,6 +1544,7 @@
 				5B2B3B08BBD5F5A7B920F66E /* AuthorityModels.swift in Sources */,
 				7B7BA907F15144ED95A346E1 /* StellaHexagon.swift in Sources */,
 				4E7A1C0D2B3F4A5E6C7D8E07 /* NetRunnerQuickhack.swift in Sources */,
+				E94F85B7C1D64314BA01CC01 /* NetRunnerIntelligence.swift in Sources */,
 				D3A1B2C3D4E5F60718290001 /* ToolRegistry.swift in Sources */,
 				D3A1B2C3D4E5F607182900F1 /* ArcBridge.swift in Sources */,
 				D3A1B2C3D4E5F607182900F2 /* NetRunnerWorkspace.swift in Sources */,
