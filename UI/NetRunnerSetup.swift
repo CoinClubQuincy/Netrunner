@@ -191,6 +191,7 @@ enum NetRunnerModelConnections {
         let data = try JSONEncoder().encode(connection)
         do { try NetRunnerKeyService.shared.store(data, in: slot(connection.provider), actor: "setup") }
         catch { throw NetRunnerSetupError.storage }
+        NotificationCenter.default.post(name: Notification.Name("NetRunnerModelConnectionsChanged"), object: nil)
     }
 
     static func read(_ provider: NetRunnerSetupProvider) -> NetRunnerModelConnection? {
@@ -204,6 +205,7 @@ enum NetRunnerModelConnections {
     static func erase(_ provider: NetRunnerSetupProvider) throws {
         do { try NetRunnerKeyService.shared.forget(slot(provider), actor: "setup") }
         catch { throw NetRunnerSetupError.storage }
+        NotificationCenter.default.post(name: Notification.Name("NetRunnerModelConnectionsChanged"), object: nil)
     }
 
     static func resolve(_ id: String) -> NetRunnerModelConnection? {
