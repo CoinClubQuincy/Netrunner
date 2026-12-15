@@ -68,6 +68,35 @@ struct ChatSessionContinuityTests {
         precondition(reopened.currentSessionID == first)
         print("PASS: existing saved conversations still restore correctly")
 
+        let indexURL = folder.appendingPathComponent("sessions_index.json")
+        try FileManager.default.removeItem(at: indexURL)
+        let missingIndex = ChatSessionStore(defaults: defaults, sessionsDirectory: folder)
+        precondition(missingIndex.loadPersistedSessions().first?.id == firstMessage.id)
+        precondition(Set(missingIndex.sessionSummaries.map(\.id)) == Set([first, new]),
+                     "An absent index must not hide intact conversation files")
+        precondition(!FileManager.default.fileExists(atPath: indexURL.path),
+                     "Recovery must not overwrite the index implicitly")
+        print("PASS: absent history index recovers both intact conversations")
+
+        let damagedIndex = Data("fixture-invalid-json".utf8)
+        try damagedIndex.write(to: indexURL, options: .atomic)
+        let corruptIndex = ChatSessionStore(defaults: defaults, sessionsDirectory: folder)
+        _ = corruptIndex.loadPersistedSessions()
+        precondition(Set(corruptIndex.sessionSummaries.map(\.id)) == Set([first, new]))
+        let unchanged = try Data(contentsOf: indexURL)
+        precondition(unchanged == damagedIndex, "Recovery preserves the damaged index for diagnosis")
+        print("PASS: corrupt index recovers intact history without overwriting evidence")
+
+        let wrongID = UUID()
+        let wrongFile = corruptIndex.sessionFileURL(for: wrongID)
+        try FileManager.default.copyItem(at: corruptIndex.sessionFileURL(for: first), to: wrongFile)
+        precondition(corruptIndex.loadSessionRecord(id: wrongID) == nil,
+                     "A record must match the requested conversation identity")
+        let afterMismatch = ChatSessionStore(defaults: defaults, sessionsDirectory: folder)
+        _ = afterMismatch.loadPersistedSessions()
+        precondition(!afterMismatch.sessionSummaries.contains(where: { $0.id == wrongID }))
+        print("PASS: mismatched session record is refused")
+
         precondition(ChatSessionStore.title(fromText: "What can you do, and what is NetRunner for?") == "What can you do, and what is…",
                      "Long titles end at a whole word")
         precondition(ChatSessionStore.title(fromText: "Run it.") == "Run it.", "Short titles stay as typed")
