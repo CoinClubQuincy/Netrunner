@@ -26,7 +26,8 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ☐ NetRunnerKeyService-backed `VaultSecretSource` providing the HKDF **root** from Secure Enclave / Keychain hardware backing; AutoFill/passkey credential-provider extension; KDBX import/export. **Needs Xcode + entitlements + device.**
 
 ## Pillar 4 — Stella Live (voice)
-- ☐ Full-duplex session, VAD, barge-in, streaming STT/TTS, AirPods routing, wake-word. **Needs AVFoundation/Speech + device.**
+- ✔ `Tools/NetRunnerVoiceSession.swift` — full-duplex session state machine: activation-gated wake listening, end-of-turn, barge-in interrupt, voice-never-authenticates invariant. Standalone-tested, 15 checks.
+- ☐ Audio stack: AVAudioEngine capture, SFSpeechRecognizer streaming STT, TTS voices, VAD DSP, AirPods/Bluetooth routing, echo/noise suppression, App Intents/Siri activation. **Needs AVFoundation/Speech + device.**
 
 ## Pillar 5 — Secure transport integration (forward-port of HPKE channel)
 - ✔ `LLM/Backends/Remote/GatewayChannel.swift` + `GatewayClient.swift` — HPKE channel core (standalone-tested, commit ce0cf59).

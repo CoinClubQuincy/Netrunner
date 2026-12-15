@@ -401,6 +401,16 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Stella Live pillar: voice session state machine, activation gate, barge-in.
+        with tempfile.TemporaryDirectory(prefix="netrunner-voice-tests-") as tmp:
+            binary = Path(tmp) / "voice-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerVoiceSession.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerVoiceSessionTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
