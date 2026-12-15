@@ -245,6 +245,15 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-voice-epoch-tests-") as tmp:
+            binary = Path(tmp) / "voice-epoch-tests"
+            result = subprocess.run([swiftc, str(root / "Live/Core/VoiceTurnController.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaVoiceTurnEpochTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-api-tests-") as tmp:
             binary = Path(tmp) / "api-tests"
             result = subprocess.run([swiftc, str(root / "Tools/StellaAPIFields.swift"),

@@ -1,5 +1,19 @@
 import Foundation
 
+/// A recording or pending finalization may outlive its UI turn. Only callbacks
+/// carrying the current epoch can contribute to the current transcript.
+struct StellaVoiceTurnEpoch {
+    private(set) var value: UInt64 = 0
+
+    @discardableResult
+    mutating func advance() -> UInt64 {
+        value &+= 1
+        return value
+    }
+
+    func accepts(_ captured: UInt64) -> Bool { value == captured }
+}
+
 // MARK: - Sleeper Protocol (injectable time abstraction)
 
 /// Abstraction over `Task.sleep` for deterministic testing.
