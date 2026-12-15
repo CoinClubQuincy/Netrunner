@@ -31,7 +31,10 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 
 ## Pillar 5 — Secure transport integration (forward-port of HPKE channel)
 - ✔ `LLM/Backends/Remote/GatewayChannel.swift` + `GatewayClient.swift` — HPKE channel core (standalone-tested, commit ce0cf59).
-- ☐ **Call-site migration**: replace the baseline's token `PairedMac` model with the `GatewayClient`/credentials model across `MacGateway.swift`, `NetRunnerAgentSessions.swift`, `RemoteInferenceService.swift`, `UI/RemoteMacSettingsView.swift`, preserving the baseline's admission hardening (StellaAppLock ticket revalidation, isolation + running-count guards). **App-target, security-critical; must be compiled — cannot be verified here.**
+- ✔ `Tools/NetRunnerRemoteTransport.swift` — fail-closed sealed-only selector (result type cannot express a token/plaintext fallback) + `nr-screen/1` media channel over the validated frame crypto. Standalone-tested, 6 checks.
+- ✔ `Docs/NETRUNNER_TRANSPORT_INTEGRATION.md` — authoritative two-sided call-site migration spec (device + Mac companion), step by step, with physical acceptance.
+- ☐ **Device-side call-site migration** (`RemoteInferenceService.swift`, `NetRunnerAgentSessions.swift`, credential store, pairing UI): route through `GatewayClient` on `.useSealed`, STOP on `.unavailable`, keep baseline admission guards. **App-target; must be compiled — cannot be verified here.**
+- ☐ **Mac-companion migration** (`MacGateway/` package): serve `POST /v1/sealed` + pairing endpoints, reject unsealed/replayed/downgraded requests, retire the token path. **Security-critical; needs the Mac build + device acceptance.**
 
 ## Pillar 6 — Graphical remote desktop + conversational computer control (Sill / Skydive)
 - ☐ ScreenCaptureKit capture, VideoToolbox HEVC encode/decode, Metal render, CGEvent input, accessibility-tree observation, Freefall/Open-Computer-Use operator. **Needs macOS/iOS frameworks + device.**

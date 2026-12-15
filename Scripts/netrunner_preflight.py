@@ -411,6 +411,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Transport pillar: fail-closed sealed selector + nr-screen/1 media channel.
+        with tempfile.TemporaryDirectory(prefix="netrunner-transport-tests-") as tmp:
+            binary = Path(tmp) / "transport-tests"
+            result = subprocess.run([swiftc, str(root / "LLM/Backends/Remote/GatewayChannel.swift"),
+                                     str(root / "Tools/NetRunnerRemoteTransport.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerRemoteTransportTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
