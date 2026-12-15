@@ -356,6 +356,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Gateway channel v1 (HPKE): sealing, framing, replay and the fixed cross-implementation vectors.
+        with tempfile.TemporaryDirectory(prefix="netrunner-gateway-channel-tests-") as tmp:
+            binary = Path(tmp) / "gateway-channel-tests"
+            remote = root / "LLM/Backends/Remote"
+            result = subprocess.run([swiftc, str(remote / "GatewayChannel.swift"), str(remote / "GatewayClient.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/GatewayChannelTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")

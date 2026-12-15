@@ -37,6 +37,9 @@ cpal .github/workflows/netrunner-standalone.yml
 cpal .github/workflows/secret-scan.yml
 cpal .secret-scan-allow
 cpal Tools/NetRunnerVaultBroker.swift
+cpal LLM/Backends/Remote/GatewayChannel.swift
+cpal LLM/Backends/Remote/GatewayClient.swift
+cpal Docs/GATEWAY_CHANNEL.md
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift
