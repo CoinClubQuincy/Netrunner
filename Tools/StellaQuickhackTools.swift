@@ -34,9 +34,9 @@ enum StellaQuickhackTools {
         guard (args["name"] as? String)?.isEmpty ?? true,
               let session = try? await MainActor.run(body: { try StellaAppLock.sessionTicket() }),
               let saved = try? await StellaPlanStore.shared.listQuickhacks(session: session) else { return args }
-        let text = said.lowercased()
-        let named = saved.map(\.name).filter { text.contains($0.lowercased()) }
-        guard let best = named.max(by: { $0.count < $1.count }) else { return args }
+        guard let best = StellaQuickhack.unambiguousSpokenName(said, names: saved.map(\.name)) else {
+            return args
+        }
         var out = args
         out["name"] = best
         return out

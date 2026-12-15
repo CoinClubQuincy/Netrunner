@@ -263,6 +263,17 @@ enum StellaPlanRuleTests {
         require(StellaResultWording.plain(#"{"success":true,"status":"succeeded","result":"Phone available storage bytes (OS estimate): 5"}"#) == nil,
                 "a tool envelope is not mistaken for a network path")
         print("PASS: check results in plain words")
+        let names = ["Sweep", "Sweep 2", "Evening review"]
+        require(StellaQuickhack.unambiguousSpokenName("Run sweep 2", names: names) == "Sweep 2",
+                "nested name resolves to the exact longer match")
+        require(StellaQuickhack.unambiguousSpokenName("Run Sweep and Evening review", names: names) == nil,
+                "two distinct spoken targets require clarification")
+        require(StellaQuickhack.unambiguousSpokenName("Run Sweep and Sweep 2", names: names) == nil,
+                "an independent shorter name is not suppressed")
+        require(StellaQuickhack.unambiguousSpokenName("Run sweeper", names: names) == nil,
+                "partial word is not a target")
+        require(StellaQuickhack.unambiguousSpokenName("Run Sweep, Sweep", names: names) == "Sweep",
+                "repeated same target remains unambiguous")
         print("PASS: Stella plan rule checks")
     }
 }
