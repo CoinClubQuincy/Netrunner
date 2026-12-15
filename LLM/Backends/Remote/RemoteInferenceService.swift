@@ -110,7 +110,10 @@ final class RemoteInferenceService: InferenceService {
     func load(modelID: String) async throws {
         configuredModelID = nil
         if modelID.hasPrefix("remote::setup-") {
+            isLoaded = false
             try await StellaAppLock.requireUnlocked()
+            try Task.checkCancellation()
+            guard NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
             guard let connection = NetRunnerModelConnections.resolve(modelID) else {
                 throw RemoteInferenceError.notConfigured
             }
@@ -168,7 +171,7 @@ final class RemoteInferenceService: InferenceService {
     }
 
     // Live：P0 不支持远程 Live。enter / exit 走 no-op (不抛，免得切模型时炸)。
-    func enterLiveMode(systemPrompt: String?) async throws { /* P0: no-op */ }
+    func enterLiveMode(systemPrompt: String?) async throws { throw ArcBridgeError.disabled }
     func exitLiveMode() async { /* P0: no-op */ }
 
     // MARK: - Generation
@@ -212,8 +215,8 @@ final class RemoteInferenceService: InferenceService {
         images: [CIImage],
         audios: [AudioInput]
     ) -> AsyncThrowingStream<String, Error> {
-        // P0：远程 Live 未支持 —— 返回空流 (立即 finish)，不让上层卡住。
-        AsyncThrowingStream { $0.finish() }
+        // Remote LIVE is unsupported, not a successful empty local turn.
+        AsyncThrowingStream { $0.finish(throwing: ArcBridgeError.disabled) }
     }
 
     // MARK: - Streaming Core
@@ -229,12 +232,21 @@ final class RemoteInferenceService: InferenceService {
 
                 do {
                     let ticket = try StellaAppLock.sessionTicket()
+                    try Task.checkCancellation()
+                    guard NetRunnerNetworkPolicy.configuredInferenceAllowed, self.isLoaded else {
+                        throw ArcBridgeError.disabled
+                    }
                     guard let id = self.configuredModelID,
                           let connection = NetRunnerModelConnections.resolve(id) else {
                         throw RemoteInferenceError.notConfigured
                     }
                     let req = try connection.generationRequest(messages: messages, streaming: true,
                                                                maxTokens: self.maxOutputTokens)
+                    // Check the current policy before any prompt bytes leave the device.
+                    try Task.checkCancellation()
+                    try StellaAppLock.validateTicket(ticket)
+                    guard NetRunnerNetworkPolicy.configuredInferenceAllowed,
+                          self.configuredModelID == id else { throw ArcBridgeError.disabled }
                     let (bytes, response) = try await self.session.bytes(for: req)
                     guard let http = response as? HTTPURLResponse else {
                         throw RemoteInferenceError.unreachable
@@ -247,7 +259,8 @@ final class RemoteInferenceService: InferenceService {
                     for try await line in bytes.lines {
                         try Task.checkCancellation()
                         try StellaAppLock.validateTicket(ticket)
-                        guard NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+                        guard NetRunnerNetworkPolicy.configuredInferenceAllowed,
+                              self.configuredModelID == id else { throw ArcBridgeError.disabled }
                         let update = try NetRunnerStreamUpdate.parse(line, provider: connection.provider)
                         if let content = update.text, !content.isEmpty {
                             if ttftMs == nil { ttftMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000 }
@@ -258,6 +271,8 @@ final class RemoteInferenceService: InferenceService {
                     }
                     try Task.checkCancellation()
                     try StellaAppLock.validateTicket(ticket)
+                    guard NetRunnerNetworkPolicy.configuredInferenceAllowed,
+                          self.configuredModelID == id else { throw ArcBridgeError.disabled }
                     try NetRunnerStreamUpdate.validateCompletion(finished: finished, chunkCount: chunkCount)
                     continuation.finish()
                 } catch {
@@ -441,6 +456,10 @@ struct ChatCompletionsLanguageModelExecutor: LanguageModelExecutor {
         model: ChatCompletionsLanguageModel,
         streamingInto channel: LanguageModelExecutorGenerationChannel
     ) async throws {
+        // This legacy executor does not resolve an explicitly configured model
+        // connection. Preserve the existing prohibition on legacy remote inference.
+        guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { throw ArcBridgeError.disabled }
+        try Task.checkCancellation()
         var urlRequest = URLRequest(url: model.baseURL.appendingPathComponent("chat/completions"))
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
