@@ -67,6 +67,8 @@ final class RemoteInferenceService: InferenceService {
     // MARK: - Internals
 
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var activeGeneration: UUID?
+    @ObservationIgnored private var activeRequestSession: URLSession?
     @ObservationIgnored private var configuredModelID: String?
     @ObservationIgnored private let session: URLSession
     private static let defaultRemoteContextBudgetTokens = 8192
@@ -108,7 +110,11 @@ final class RemoteInferenceService: InferenceService {
 
     /// 远程模型没有「加载」概念 —— 刷新配置 + 确认网关可达即视为已加载。
     func load(modelID: String) async throws {
-        configuredModelID = nil
+        await MainActor.run {
+            self.stopGeneration()
+            self.configuredModelID = nil
+            self.isLoaded = false
+        }
         if modelID.hasPrefix("remote::setup-") {
             isLoaded = false
             try await StellaAppLock.requireUnlocked()
@@ -152,9 +158,7 @@ final class RemoteInferenceService: InferenceService {
     func unload() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.streamTask?.cancel()
-            self.streamTask = nil
-            self.isGenerating = false
+            self.stopGeneration()
             self.isLoaded = false
             self.configuredModelID = nil
             self.statusMessage = ""
@@ -164,10 +168,17 @@ final class RemoteInferenceService: InferenceService {
     func cancel() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.streamTask?.cancel()
-            self.streamTask = nil
-            self.isGenerating = false
+            self.stopGeneration()
         }
+    }
+
+    @MainActor private func stopGeneration() {
+        activeGeneration = nil
+        activeRequestSession?.invalidateAndCancel()
+        activeRequestSession = nil
+        streamTask?.cancel()
+        streamTask = nil
+        isGenerating = false
     }
 
     // Live：P0 不支持远程 Live。enter / exit 走 no-op (不抛，免得切模型时炸)。
@@ -223,72 +234,155 @@ final class RemoteInferenceService: InferenceService {
 
     private func streamChat(messages: [[String: String]]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
-            let task = Task { @MainActor [weak self] in
-                guard let self else { continuation.finish(); return }
+            // Registration and replacement are one main-actor operation, never
+            // a second independently scheduled task that can overwrite its successor.
+            let starter = Task { @MainActor [weak self] in
+                guard let self else { continuation.finish(throwing: CancellationError()); return }
+                guard !Task.isCancelled else { continuation.finish(throwing: CancellationError()); return }
+                self.stopGeneration()
+                let generation = UUID()
+                self.activeGeneration = generation
                 self.isGenerating = true
-                let startTime = CFAbsoluteTimeGetCurrent()
-                var ttftMs: Double?
-                var chunkCount = 0
-
-                do {
-                    let ticket = try StellaAppLock.sessionTicket()
-                    try Task.checkCancellation()
-                    guard NetRunnerNetworkPolicy.configuredInferenceAllowed, self.isLoaded else {
-                        throw ArcBridgeError.disabled
-                    }
-                    guard let id = self.configuredModelID,
-                          let connection = NetRunnerModelConnections.resolve(id) else {
-                        throw RemoteInferenceError.notConfigured
-                    }
-                    let req = try connection.generationRequest(messages: messages, streaming: true,
-                                                               maxTokens: self.maxOutputTokens)
-                    // Check the current policy before any prompt bytes leave the device.
-                    try Task.checkCancellation()
-                    try StellaAppLock.validateTicket(ticket)
-                    guard NetRunnerNetworkPolicy.configuredInferenceAllowed,
-                          self.configuredModelID == id else { throw ArcBridgeError.disabled }
-                    let (bytes, response) = try await self.session.bytes(for: req)
-                    guard let http = response as? HTTPURLResponse else {
-                        throw RemoteInferenceError.unreachable
-                    }
-                    guard (200..<300).contains(http.statusCode) else {
-                        throw RemoteInferenceError.httpStatus(http.statusCode)
-                    }
-
-                    var finished = false
-                    for try await line in bytes.lines {
-                        try Task.checkCancellation()
-                        try StellaAppLock.validateTicket(ticket)
-                        guard NetRunnerNetworkPolicy.configuredInferenceAllowed,
-                              self.configuredModelID == id else { throw ArcBridgeError.disabled }
-                        let update = try NetRunnerStreamUpdate.parse(line, provider: connection.provider)
-                        if let content = update.text, !content.isEmpty {
-                            if ttftMs == nil { ttftMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000 }
-                            chunkCount += 1
-                            continuation.yield(content)
-                        }
-                        if update.finished { finished = true; break }
-                    }
-                    try Task.checkCancellation()
-                    try StellaAppLock.validateTicket(ticket)
-                    guard NetRunnerNetworkPolicy.configuredInferenceAllowed,
-                          self.configuredModelID == id else { throw ArcBridgeError.disabled }
-                    try NetRunnerStreamUpdate.validateCompletion(finished: finished, chunkCount: chunkCount)
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
+                let worker = Task { @MainActor [weak self] in
+                    guard let self else { continuation.finish(throwing: CancellationError()); return }
+                    await self.runGeneration(messages: messages, generation: generation, continuation: continuation)
                 }
-
-                // 收尾：perf 埋点 + 状态复位 (都在 main)。
-                let elapsed = CFAbsoluteTimeGetCurrent() - startTime
-                self.isGenerating = false
-                self.stats.ttftMs = ttftMs ?? 0
-                self.stats.totalChunks = chunkCount
-                self.stats.chunksPerSec = (elapsed > 0 && chunkCount > 0) ? Double(chunkCount) / elapsed : 0
+                self.streamTask = worker
+                await withTaskCancellationHandler {
+                    await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
             }
-            // streamTask 仅在 main 上读写 (cancel/unload 也 hop 到 main)，避免数据竞争。
-            Task { @MainActor [weak self] in self?.streamTask = task }
-            continuation.onTermination = { _ in task.cancel() }
+            continuation.onTermination = { _ in starter.cancel() }
+        }
+    }
+
+    @MainActor private func runGeneration(
+        messages: [[String: String]], generation: UUID,
+        continuation: AsyncThrowingStream<String, Error>.Continuation
+    ) async {
+        let started = CFAbsoluteTimeGetCurrent()
+        var ttftMs: Double?
+        var chunkCount = 0
+        defer {
+            // A superseded worker never clears the newer worker or its statistics.
+            if activeGeneration == generation {
+                activeGeneration = nil
+                activeRequestSession = nil
+                streamTask = nil
+                isGenerating = false
+                let elapsed = CFAbsoluteTimeGetCurrent() - started
+                stats.ttftMs = ttftMs ?? 0
+                stats.totalChunks = chunkCount
+                stats.chunksPerSec = elapsed > 0 ? Double(chunkCount) / elapsed : 0
+            }
+        }
+        do {
+            let ticket = try StellaAppLock.sessionTicket()
+            try Task.checkCancellation()
+            guard activeGeneration == generation, NetRunnerNetworkPolicy.configuredInferenceAllowed,
+                  isLoaded else { throw ArcBridgeError.disabled }
+            guard let id = configuredModelID, let connection = NetRunnerModelConnections.resolve(id) else {
+                throw RemoteInferenceError.notConfigured
+            }
+            let req = try connection.generationRequest(messages: messages, streaming: true,
+                                                       maxTokens: maxOutputTokens)
+
+            // Dedicated request session: revocation cancels transport even while
+            // blocked awaiting headers or SSE bytes, not just at the next token.
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 180
+            cfg.timeoutIntervalForResource = 600
+            cfg.waitsForConnectivity = false
+            cfg.httpShouldSetCookies = false
+            cfg.urlCache = nil
+            let requestSession = URLSession(configuration: cfg, delegate: NetRunnerRejectRedirects(), delegateQueue: nil)
+            activeRequestSession = requestSession
+            defer { requestSession.invalidateAndCancel() }
+
+            func validateBoundary() throws {
+                try Task.checkCancellation()
+                try StellaAppLock.validateTicket(ticket)
+                guard activeGeneration == generation, configuredModelID == id,
+                      NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+            }
+
+            // Monitor independently of network progress. The event observer also
+            // handles explicit policy/connection changes without waiting for a token.
+            let observer = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+            ) { _ in
+                if !NetRunnerNetworkPolicy.configuredInferenceAllowed {
+                    requestSession.invalidateAndCancel()
+                }
+            }
+            let connectionObserver = NotificationCenter.default.addObserver(
+                forName: Notification.Name("NetRunnerModelConnectionsChanged"), object: nil, queue: nil
+            ) { _ in requestSession.invalidateAndCancel() }
+            let lockObserver = NotificationCenter.default.addObserver(
+                forName: Notification.Name("NetRunnerInferenceSessionRevoked"), object: nil, queue: nil
+            ) { _ in requestSession.invalidateAndCancel() }
+            let monitor = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 100_000_000) }
+                    catch { return }
+                    guard let self else { requestSession.invalidateAndCancel(); return }
+                    do {
+                        try StellaAppLock.validateTicket(ticket)
+                        guard self.activeGeneration == generation, self.configuredModelID == id,
+                              NetRunnerNetworkPolicy.configuredInferenceAllowed else {
+                            throw ArcBridgeError.disabled
+                        }
+                    } catch {
+                        requestSession.invalidateAndCancel()
+                        return
+                    }
+                }
+            }
+            defer {
+                monitor.cancel()
+                NotificationCenter.default.removeObserver(observer)
+                NotificationCenter.default.removeObserver(connectionObserver)
+                NotificationCenter.default.removeObserver(lockObserver)
+            }
+
+            try validateBoundary()
+            guard let current = NetRunnerModelConnections.resolve(id),
+                  current.id == connection.id, current.baseURL == connection.baseURL,
+                  current.model == connection.model, current.provider == connection.provider,
+                  current.key == connection.key else { throw ArcBridgeError.disabled }
+
+            try await withTaskCancellationHandler {
+                let (bytes, response) = try await requestSession.bytes(for: req)
+                try validateBoundary()
+                guard let http = response as? HTTPURLResponse else { throw RemoteInferenceError.unreachable }
+                guard (200..<300).contains(http.statusCode) else {
+                    throw RemoteInferenceError.httpStatus(http.statusCode)
+                }
+                var finished = false
+                for try await line in bytes.lines {
+                    try validateBoundary()
+                    let update = try NetRunnerStreamUpdate.parse(line, provider: connection.provider)
+                    if let content = update.text, !content.isEmpty {
+                        if ttftMs == nil { ttftMs = (CFAbsoluteTimeGetCurrent() - started) * 1000 }
+                        chunkCount += 1
+                        continuation.yield(content)
+                    }
+                    if update.finished { finished = true; break }
+                }
+                try validateBoundary()
+                guard let current = NetRunnerModelConnections.resolve(id),
+                      current.id == connection.id, current.baseURL == connection.baseURL,
+                      current.model == connection.model, current.provider == connection.provider,
+                      current.key == connection.key else { throw ArcBridgeError.disabled }
+                try NetRunnerStreamUpdate.validateCompletion(finished: finished, chunkCount: chunkCount)
+            } onCancel: {
+                requestSession.invalidateAndCancel()
+            }
+            continuation.finish()
+        } catch {
+            continuation.finish(throwing: error)
         }
     }
 
