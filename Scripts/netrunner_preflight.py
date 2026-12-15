@@ -254,6 +254,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-remote-admission-tests-") as tmp:
+            binary = Path(tmp) / "remote-admission-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "LLM/Backends/Remote/NetRunnerRemoteAdmission.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerRemoteAdmissionTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-api-tests-") as tmp:
             binary = Path(tmp) / "api-tests"
             result = subprocess.run([swiftc, str(root / "Tools/StellaAPIFields.swift"),

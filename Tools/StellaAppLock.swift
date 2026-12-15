@@ -102,6 +102,7 @@ final class StellaAppLock: ObservableObject {
         authenticating = false
         unlocked = false
         session = nil
+        NotificationCenter.default.post(name: Notification.Name("NetRunnerInferenceSessionRevoked"), object: nil)
         message = ""
         // Deep links/shortcuts may open the app but cannot queue microphone actions
         // across a locked session.
