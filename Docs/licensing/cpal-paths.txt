@@ -72,6 +72,7 @@ cpal MacGateway/Sources/NetRunnerBuildWorker/main.swift
 cpal MacGateway/Sources/PhoneClawGateway/AgentSession.swift
 cpal MacGateway/Sources/PhoneClawGateway/NetRunnerKeyService.swift
 cpal LLM/Backends/Remote/NetRunnerKeyService.swift
+cpal LLM/Backends/Remote/NetRunnerRemoteAdmission.swift
 cpal MacGateway/Sources/PhoneClawGateway/CodexAgentDialect.swift
 cpal MacGateway/Sources/PhoneClawGateway/ClaudeCodeProvider.swift
 cpal MacGateway/Tests/NetRunnerBuildWorkerTests/BuildWorkerTests.swift

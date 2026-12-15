@@ -145,12 +145,33 @@ struct NetRunnerModelConnection: Codable {
         config.timeoutIntervalForResource = 45
         config.httpShouldSetCookies = false
         let session = URLSession(configuration: config, delegate: NetRunnerRejectRedirects(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
+        let revocation = NetRunnerRemoteRevocation()
+        let policyObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+        ) { _ in
+            if NetRunnerNetworkPolicy.isolated { revocation.revoke(); session.invalidateAndCancel() }
+        }
+        let lockObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("NetRunnerInferenceSessionRevoked"), object: nil, queue: nil
+        ) { _ in revocation.revoke(); session.invalidateAndCancel() }
+        defer {
+            NotificationCenter.default.removeObserver(policyObserver)
+            NotificationCenter.default.removeObserver(lockObserver)
+            session.invalidateAndCancel()
+        }
+        func validateBoundary() throws {
+            try Task.checkCancellation()
+            try StellaAppLock.validateTicket(ticket)
+            guard !NetRunnerNetworkPolicy.isolated, !revocation.isRevoked else { throw NetRunnerSetupError.isolated }
+        }
+        try validateBoundary()
         let (bytes, response) = try await session.bytes(for: request)
+        try validateBoundary()
         guard let http = response as? HTTPURLResponse else { throw NetRunnerSetupError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw NetRunnerSetupError.rejected(http.statusCode) }
         var data = Data()
         for try await byte in bytes {
+            try validateBoundary()
             guard data.count < 256 * 1024 else { throw NetRunnerSetupError.invalidResponse }
             data.append(byte)
         }
@@ -167,9 +188,7 @@ struct NetRunnerModelConnection: Codable {
         guard text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
             throw NetRunnerSetupError.invalidResponse
         }
-        try Task.checkCancellation()
-        try StellaAppLock.validateTicket(ticket)
-        guard !NetRunnerNetworkPolicy.isolated else { throw NetRunnerSetupError.isolated }
+        try validateBoundary()
     }
 }
 

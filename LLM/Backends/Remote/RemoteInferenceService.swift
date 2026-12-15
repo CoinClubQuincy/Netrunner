@@ -67,6 +67,7 @@ final class RemoteInferenceService: InferenceService {
     // MARK: - Internals
 
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private let admission = NetRunnerRemoteAdmission()
     @ObservationIgnored private var activeGeneration: UUID?
     @ObservationIgnored private var activeRequestSession: URLSession?
     @ObservationIgnored private var configuredModelID: String?
@@ -110,64 +111,57 @@ final class RemoteInferenceService: InferenceService {
 
     /// 远程模型没有「加载」概念 —— 刷新配置 + 确认网关可达即视为已加载。
     func load(modelID: String) async throws {
-        await MainActor.run {
+        let lifecycle = admission.invalidateModel()
+        try await MainActor.run {
+            guard self.admission.ownsLifecycle(lifecycle) else { throw CancellationError() }
             self.stopGeneration()
             self.configuredModelID = nil
             self.isLoaded = false
-        }
-        if modelID.hasPrefix("remote::setup-") {
-            isLoaded = false
-            try await StellaAppLock.requireUnlocked()
+            self.isLoading = false
+            self.statusMessage = ""
             try Task.checkCancellation()
-            guard NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+            // Legacy unbound endpoints are intentionally disabled. No reachability
+            // request or model preparation may run for an unconfigured model.
+            guard modelID.hasPrefix("remote::setup-"),
+                  NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+            let ticket = try StellaAppLock.sessionTicket()
             guard let connection = NetRunnerModelConnections.resolve(modelID) else {
                 throw RemoteInferenceError.notConfigured
             }
-            configuredModelID = modelID
-            isLoaded = true
-            statusMessage = "Ready · \(connection.provider.title)"
-            return
+            try StellaAppLock.validateTicket(ticket)
+            try Task.checkCancellation()
+            guard self.admission.publishLoaded(lifecycle) else { throw CancellationError() }
+            self.configuredModelID = modelID
+            self.isLoaded = true
+            self.statusMessage = "Ready · \(connection.provider.title)"
         }
-        guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { throw ArcBridgeError.disabled }
-        isLoading = true
-        defer { isLoading = false }
-
-        // P0：用户可能刚在设置里改了地址 / 模型名，每次 load 重新取。
-        // 优先用注入的 resolver (从绑定解析 endpoint/token/model);否则回退 UserDefaults (P0)。
-        if let resolver = endpointResolver, let r = await resolver(modelID) {
-            baseURL = r.url
-            authToken = r.token
-            remoteModelName = r.modelName
-        } else {
-            baseURL = RemoteInferenceService.storedEndpoint() ?? baseURL
-            if remoteModelName.isEmpty {
-                remoteModelName = RemoteInferenceService.storedModelName()
-            }
-        }
-        guard let baseURL else {
-            throw RemoteInferenceError.notConfigured
-        }
-        statusMessage = tr("正在连接 Mac · \(remoteModelName)", "Connecting to Mac · \(remoteModelName)", "Mac に接続中 · \(remoteModelName)")
-        try await pingReachable(baseURL)
-        try await prepareRemoteModelIfSupported(baseURL)
-        isLoaded = true
-        statusMessage = tr("已连接 Mac · \(remoteModelName)", "Connected to Mac · \(remoteModelName)", "Mac に接続済み · \(remoteModelName)")
-        PCLog.debug("[Remote] loaded \(baseURL.absoluteString) model=\(remoteModelName)")
     }
 
     func unload() {
+        let lifecycle = admission.invalidateModel()
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.stopGeneration()
-            self.isLoaded = false
-            self.configuredModelID = nil
-            self.statusMessage = ""
+            self?.finishUnload(lifecycle)
         }
     }
 
+    func unloadAsync() async {
+        let lifecycle = admission.invalidateModel()
+        await MainActor.run { self.finishUnload(lifecycle) }
+    }
+
+    @MainActor private func finishUnload(_ lifecycle: UUID) {
+        guard admission.ownsLifecycle(lifecycle) else { return }
+        stopGeneration()
+        isLoaded = false
+        isLoading = false
+        configuredModelID = nil
+        statusMessage = ""
+    }
+
     func cancel() {
+        let cancelled = admission.cancelGeneration()
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, let cancelled, self.activeGeneration == cancelled else { return }
             self.stopGeneration()
         }
     }
@@ -234,13 +228,20 @@ final class RemoteInferenceService: InferenceService {
 
     private func streamChat(messages: [[String: String]]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
+            guard let generation = self.admission.beginGeneration() else {
+                continuation.finish(throwing: RemoteInferenceError.notConfigured)
+                return
+            }
             // Registration and replacement are one main-actor operation, never
             // a second independently scheduled task that can overwrite its successor.
             let starter = Task { @MainActor [weak self] in
                 guard let self else { continuation.finish(throwing: CancellationError()); return }
-                guard !Task.isCancelled else { continuation.finish(throwing: CancellationError()); return }
+                guard !Task.isCancelled, self.admission.accepts(generation) else {
+                    self.admission.finish(generation)
+                    continuation.finish(throwing: CancellationError())
+                    return
+                }
                 self.stopGeneration()
-                let generation = UUID()
                 self.activeGeneration = generation
                 self.isGenerating = true
                 let worker = Task { @MainActor [weak self] in
@@ -254,7 +255,10 @@ final class RemoteInferenceService: InferenceService {
                     worker.cancel()
                 }
             }
-            continuation.onTermination = { _ in starter.cancel() }
+            continuation.onTermination = { [admission = self.admission] _ in
+                admission.finish(generation)
+                starter.cancel()
+            }
         }
     }
 
@@ -266,6 +270,7 @@ final class RemoteInferenceService: InferenceService {
         var ttftMs: Double?
         var chunkCount = 0
         defer {
+            admission.finish(generation)
             // A superseded worker never clears the newer worker or its statistics.
             if activeGeneration == generation {
                 activeGeneration = nil
@@ -281,7 +286,8 @@ final class RemoteInferenceService: InferenceService {
         do {
             let ticket = try StellaAppLock.sessionTicket()
             try Task.checkCancellation()
-            guard activeGeneration == generation, NetRunnerNetworkPolicy.configuredInferenceAllowed,
+            guard admission.accepts(generation), activeGeneration == generation,
+                  NetRunnerNetworkPolicy.configuredInferenceAllowed,
                   isLoaded else { throw ArcBridgeError.disabled }
             guard let id = configuredModelID, let connection = NetRunnerModelConnections.resolve(id) else {
                 throw RemoteInferenceError.notConfigured
@@ -299,12 +305,14 @@ final class RemoteInferenceService: InferenceService {
             cfg.urlCache = nil
             let requestSession = URLSession(configuration: cfg, delegate: NetRunnerRejectRedirects(), delegateQueue: nil)
             activeRequestSession = requestSession
+            let revocation = NetRunnerRemoteRevocation()
             defer { requestSession.invalidateAndCancel() }
 
             func validateBoundary() throws {
                 try Task.checkCancellation()
                 try StellaAppLock.validateTicket(ticket)
-                guard activeGeneration == generation, configuredModelID == id,
+                guard admission.accepts(generation), !revocation.isRevoked,
+                      activeGeneration == generation, configuredModelID == id,
                       NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
             }
 
@@ -314,15 +322,16 @@ final class RemoteInferenceService: InferenceService {
                 forName: UserDefaults.didChangeNotification, object: nil, queue: nil
             ) { _ in
                 if !NetRunnerNetworkPolicy.configuredInferenceAllowed {
+                    revocation.revoke()
                     requestSession.invalidateAndCancel()
                 }
             }
             let connectionObserver = NotificationCenter.default.addObserver(
                 forName: Notification.Name("NetRunnerModelConnectionsChanged"), object: nil, queue: nil
-            ) { _ in requestSession.invalidateAndCancel() }
+            ) { _ in revocation.revoke(); requestSession.invalidateAndCancel() }
             let lockObserver = NotificationCenter.default.addObserver(
                 forName: Notification.Name("NetRunnerInferenceSessionRevoked"), object: nil, queue: nil
-            ) { _ in requestSession.invalidateAndCancel() }
+            ) { _ in revocation.revoke(); requestSession.invalidateAndCancel() }
             let monitor = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 100_000_000) }
@@ -330,11 +339,13 @@ final class RemoteInferenceService: InferenceService {
                     guard let self else { requestSession.invalidateAndCancel(); return }
                     do {
                         try StellaAppLock.validateTicket(ticket)
-                        guard self.activeGeneration == generation, self.configuredModelID == id,
+                        guard self.admission.accepts(generation), !revocation.isRevoked,
+                              self.activeGeneration == generation, self.configuredModelID == id,
                               NetRunnerNetworkPolicy.configuredInferenceAllowed else {
                             throw ArcBridgeError.disabled
                         }
                     } catch {
+                        revocation.revoke()
                         requestSession.invalidateAndCancel()
                         return
                     }
@@ -378,6 +389,7 @@ final class RemoteInferenceService: InferenceService {
                       current.key == connection.key else { throw ArcBridgeError.disabled }
                 try NetRunnerStreamUpdate.validateCompletion(finished: finished, chunkCount: chunkCount)
             } onCancel: {
+                revocation.revoke()
                 requestSession.invalidateAndCancel()
             }
             continuation.finish()

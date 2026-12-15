@@ -310,6 +310,7 @@
 		LLBUILD000000000000000012 /* LiveLandActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000011 /* LiveLandActivityAttributes.swift */; };
 		LLBUILD000000000000000013 /* LiveLandLauncherWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000012 /* LiveLandLauncherWidgets.swift */; };
 		MINICPMV0000000000001 /* MiniCPMVBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = MINICPMV0000000000101 /* MiniCPMVBackend.swift */; };
+		7F31A227F90D4D13A75B0AC1 /* NetRunnerRemoteAdmission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F31A227F90D4D13A75B0AC2 /* NetRunnerRemoteAdmission.swift */; };
 		REMOTEINFERENCE00000001 /* RemoteInferenceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = REMOTEINFERENCE00000101 /* RemoteInferenceService.swift */; };
 		RMVIEW00000000000001 /* RemoteMacSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = RMVIEW00000000000101 /* RemoteMacSettingsView.swift */; };
 /* End PBXBuildFile section */
@@ -595,6 +596,7 @@
 		LLREF000000000000000011 /* LiveLandActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandActivityAttributes.swift; path = LiveLand/Activity/LiveLandActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
 		LLREF000000000000000012 /* LiveLandLauncherWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandLauncherWidgets.swift; path = LiveLand/Widget/LiveLandLauncherWidgets.swift; sourceTree = SOURCE_ROOT; };
 		MINICPMV0000000000101 /* MiniCPMVBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniCPMVBackend.swift; sourceTree = "<group>"; };
+		7F31A227F90D4D13A75B0AC2 /* NetRunnerRemoteAdmission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteAdmission.swift; path = LLM/Backends/Remote/NetRunnerRemoteAdmission.swift; sourceTree = SOURCE_ROOT; };
 		REMOTEINFERENCE00000101 /* RemoteInferenceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RemoteInferenceService.swift; path = LLM/Backends/Remote/RemoteInferenceService.swift; sourceTree = SOURCE_ROOT; };
 		RMVIEW00000000000101 /* RemoteMacSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RemoteMacSettingsView.swift; path = UI/RemoteMacSettingsView.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -1116,6 +1118,7 @@
 			isa = PBXGroup;
 			children = (
 				MINICPMV0000000000101 /* MiniCPMVBackend.swift */,
+				7F31A227F90D4D13A75B0AC2 /* NetRunnerRemoteAdmission.swift */,
 				REMOTEINFERENCE00000101 /* RemoteInferenceService.swift */,
 				LANDISCOVERY00000000101 /* LANDiscovery.swift */,
 				LANBINDING0000000000101 /* LANBinding.swift */,
@@ -1588,6 +1591,7 @@
 				BB2000000000000000000006 /* PredefinedModels.swift in Sources */,
 				BB2000000000000000000007 /* LiteRTBackend.swift in Sources */,
 				MINICPMV0000000000001 /* MiniCPMVBackend.swift in Sources */,
+				7F31A227F90D4D13A75B0AC1 /* NetRunnerRemoteAdmission.swift in Sources */,
 				REMOTEINFERENCE00000001 /* RemoteInferenceService.swift in Sources */,
 				LANDISCOVERY00000000001 /* LANDiscovery.swift in Sources */,
 				LANBINDING0000000000001 /* LANBinding.swift in Sources */,
