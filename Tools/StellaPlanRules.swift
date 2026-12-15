@@ -161,6 +161,41 @@ struct StellaQuickhack: Codable, Identifiable, Equatable {
 
     static func supportsOperation(_ operation: StellaPlanOperation) -> Bool { supports(operation) }
 
+    /// Resolve one spoken name, never silently choose between distinct matches.
+    /// A shorter name is suppressed only when every occurrence is contained
+    /// inside a longer matched name (e.g. Sweep versus Sweep 2).
+    static func unambiguousSpokenName(_ text: String, names: [String]) -> String? {
+        let normalized = text.lowercased()
+        struct Match {
+            let name: String
+            let range: Range<String.Index>
+        }
+        var matches: [Match] = []
+        for name in Set(names) where !name.isEmpty {
+            let needle = name.lowercased()
+            var start = normalized.startIndex
+            while start < normalized.endIndex,
+                  let range = normalized.range(of: needle, range: start..<normalized.endIndex) {
+                let leftOK = range.lowerBound == normalized.startIndex ||
+                    !normalized[normalized.index(before: range.lowerBound)].isLetter &&
+                    !normalized[normalized.index(before: range.lowerBound)].isNumber
+                let rightOK = range.upperBound == normalized.endIndex ||
+                    !normalized[range.upperBound].isLetter && !normalized[range.upperBound].isNumber
+                if leftOK && rightOK { matches.append(Match(name: name, range: range)) }
+                start = normalized.index(after: range.lowerBound)
+            }
+        }
+        let maximal = matches.filter { item in
+            !matches.contains { other in
+                other.range != item.range &&
+                other.range.lowerBound <= item.range.lowerBound &&
+                other.range.upperBound >= item.range.upperBound
+            }
+        }
+        let distinct = Set(maximal.map(\.name))
+        return distinct.count == 1 ? distinct.first : nil
+    }
+
     func revised(name: String, using plan: StellaPlan?) throws -> Self {
         let newSteps: [StellaPlanStep]
         if let plan {

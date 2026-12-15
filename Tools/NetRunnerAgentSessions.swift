@@ -161,6 +161,16 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         req.setValue("Bearer " + mac.token, forHTTPHeaderField: "Authorization")
         // Choose the agent by the mode this turn needs. None that can be held to it: nothing is sent.
         let offers = await Self.agentOffers(base: base, token: mac.token)
+        // Discovery suspended this task. Revalidate the exact session and authority
+        // before recording the turn or handing any user content to the gateway.
+        try Task.checkCancellation()
+        try StellaAppLock.validateTicket(ticket)
+        guard !NetRunnerNetworkPolicy.isolated,
+              Self.pairedMac(id: session.macID)?.token == mac.token,
+              sessions.contains(where: { $0.id == sessionID && $0.macID == session.macID }) else {
+            throw StellaDeviceError.unavailable
+        }
+        guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
         guard let model = NetRunnerAgentRoster.choose(mode: mode, offers: offers, current: session.provider).model else {
             append(sessionID, .init(role: .owner, text: prompt, at: Date(), mode: mode))
             append(sessionID, .init(role: .system, text: NetRunnerAgentRoster.refusal(mode: mode, mac: mac.binding.name), at: Date()))
@@ -244,8 +254,8 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         }
     }
 
-    /// Governed agents the Mac lists; nil when the list cannot be read (an older gateway, or the
-    /// request failed), which keeps the historical default.
+    /// Governed agents the Mac lists; nil when discovery cannot establish an offer.
+    /// Missing discovery is never permission to send content to a fallback model.
     static func agentOffers(base: URL, token: String) async -> [NetRunnerAgentOffer]? {
         var req = URLRequest(url: base.appendingPathComponent("models"))
         req.timeoutInterval = 10

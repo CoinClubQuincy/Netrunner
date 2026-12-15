@@ -112,6 +112,14 @@ function str(v: unknown, what: string, pattern?: RegExp): string {
   return v;
 }
 
+function relativePath(value: unknown, what: string): string {
+  const path = str(value, what, REL);
+  if (path.includes("//") || path.split("/").some(p => p === "." || p === "..")) {
+    throw new Error(`The runtime sent an unsafe ${what}.`);
+  }
+  return path;
+}
+
 export function decodeManifest(value: unknown): Manifest {
   const m = obj(value, "manifest");
   if (m.protocol !== "aip") throw new Error("This address does not serve an AIP runtime.");
@@ -124,8 +132,8 @@ export function decodeManifest(value: unknown): Manifest {
     throw new Error("The runtime declared no usable authentication scheme.");
   }
   const endpoints = obj(m.endpoints, "manifest");
-  str(endpoints.capabilities, "capabilities path", REL);
-  str(endpoints.objectives, "objectives path", REL);
+  relativePath(endpoints.capabilities, "capabilities path");
+  relativePath(endpoints.objectives, "objectives path");
   if (!Array.isArray(m.features)) throw new Error("The runtime sent an invalid manifest.");
   return m as unknown as Manifest;
 }
@@ -145,10 +153,20 @@ export function decodeCapability(value: unknown): Capability {
 export function decodeObjective(value: unknown): Objective {
   const o = obj(value, "objective");
   str(o.id, "objective id", ID);
+  str(o.client_request_id, "client request id", ID);
   if (!STATES.has(o.state as string)) throw new Error("The runtime sent an unknown objective state.");
   str(o.acceptance_digest, "acceptance digest", HASH);
   if (!Array.isArray(o.acceptance) || o.acceptance.length === 0) throw new Error("The runtime sent an objective without acceptance criteria.");
-  if (!Array.isArray(o.blockers) || typeof o.iterations !== "number") throw new Error("The runtime sent an invalid objective.");
+  const criteria = new Set<string>();
+  for (const entry of o.acceptance as unknown[]) {
+    const criterion = obj(entry, "acceptance criterion");
+    const id = str(criterion.id, "acceptance id", ID);
+    if (criteria.has(id)) throw new Error("The runtime sent duplicate acceptance criteria.");
+    criteria.add(id);
+    str(criterion.description, "acceptance description");
+    obj(criterion.check, "acceptance check");
+  }
+  if (!Array.isArray(o.blockers) || !Number.isSafeInteger(o.iterations) || (o.iterations as number) < 0) throw new Error("The runtime sent an invalid objective.");
   for (const b of o.blockers as unknown[]) {
     const blocker = obj(b, "blocker");
     if (blocker.kind === "approval") {
@@ -163,6 +181,7 @@ export function decodeObjective(value: unknown): Objective {
 export function decodeEvent(value: unknown): RuntimeEvent {
   const e = obj(value, "event");
   if (!Number.isSafeInteger(e.seq) || (e.seq as number) < 1) throw new Error("The runtime sent an invalid event.");
+  str(e.objective_id, "event objective id", ID);
   str(e.type, "event type");
   obj(e.data, "event");
   return e as unknown as RuntimeEvent;
@@ -252,7 +271,22 @@ function fail(r: TransportResponse): never {
 }
 
 export class RuntimeClient {
+  private readonly bindings = new Map<string, { digest: string; requestId: string }>();
   private constructor(private readonly transport: Transport, readonly manifest: Manifest) {}
+
+  private async boundObjective(value: unknown, expectedId?: string, expectedRequest?: { digest: string; requestId: string }): Promise<Objective> {
+    const o = decodeObjective(value);
+    if (expectedId !== undefined && o.id !== expectedId) throw new Error("The runtime returned a different objective.");
+    const digest = await acceptanceDigest(o.acceptance);
+    const prior = this.bindings.get(o.id);
+    if (o.acceptance_digest !== digest ||
+        (expectedRequest && (expectedRequest.digest !== digest || expectedRequest.requestId !== o.client_request_id)) ||
+        (prior && (prior.digest !== digest || prior.requestId !== o.client_request_id))) {
+      throw new Error("The runtime recorded different success criteria or request identity from the ones bound to this objective.");
+    }
+    this.bindings.set(o.id, { digest, requestId: o.client_request_id });
+    return o;
+  }
 
   static async discover(transport: Transport): Promise<RuntimeClient> {
     const r = await transport("GET", "/.well-known/aip.json");
@@ -290,28 +324,29 @@ export class RuntimeClient {
    * A runtime that changes them is refused here, before anything else is trusted.
    */
   async submit(request: ObjectiveRequest): Promise<Objective> {
-    const r = await this.transport("POST", this.o(), request);
+    // Bind the actual submitted snapshot before awaiting transport.
+    const snapshot = JSON.parse(JSON.stringify(request)) as ObjectiveRequest;
+    const expected = { digest: await acceptanceDigest(snapshot.acceptance), requestId: snapshot.client_request_id };
+    const r = await this.transport("POST", this.o(), snapshot);
     if (r.status !== 201 && r.status !== 200) fail(r);
-    const objective = decodeObjective(r.body);
-    if (objective.acceptance_digest !== (await acceptanceDigest(request.acceptance))) {
-      throw new Error("The runtime recorded different success criteria from the ones sent. NetRunner will not follow this objective.");
-    }
-    return objective;
+    return this.boundObjective(r.body, undefined, expected);
   }
 
   async get(id: string): Promise<Objective> {
-    const r = await this.transport("GET", this.o("/" + encodeURIComponent(id)));
+    const r = await this.transport("GET", this.o("/" + encodeURIComponent(str(id, "objective id", ID))));
     if (r.status !== 200) fail(r);
-    return decodeObjective(r.body);
+    return this.boundObjective(r.body, id);
   }
 
   /** One page of events after `cursor`; returns the next cursor. */
   async events(id: string, cursor = ""): Promise<{ events: RuntimeEvent[]; next: string }> {
     const q = cursor ? `?after=${encodeURIComponent(cursor)}` : "";
-    const r = await this.transport("GET", this.o(`/${encodeURIComponent(id)}/events${q}`));
+    const r = await this.transport("GET", this.o(`/${encodeURIComponent(str(id, "objective id", ID))}/events${q}`));
     if (r.status !== 200) fail(r);
     const body = obj(r.body, "event page");
-    const events = (body.events as unknown[]).map(decodeEvent);
+    if (!Array.isArray(body.events)) throw new Error("The runtime sent an invalid event page.");
+    const events = body.events.map(decodeEvent);
+    if (events.some(e => e.objective_id !== id)) throw new Error("The runtime returned events for a different objective.");
     for (let i = 1; i < events.length; i++) {
       if (events[i]!.seq !== events[i - 1]!.seq + 1) throw new Error("The runtime's events are out of order.");
     }
@@ -319,14 +354,24 @@ export class RuntimeClient {
   }
 
   async artifacts(id: string): Promise<Artifact[]> {
-    const r = await this.transport("GET", this.o(`/${encodeURIComponent(id)}/artifacts`));
+    const r = await this.transport("GET", this.o(`/${encodeURIComponent(str(id, "objective id", ID))}/artifacts`));
     if (r.status !== 200) fail(r);
-    return obj(r.body, "artifact list").artifacts as Artifact[];
+    const list = obj(r.body, "artifact list").artifacts;
+    if (!Array.isArray(list)) throw new Error("The runtime sent an invalid artifact list.");
+    return list.map(value => {
+      const artifact = obj(value, "artifact");
+      if (artifact.objective_id !== id) throw new Error("The runtime returned an artifact for a different objective.");
+      str(artifact.id, "artifact id", ID);
+      str(artifact.sha256, "artifact hash", HASH);
+      relativePath(artifact.href, "artifact path");
+      if (!Number.isSafeInteger(artifact.bytes) || (artifact.bytes as number) < 0) throw new Error("Invalid artifact size.");
+      return artifact as unknown as Artifact;
+    });
   }
 
   /** The artifact's bytes, refused unless they hash to what the runtime declared (R9). */
   async artifactBytes(a: Artifact): Promise<Uint8Array> {
-    const r = await this.transport("GET", a.href, undefined, true);
+    const r = await this.transport("GET", relativePath(a.href, "artifact path"), undefined, true);
     if (r.status !== 200) fail(r);
     const bytes = r.body as Uint8Array;
     if ((await sha256(bytes)) !== a.sha256 || bytes.length !== a.bytes) throw new Error(`${a.name} does not match its declared hash.`);
@@ -334,24 +379,34 @@ export class RuntimeClient {
   }
 
   async evidence(id: string): Promise<Evidence[]> {
-    const r = await this.transport("GET", this.o(`/${encodeURIComponent(id)}/evidence`));
+    const r = await this.transport("GET", this.o(`/${encodeURIComponent(str(id, "objective id", ID))}/evidence`));
     if (r.status !== 200) fail(r);
-    return obj(r.body, "evidence list").evidence as Evidence[];
+    const list = obj(r.body, "evidence list").evidence;
+    if (!Array.isArray(list)) throw new Error("The runtime sent an invalid evidence list.");
+    return list.map(value => {
+      const e = obj(value, "evidence");
+      if (e.objective_id !== id) throw new Error("The runtime returned evidence for a different objective.");
+      str(e.id, "evidence id", ID);
+      str(e.acceptance_id, "evidence acceptance id", ID);
+      if (!["pass", "fail", "unknown"].includes(e.result as string)) throw new Error("Invalid evidence result.");
+      return e as unknown as Evidence;
+    });
   }
 
   /** Answer exactly the request the runtime showed; a different hash is refused by the runtime (R4). */
   async decide(id: string, blocker: Blocker, decision: "approve" | "deny"): Promise<Objective> {
     if (blocker.kind !== "approval" || !blocker.approval_id || !blocker.action) throw new Error("That is not an approval request.");
-    const r = await this.transport("POST", this.o(`/${encodeURIComponent(id)}/approvals/${encodeURIComponent(blocker.approval_id)}`),
+    str(blocker.action.request_hash, "approval request hash", HASH);
+    const r = await this.transport("POST", this.o(`/${encodeURIComponent(str(id, "objective id", ID))}/approvals/${encodeURIComponent(str(blocker.approval_id, "approval id", ID))}`),
       { decision, request_hash: blocker.action.request_hash });
     if (r.status !== 200) fail(r);
-    return decodeObjective(r.body);
+    return this.boundObjective(r.body, id);
   }
 
   async cancel(id: string): Promise<Objective> {
-    const r = await this.transport("POST", this.o(`/${encodeURIComponent(id)}/cancel`), {});
+    const r = await this.transport("POST", this.o(`/${encodeURIComponent(str(id, "objective id", ID))}/cancel`), {});
     if (r.status !== 200) fail(r);
-    return decodeObjective(r.body);
+    return this.boundObjective(r.body, id);
   }
 
   /** Verified means verified: the state says so AND every criterion has passing evidence (R2). */

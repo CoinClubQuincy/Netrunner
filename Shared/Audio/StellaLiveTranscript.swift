@@ -20,6 +20,7 @@ final class StellaLiveTranscript: ObservableObject {
 
     private var engine: AVAudioEngine?
     private var running = false
+    private var turnEpoch = StellaVoiceTurnEpoch()
     private var fixtureTask: Task<Void, Never>?
 
     // Apple path (iOS 26+), held type-erased so the app still runs on iOS 17.
@@ -57,6 +58,7 @@ final class StellaLiveTranscript: ObservableObject {
 
     func start(asr: ASRService) {
         stop()
+        let epoch = turnEpoch.value
         text = ""; finalized = ""; volatileText = ""
         pending = []; streaming = false
         self.asr = asr
@@ -73,7 +75,10 @@ final class StellaLiveTranscript: ObservableObject {
 
         let handler: (AVAudioPCMBuffer) -> Void
         if #available(iOS 26.0, *), let a = apple as? AppleSpeechEngine, a.ready,
-           let session = a.begin(hardware: hw, onText: { [weak self] piece, final in self?.apply(piece, final: final) }) {
+           let session = a.begin(hardware: hw, onText: { [weak self] piece, final in
+               guard let self, self.turnEpoch.accepts(epoch) else { return }
+               self.apply(piece, final: final)
+           }) {
             engineName = "apple"
             appleSession = session
             handler = { buffer in session.feed(buffer) }
@@ -84,7 +89,10 @@ final class StellaLiveTranscript: ObservableObject {
             let box = ConverterBox(converter: converter, target: target)
             handler = { [weak self] buffer in
                 guard let samples = box.convertFloats(buffer), !samples.isEmpty else { return }
-                Task { @MainActor [weak self] in self?.feed(samples) }
+                Task { @MainActor [weak self] in
+                    guard let self, self.turnEpoch.accepts(epoch) else { return }
+                    self.feed(samples)
+                }
             }
         }
         if let fixture {
@@ -102,6 +110,7 @@ final class StellaLiveTranscript: ObservableObject {
             running = true
             NRPerf.mark("live.tap.started", "engine=\(engineName)", since: "mic.tap")
         } catch {
+            turnEpoch.advance()
             inputNode.removeTap(onBus: 0)
             if #available(iOS 26.0, *) { (appleSession as? AppleSpeechSession)?.cancel() }
             appleSession = nil
@@ -149,17 +158,31 @@ final class StellaLiveTranscript: ObservableObject {
     /// Ends the turn. Apple path: finalizes and returns the final transcript.
     /// Fallback path: returns nil (the caller transcribes the recording).
     func finish() async -> String? {
+        let epoch = turnEpoch.value
         stopTap()
-        guard engineName == "apple" else { stopFallback(); return nil }
-        if #available(iOS 26.0, *), let session = appleSession as? AppleSpeechSession {
-            await session.finish()
+        guard engineName == "apple" else {
+            turnEpoch.advance()
+            stopFallback()
+            return nil
         }
+        guard #available(iOS 26.0, *), let session = appleSession as? AppleSpeechSession else {
+            turnEpoch.advance()
+            return nil
+        }
+        // A newer recording can start while finalization awaits the analyzer.
+        // Never clear its session or return its words as the older turn's result.
+        let completed = await session.finish()
+        guard turnEpoch.accepts(epoch) else { return nil }
         appleSession = nil
-        return Self.join(finalized, volatileText).trimmingCharacters(in: .whitespacesAndNewlines)
+        turnEpoch.advance()
+        guard completed, !Task.isCancelled else { return nil }
+        let result = Self.join(finalized, volatileText).trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? nil : result
     }
 
     /// Abandons the turn without a transcript.
     func stop() {
+        turnEpoch.advance()
         stopTap()
         if #available(iOS 26.0, *) { (appleSession as? AppleSpeechSession)?.cancel() }
         appleSession = nil
@@ -210,9 +233,11 @@ private final class AppleSpeechEngine {
         guard let locale = resolved else { print("[StellaSpeech] no supported locale; using fallback"); return }
         let probe = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
         if await AssetInventory.status(forModules: [probe]) != .installed {
+            guard !NetRunnerNetworkPolicy.isolated, !Task.isCancelled else { return }
             NRPerf.mark("speech.apple.download")
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
+                    guard !NetRunnerNetworkPolicy.isolated, !Task.isCancelled else { return }
                     try await request.downloadAndInstall()
                 }
             } catch {
@@ -276,12 +301,16 @@ private final class AppleSpeechSession: @unchecked Sendable {
         if let converted = box.convertBuffer(buffer) { continuation.yield(AnalyzerInput(buffer: converted)) }
     }
 
-    func finish() async {
+    func finish() async -> Bool {
         continuation.finish()
         do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
             print("[StellaSpeech] finalize failed: \(error.localizedDescription)")
+            resultsTask?.cancel()
+            await analyzer.cancelAndFinishNow()
+            return false
         }
         await resultsTask?.value
+        return !Task.isCancelled
     }
 
     func cancel() {
