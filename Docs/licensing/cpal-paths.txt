@@ -42,6 +42,7 @@ cpal LLM/Backends/Remote/GatewayClient.swift
 cpal Docs/GATEWAY_CHANNEL.md
 cpal Tools/NetRunnerSSHHosts.swift
 cpal Tools/NetRunnerSSHCommandPolicy.swift
+cpal Tools/NetRunnerACP.swift
 cpal Docs/NETRUNNER_NATIVE_BUILD_REGISTER.md
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift

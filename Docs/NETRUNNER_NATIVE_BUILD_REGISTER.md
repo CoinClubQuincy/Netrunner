@@ -16,8 +16,8 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ☐ Citadel SSH transport (connect, exec, interactive channel, SFTP, ProxyJump), SwiftTerm emulation view, tmux attach, Multi-Terminal SwiftUI integration, Keychain/Vault-brokered key auth. **Needs SPM deps (SwiftTerm, Citadel) + Xcode.**
 
 ## Pillar 2 — Agent & model connectivity (Happy / ACP)
-- ☐ ACP client types + codec (target: standalone-testable).
-- ☐ Claude Code / Codex / Gemini-CLI / local-LLM (Ollama/llama.cpp/MLX) adapters, process/stdio transport, session attach/resume/stream. **App-target + process spawning; needs Xcode + real agents.**
+- ✔ `Tools/NetRunnerACP.swift` — JSON value model, JSON-RPC 2.0 envelope codec, session state machine, agent descriptor (no credential surface), tool-permission gate (voice never authorizes). Standalone-tested, 25 checks.
+- ☐ Claude Code / Codex / Gemini-CLI / local-LLM (Ollama/llama.cpp/MLX) adapters, process/stdio transport (`Process`/pipes), session attach/resume/stream wiring to the Intelligence Object. **App-target + process spawning; needs Xcode + real agents.**
 
 ## Pillar 3 — Vault
 - ✔ `Tools/NetRunnerVaultBroker.swift` — credential-broker core (standalone-tested, commit ca353f9).

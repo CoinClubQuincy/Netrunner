@@ -379,6 +379,16 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Happy pillar: ACP JSON-RPC codec, session state machine, permission gate.
+        with tempfile.TemporaryDirectory(prefix="netrunner-acp-tests-") as tmp:
+            binary = Path(tmp) / "acp-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerACP.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerACPTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
