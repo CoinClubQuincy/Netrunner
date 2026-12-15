@@ -219,6 +219,7 @@ struct NRQuickhackView: View {
                         NRStellaPrompt.open(text)
                     })
                     .listRowBackground(Color.clear)
+                    NavigationLink("Shared Quickhack definitions") { NRIntelligenceView(kind: .quickhack) }
                     NavigationLink("Edit, history and export") { StellaQuickhackLibrary() }
                 } header: { Text("Your Quickhacks") }
                 Section {
