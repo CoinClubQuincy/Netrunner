@@ -1,0 +1,42 @@
+# NetRunner — Native-build & device-acceptance register
+
+Consolidated list of work that is **implemented in source but NOT verified**, because this
+development environment cannot run Xcode / iOS-simulator / device builds, sign, or exercise
+Apple frameworks beyond pure-Foundation/CryptoKit standalone compiles.
+
+Rule: a security property is **not** considered verified on the strength of standalone tests
+alone. Everything below must pass `Scripts/netrunner_preflight.py --xcode-build`, the
+`native-build` CI job, and the physical-device acceptance ledger before any completion claim.
+
+Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalone only, noted)
+
+## Pillar 1 — SSH / Terminal (Termius)
+- ✔ `Tools/NetRunnerSSHHosts.swift` — host profiles, known-hosts fail-closed verification (standalone-tested).
+- ✔ `Tools/NetRunnerSSHCommandPolicy.swift` — read-only vs consequential classification, untrusted-output rule (standalone-tested).
+- ☐ Citadel SSH transport (connect, exec, interactive channel, SFTP, ProxyJump), SwiftTerm emulation view, tmux attach, Multi-Terminal SwiftUI integration, Keychain/Vault-brokered key auth. **Needs SPM deps (SwiftTerm, Citadel) + Xcode.**
+
+## Pillar 2 — Agent & model connectivity (Happy / ACP)
+- ☐ ACP client types + codec (target: standalone-testable).
+- ☐ Claude Code / Codex / Gemini-CLI / local-LLM (Ollama/llama.cpp/MLX) adapters, process/stdio transport, session attach/resume/stream. **App-target + process spawning; needs Xcode + real agents.**
+
+## Pillar 3 — Vault
+- ✔ `Tools/NetRunnerVaultBroker.swift` — credential-broker core (standalone-tested, commit ca353f9).
+- ☐ NetRunnerKeyService-backed `VaultSecretSource`, Swift Crypto / SwiftOTP operator, Secure Enclave / Keychain, AutoFill/passkey credential-provider extension, KDBX import/export. **Needs Xcode + entitlements + device.**
+
+## Pillar 4 — Stella Live (voice)
+- ☐ Full-duplex session, VAD, barge-in, streaming STT/TTS, AirPods routing, wake-word. **Needs AVFoundation/Speech + device.**
+
+## Pillar 5 — Secure transport integration (forward-port of HPKE channel)
+- ✔ `LLM/Backends/Remote/GatewayChannel.swift` + `GatewayClient.swift` — HPKE channel core (standalone-tested, commit ce0cf59).
+- ☐ **Call-site migration**: replace the baseline's token `PairedMac` model with the `GatewayClient`/credentials model across `MacGateway.swift`, `NetRunnerAgentSessions.swift`, `RemoteInferenceService.swift`, `UI/RemoteMacSettingsView.swift`, preserving the baseline's admission hardening (StellaAppLock ticket revalidation, isolation + running-count guards). **App-target, security-critical; must be compiled — cannot be verified here.**
+
+## Pillar 6 — Graphical remote desktop + conversational computer control (Sill / Skydive)
+- ☐ ScreenCaptureKit capture, VideoToolbox HEVC encode/decode, Metal render, CGEvent input, accessibility-tree observation, Freefall/Open-Computer-Use operator. **Needs macOS/iOS frameworks + device.**
+
+## Pillar 7 — Persistent autonomy + notifications
+- ☐ Host-side durable task daemon (survives app termination), device notifications, session recovery. **MacGateway + BGTask/APNs; needs build + device.**
+
+## Cross-cutting device-acceptance gates (from NETRUNNER_ARC.md / A17)
+- Xcode build + signing + install on physical iPhone Duo + Mac + ARC.
+- Performance gates (60/120 fps, <60 ms p95 input-to-photon, 8-hour persistence) measured on real hardware.
+- Airplane-mode radio-isolation, permission-denial, revocation paths.

@@ -367,6 +367,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Termius pillar: SSH host model, fail-closed host-key verification, command classifier.
+        with tempfile.TemporaryDirectory(prefix="netrunner-ssh-tests-") as tmp:
+            binary = Path(tmp) / "ssh-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerVaultBroker.swift"),
+                                     str(root / "Tools/NetRunnerSSHHosts.swift"),
+                                     str(root / "Tools/NetRunnerSSHCommandPolicy.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerSSHTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
