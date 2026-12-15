@@ -422,6 +422,16 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Sill/Skydive pillar: computer-action gate, owner-takeover FSM, stream clamping.
+        with tempfile.TemporaryDirectory(prefix="netrunner-control-tests-") as tmp:
+            binary = Path(tmp) / "control-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerComputerControl.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerComputerControlTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")

@@ -37,7 +37,8 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ☐ **Mac-companion migration** (`MacGateway/` package): serve `POST /v1/sealed` + pairing endpoints, reject unsealed/replayed/downgraded requests, retire the token path. **Security-critical; needs the Mac build + device acceptance.**
 
 ## Pillar 6 — Graphical remote desktop + conversational computer control (Sill / Skydive)
-- ☐ ScreenCaptureKit capture, VideoToolbox HEVC encode/decode, Metal render, CGEvent input, accessibility-tree observation, Freefall/Open-Computer-Use operator. **Needs macOS/iOS frameworks + device.**
+- ✔ `Tools/NetRunnerComputerControl.swift` — action gate (observe free / input needs an active grant / high-risk always explicit; observation never authorizes), owner-takeover state machine (manual halts AI immediately and absolutely), adaptive stream-parameter clamping. Standalone-tested, 21 checks.
+- ☐ ScreenCaptureKit capture, VideoToolbox HEVC encode/decode, Metal render, CGEvent input injection, accessibility-tree observation, the Freefall (MIT) / Open-Computer-Use (Apache-2.0) operator behind the provider abstraction. **Needs macOS/iOS frameworks + device.** Media transport rides `NetRunnerMediaChannel` (pillar 5).
 
 ## Pillar 7 — Persistent autonomy + notifications
 - ☐ Host-side durable task daemon (survives app termination), device notifications, session recovery. **MacGateway + BGTask/APNs; needs build + device.**

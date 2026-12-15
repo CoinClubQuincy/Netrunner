@@ -47,6 +47,7 @@ cpal Tools/NetRunnerTOTP.swift
 cpal Tools/NetRunnerVaultCrypto.swift
 cpal Tools/NetRunnerVoiceSession.swift
 cpal Tools/NetRunnerRemoteTransport.swift
+cpal Tools/NetRunnerComputerControl.swift
 cpal Docs/NETRUNNER_NATIVE_BUILD_REGISTER.md
 cpal Docs/NETRUNNER_TRANSPORT_INTEGRATION.md
 cpal Agent/Engine/GoldenProbe.swift
