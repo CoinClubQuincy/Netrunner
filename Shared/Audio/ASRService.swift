@@ -109,6 +109,12 @@ class ASRService {
     private func initializeWhisperKit() async -> WhisperKit? {
         if let whisperKit { return whisperKit }
 
+        // WhisperKit 0.18.0 may fall back to a Hub tokenizer request even
+        // with download=false, including after a local tokenizer load fails.
+        // Never start that legacy initialization under offline isolation.
+        // The active sherpa backends remain the local-first recognition path.
+        guard !NetRunnerNetworkPolicy.isolated, !Task.isCancelled else { return nil }
+
         do {
             // 模型路径解析: bundle 优先 (向后兼容打包方式), 然后 Documents/models/openai_whisper-base/
             // (用户在配置页通过 LIVE 语音模型按钮下载到的位置).
@@ -127,17 +133,19 @@ class ASRService {
             // is_multilingual 字段直接确认, 不靠路径名猜。
             logModelVariant(modelFolder: modelFolder)
 
-            // download: true — argmax repo (Core ML 大文件, ~140MB) 已经由 LIVE 下载好了,
-            // tokenizer 文件 (~3MB, JSON 文本) 不在 argmax repo 里, WhisperKit 会自动从
-            // openai/whisper-base 拉. Core ML 文件已在本地, 不会重复下载。
+            // Model installation is explicit. The pinned dependency can still
+            // retrieve a tokenizer on the network when a local load fails, so
+            // recheck policy immediately before entering the SDK.
+            guard !NetRunnerNetworkPolicy.isolated, !Task.isCancelled else { return nil }
             let config = WhisperKitConfig(
                 modelFolder: modelFolder.path,
                 tokenizerFolder: modelFolder,
                 verbose: false,
                 load: true,
-                download: true
+                download: false
             )
             let kit = try await WhisperKit(config)
+            guard !NetRunnerNetworkPolicy.isolated, !Task.isCancelled else { return nil }
             let loadMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
             print("[ASR] ✅ Ready (WhisperKit openai_whisper-base, ~140 MB, \(String(format: "%.0f", loadMs))ms)")
             return kit
