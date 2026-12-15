@@ -36,6 +36,7 @@ cpal .github/workflows/netrunner-android.yml
 cpal .github/workflows/netrunner-standalone.yml
 cpal .github/workflows/secret-scan.yml
 cpal .secret-scan-allow
+cpal Tools/NetRunnerVaultBroker.swift
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift

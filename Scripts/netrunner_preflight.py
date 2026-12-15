@@ -347,6 +347,15 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-vault-broker-tests-") as tmp:
+            binary = Path(tmp) / "vault-broker-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerVaultBroker.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerVaultBrokerTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
