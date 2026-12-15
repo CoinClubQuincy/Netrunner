@@ -41,7 +41,8 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ☐ ScreenCaptureKit capture, VideoToolbox HEVC encode/decode, Metal render, CGEvent input injection, accessibility-tree observation, the Freefall (MIT) / Open-Computer-Use (Apache-2.0) operator behind the provider abstraction. **Needs macOS/iOS frameworks + device.** Media transport rides `NetRunnerMediaChannel` (pillar 5).
 
 ## Pillar 7 — Persistent autonomy + notifications
-- ☐ Host-side durable task daemon (survives app termination), device notifications, session recovery. **MacGateway + BGTask/APNs; needs build + device.**
+- ✔ `Tools/NetRunnerAutonomy.swift` — event-sourced host task ledger: validated transitions, approval pause/resume, idempotent terminal states + secret-free receipts, restart recovery (mid-run → interrupted/resumable), transition-derived notifications. Device-agnostic (no connectivity input). Standalone-tested, 16 checks.
+- ☐ Daemon host (MacGateway task runner surviving app termination), on-disk event store, BGTask + a zero-cost push/local-on-reconnect delivery path. **Needs the Mac build + device.**
 
 ## Cross-cutting device-acceptance gates (from NETRUNNER_ARC.md / A17)
 - Xcode build + signing + install on physical iPhone Duo + Mac + ARC.
