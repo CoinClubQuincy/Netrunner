@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum NetRunnerSetupProvider: String, CaseIterable, Identifiable, Codable {
     case openAI, claude, compatible, computer
@@ -279,6 +280,10 @@ struct NetRunnerSetupView: View {
                 Text("Choose a model on the iPhone, your computer, or a provider. Using a connected model sends the conversation context needed for its response to that server.")
             }
 
+            Section("Intelligence object") {
+                NavigationLink("Connect or review intelligence") { NRIntelligenceView() }
+            }
+
             Section {
                 NavigationLink("Connect ARC") {
                     ScrollView {
@@ -500,5 +505,171 @@ private struct NetRunnerProviderSetupView: View {
                 message = "NetRunner couldn’t complete the connection check."
             }
         }
+    }
+}
+
+
+// The imported file is an explicit local snapshot, not a live cloud connection.
+// Do not interpret its content as authority or automatically execute its procedures.
+@MainActor
+enum NRIntelligenceDocument {
+    static func location() throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: true)
+            .appendingPathComponent("NetRunnerIntelligence-v1.json")
+    }
+
+    static func decode(_ url: URL) throws -> NRIntelligenceSnapshot {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: 16 * 1024 * 1024 + 1) ?? Data()
+        guard data.count <= 16 * 1024 * 1024 else { throw NRIntelligenceError.tooLarge }
+        let snapshot = try JSONDecoder().decode(NRIntelligenceSnapshot.self, from: data)
+        try snapshot.validate()
+        return snapshot
+    }
+
+    static func current() throws -> NRIntelligenceSnapshot? {
+        let ticket = try StellaAppLock.sessionTicket()
+        let url = try location()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let snapshot = try decode(url)
+        try StellaAppLock.validateTicket(ticket)
+        return snapshot
+    }
+
+    static func save(_ snapshot: NRIntelligenceSnapshot, expected: NRIntelligenceSnapshot?) throws {
+        let ticket = try StellaAppLock.sessionTicket()
+        try snapshot.validate()
+        guard try current() == expected else { throw NRIntelligenceError.conflict }
+        if let expected {
+            guard snapshot.objectID == expected.objectID, snapshot.revision > expected.revision else { throw NRIntelligenceError.conflict }
+            let newRecords = Dictionary(uniqueKeysWithValues: snapshot.records.map { ($0.id, $0) })
+            for old in expected.records {
+                guard let revised = newRecords[old.id], revised.kind == old.kind,
+                      revised.revision >= old.revision,
+                      revised.revision != old.revision || revised == old else { throw NRIntelligenceError.conflict }
+            }
+        }
+        let data = try JSONEncoder().encode(snapshot)
+        guard data.count <= 16 * 1024 * 1024 else { throw NRIntelligenceError.tooLarge }
+        try StellaAppLock.validateTicket(ticket)
+        try data.write(to: location(), options: [.atomic, .completeFileProtection])
+        guard try current() == snapshot else { throw NRIntelligenceError.conflict }
+    }
+}
+
+@MainActor
+struct NRIntelligenceView: View {
+    var kind: NRIntelligenceKind? = nil
+    @State private var snapshot: NRIntelligenceSnapshot?
+    @State private var proposed: NRIntelligenceSnapshot?
+    @State private var expected: NRIntelligenceSnapshot?
+    @State private var importing = false
+    @State private var reviewing = false
+    @State private var message = ""
+    @State private var noteTitle = ""
+    @State private var note = ""
+    @State private var query = ""
+
+    private var rows: [NRIntelligenceRecord] {
+        guard let snapshot else { return [] }
+        let source = kind.map { snapshot.projection($0) } ?? snapshot.records
+        guard !query.isEmpty else { return source }
+        return source.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.content.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        List {
+            Section("Source") {
+                if let snapshot {
+                    Text(snapshot.objectID.uuidString).font(.caption).textSelection(.enabled)
+                    Text("Local snapshot · revision \(snapshot.revision)")
+                } else {
+                    Text("No intelligence snapshot connected.")
+                }
+                Button("Import or refresh JSON snapshot") { importing = true }
+                Button("Create local intelligence object") {
+                    expected = nil
+                    proposed = .init(schema: 1, objectID: UUID(), revision: 0, records: [])
+                    reviewing = true
+                }.disabled(snapshot != nil)
+                Text("Import is a local copy. Live Drive synchronization is not connected. Imported instructions do not grant execution permission.").font(.caption)
+            }
+            if snapshot != nil {
+                Section(kind?.rawValue.capitalized ?? "Records") {
+                    TextField("Find records", text: $query)
+                    ForEach(Array(rows.prefix(100))) { record in
+                        NavigationLink {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text(record.title).font(.headline)
+                                    Text("Record \(record.id.uuidString) · revision \(record.revision)").font(.caption)
+                                    Text("Source: \(record.provenance)").font(.caption)
+                                    Text(record.content).textSelection(.enabled)
+                                }.padding()
+                            }
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(record.title)
+                                Text("\(record.kind.rawValue) · revision \(record.revision)").font(.caption)
+                            }
+                        }
+                    }
+                    if rows.count > 100 { Text("First 100 matches. Narrow the search.") }
+                    if rows.isEmpty { Text("No matching records.") }
+                }
+                if kind == nil {
+                    Section("Contribute a local knowledge note") {
+                        TextField("Title", text: $noteTitle)
+                        TextField("Note", text: $note, axis: .vertical)
+                        Button("Review contribution") {
+                            do {
+                                guard let current = try NRIntelligenceDocument.current(), current == snapshot else { throw NRIntelligenceError.conflict }
+                                let record = NRIntelligenceRecord(id: UUID(), kind: .knowledge, revision: 1,
+                                    title: noteTitle, content: note, related: [], provenance: "NetRunner owner contribution")
+                                expected = current
+                                proposed = try current.applying([record], expectedRevision: current.revision)
+                                reviewing = true
+                            } catch { message = error.localizedDescription }
+                        }.disabled(noteTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.isEmpty)
+                    }
+                }
+            }
+            if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(kind?.rawValue.capitalized ?? "Intelligence Object")
+        .onAppear { reload() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                _ = try StellaAppLock.sessionTicket()
+                expected = try NRIntelligenceDocument.current()
+                proposed = try NRIntelligenceDocument.decode(url)
+                reviewing = true
+            } catch { message = error.localizedDescription }
+        }
+        .confirmationDialog("Save reviewed intelligence snapshot?", isPresented: $reviewing, titleVisibility: .visible) {
+            Button("Save local snapshot") {
+                do {
+                    guard let proposed else { return }
+                    try NRIntelligenceDocument.save(proposed, expected: expected)
+                    note = ""; noteTitle = ""
+                    message = "Local revision saved and read back."
+                    reload()
+                } catch { message = error.localizedDescription }
+                proposed = nil; expected = nil
+            }
+            Button("Cancel", role: .cancel) { proposed = nil; expected = nil }
+        } message: {
+            if let proposed { Text("Object \(proposed.objectID.uuidString), revision \(proposed.revision), \(proposed.records.count) records. No external writes or execution.") }
+        }
+    }
+
+    private func reload() {
+        do { snapshot = try NRIntelligenceDocument.current() }
+        catch { snapshot = nil; message = "Intelligence snapshot unavailable: \(error.localizedDescription)" }
     }
 }

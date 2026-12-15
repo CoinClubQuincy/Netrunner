@@ -172,6 +172,7 @@ struct NetRunnerRoot: View {
     @State private var showQuickhack = false
     @State private var showQuickhackOff = false
     @State private var showSettings = false
+    @State private var showSharedIntelligence = false
     @State private var showModelSetup = false
     @State private var showObservationRuns = false
     @State private var briefingRunID: UUID?
@@ -213,6 +214,11 @@ struct NetRunnerRoot: View {
     var body: some View {
         rootBody
             .overlay(alignment: .bottom) { NRGoldenStatus() }
+            .sheet(isPresented: $showSharedIntelligence) {
+                NavigationStack {
+                    NRIntelligenceView(kind: mode == .map ? .cyberdeck : .session)
+                }
+            }
             // Greeting items (C6): open one plan in the exact place.
             .onReceive(NotificationCenter.default.publisher(for: .nrOpenPlanPlace)) { note in
                 guard StellaAppLock.shared.unlocked, let id = note.userInfo?["planID"] as? UUID,
@@ -391,6 +397,7 @@ struct NetRunnerRoot: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
+            iconButton("books.vertical", "Shared intelligence records") { showSharedIntelligence = true }
             Menu {
                 ForEach(NRMode.allCases) { m in
                     Button { setMode(m) } label: {
@@ -2313,6 +2320,7 @@ struct NRSettingsView: View {
                     Text("Stella")
                 }
                 Section {
+                    NavigationLink("Intelligence Object") { NRIntelligenceView() }
                     NavigationLink("Model & ARC Setup") { NetRunnerSetupView(engine: engine) }
                     NavigationLink("Accounts & Integrations") { SkillsManagerView(engine: engine, embedded: true) }
                     NavigationLink("Devices & Hardware") { NRDevicesSettings() }
