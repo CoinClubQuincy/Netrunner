@@ -70,15 +70,51 @@ source used. Security validated before any real credential enrollment.
 - ☐ Daemon host (MacGateway task runner surviving app termination), on-disk event store, BGTask + a zero-cost push/local-on-reconnect delivery path. **Needs the Mac build + device.**
 
 ## Standalone test evidence (this environment)
-225 checks across 12 suites, all passing — and the **full `netrunner_preflight.py --swift-tests`
+251 checks across 14 suites, all passing — and the **full `netrunner_preflight.py --swift-tests`
 runs them end-to-end (exit 0)** with the source preflight passing: vault-broker 18,
 gateway-channel 23, ssh 44, acp 25, vault-complete 31, voice 15, transport 6, control 21,
-autonomy 16, mac-unlock 10, vault-store 9, llm-wire 7.
+autonomy 16, mac-unlock 10, vault-store 9, llm-wire 7, posture 14, power-profile 12.
 
 ## Pre-existing preflight blocker — RESOLVED (did not weaken the gate)
 The source-preflight failure (`stella-intelligence-search: registered but exposed by no skill`)
 was resolved by exposing the tool in `Skills/Library/stella-knowledge/SKILL.md` `allowed-tools`
 (its siblings' skill), the legitimate fix. The exposure check itself is unchanged.
+
+## Cross-cutting — Unified interface, Core Stella + IML, Duo-first (not a new pillar)
+- ✔ `Tools/NetRunnerPosture.swift` — posture-driven mode selection (folded→Stella, half→Laptop,
+  unfolded→Multi-Tenant) with debounce + hysteresis + manual override; `.unknown` holds current
+  (fail-safe). Takes an abstract posture signal — does NOT invent hinge APIs. Standalone, 14 checks.
+- ✔ `Tools/NetRunnerPowerProfile.swift` — Performance/Balanced/Efficiency/Pocket/Offline selection
+  from battery/LPM/thermal/network/pocket/interaction, with derived stream caps feeding pillar 6's
+  `ScreenStreamParameters.clamped`. Standalone, 12 checks.
+- ☐ **IML — do NOT implement or redefine here (repository independence doctrine).** Canonical IML
+  is its OWN independent project: `CoinClubQuincy/Contract_Interface_Model_Language` (schemas
+  `iml/1` for HTTP-API-bound interfaces, `ciml/2` for EVM-contract-bound, `@ciml/openapi`; shared
+  declarative model + validator + renderer; currently unreleased/unaudited). NetRunner CONSUMES the
+  applicable IML standard via a **conformant native Swift renderer/adapter** and must not fork or
+  redefine the language; general-purpose language changes are upstreamed to the IML repo through its
+  own review, never invented privately in NetRunner. Security in the NetRunner adapter: validate
+  every document, enforce Authority at every actionable capability boundary, and keep
+  security-sensitive surfaces (biometric/credential/approval) native-trusted — a document can only
+  *request* them, never inline/override. **Cross-repo + Xcode; cannot be done in this repo/sandbox.
+  Do not modify the IML, ARC or Bureauify repositories from here without separately authorized scope.**
+- ☐ Four native navigation surfaces (Stella/Terminal/Cyberdecks/Quickhacks) + secondary drawer
+  (Vault/settings/devices/knowledge); reconcile existing `UI/` screens (NetRunnerRoot, ContentView,
+  Quickhack*) — eliminate duplicates, one design system/tokens/typography/motion. **Native SwiftUI.**
+- ☐ Posture detection source (supported device posture / size-class / layout signals → `DuoPosture`),
+  adaptive layouts, animated transitions preserving sessions/buffers/cursors/scroll. **Native + device.**
+- ☐ Duo-first native integration: Live Activities, App Intents/Shortcuts, Lock Screen/Control Center,
+  physical-button activation, AirPods routing, external keyboard/mouse, drag-and-drop, external display.
+  **Native + device.**
+- ☐ Independent rendering/audio/network/inference/input pipelines; MetricKit/signpost measurement;
+  session continuity + state restoration across posture/orientation/reconnect. **Native + device.**
+- Tests to add in the build: interface-conformance, navigation, accessibility (VoiceOver/Dynamic
+  Type/reduced-motion), state-restoration/lifecycle, memory/energy/thermal, performance acceptance.
+
+## Duo-first performance acceptance targets (measure on the physical Duo — none demonstrated yet)
+Cold launch <1 s · warm restore <300 ms · local interaction <100 ms · fold/unfold transition
+<300 ms · native UI 60 fps (120 where supported) · LAN remote-desktop <60 ms p95 · voice
+interruption <200 ms · host-side continuity 8 h+ · negligible idle draw. All BLOCKED until measured.
 
 ## Cross-cutting device-acceptance gates (from NETRUNNER_ARC.md / A17)
 - Xcode build + signing + install on physical iPhone Duo + Mac + ARC.

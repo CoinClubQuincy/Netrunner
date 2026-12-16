@@ -475,6 +475,27 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Duo-first: posture-driven mode selection (debounce/hysteresis).
+        with tempfile.TemporaryDirectory(prefix="netrunner-posture-tests-") as tmp:
+            binary = Path(tmp) / "posture-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerPosture.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerPostureTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        # Duo-first: energy/thermal operating-profile selection + derived stream caps.
+        with tempfile.TemporaryDirectory(prefix="netrunner-power-tests-") as tmp:
+            binary = Path(tmp) / "power-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerComputerControl.swift"),
+                                     str(root / "Tools/NetRunnerPowerProfile.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerPowerProfileTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
     if args.xcode_build:
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")

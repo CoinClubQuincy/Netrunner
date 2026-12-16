@@ -50,6 +50,8 @@ cpal Tools/NetRunnerVoiceSession.swift
 cpal Tools/NetRunnerRemoteTransport.swift
 cpal Tools/NetRunnerComputerControl.swift
 cpal Tools/NetRunnerAutonomy.swift
+cpal Tools/NetRunnerPosture.swift
+cpal Tools/NetRunnerPowerProfile.swift
 cpal Tools/NetRunnerMacUnlock.swift
 cpal Tools/NetRunnerVaultStore.swift
 cpal Docs/NETRUNNER_NATIVE_BUILD_REGISTER.md
