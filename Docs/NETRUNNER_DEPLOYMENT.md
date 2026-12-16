@@ -81,6 +81,22 @@ Instruments / MetricKit; none is demonstrated yet.
 5. Updates reinstall over the same bundle id, preserving app data; a signing-identity change forces a
    fresh install.
 
+## Existing NetRunner test infrastructure — reconcile BEFORE adding new (for the Mac session)
+Map the 12 required testing areas to what already exists in this repo; extend these, don't duplicate.
+- **(1) Unit** — EXISTS: `Tests/NetRunnerStandalone/*` (14 suites / 251 checks via `netrunner_preflight.py --swift-tests`) + `Tests/Tests/PhoneClawCoreTests/*` XCTest (SkillRouter, GoldenRequests, PromptTokenEstimator, GenerationTransaction, RuntimeSessionTransition, ContextFollowUp, WebFreshness, MacEndpointHealing…).
+- **(2) Integration** — EXISTS: `MacGateway/Tests/PhoneClawGatewayTests/*` (NetRunnerKeyService, PairingVerification, AgentSession, LiveGatewayHTTP, ClaudeCodeProvider, PairOriginPolicy, LiveBuildLoop) + `NetRunnerBuildWorkerTests`.
+- **(3) E2E / (4) UI** — PARTIAL: `UITests/*` XCUIAutomation golden journeys (GoldenJourney1 Stella, 3 Cyberdeck, 3b CardVoice, 4 Quickhack, 6 Greeting, 7 Engineering, PairMac, ScreenTour, DiagnosticAsk, ModelLane, NRJourney) + `Scripts/nr-sim-journeys.sh`. Extend to every critical journey.
+- **(10) Security** — PARTIAL: `.github/workflows/secret-scan.yml`, PairingVerification, and our adversarial standalone suites (mac-unlock, vault, ssh classifier). **(11) Resilience** — PARTIAL: MacEndpointHealing + recovery tests.
+- **MISSING, to add on the Mac**: (5) visual-regression/screenshot compare, (6) posture (folded/half/unfolded + transitions, XCUITest), (7) accessibility audits (VoiceOver/Dynamic Type/contrast/touch targets), (8) performance (Instruments/signposts vs the §6 targets), (9) energy (MetricKit, Low Power Mode), (12) long-duration/leak/8 h+ persistence.
+- CI present: `netrunner-standalone.yml`, `netrunner-desktop.yml`, `netrunner-android.yml`, `pages.yml`, `secret-scan.yml`. Add an Xcode `test`/UI/perf job (xcodebuild test + `xcresulttool` extraction) for the loop.
+
+## Minimal owner authorization + hardware-interaction checklist
+Consolidated, unavoidable owner steps (everything else the Mac session automates):
+1. Stand up / authorize the Xcode-capable Mac Claude session ("Claude Software Operations").
+2. `gh auth login` so the 16 commits can be pushed (branch `feature/stella-reach-20261215`, tip `2df3d04`).
+3. Provide/confirm the signing identity + provisioning for the three bundle ids; plug in and trust the Duo; mount the DDI (or rely on `ios-deploy`).
+4. Owner-assisted device acceptance that can't be automated: physical fold/half-fold/unfold transitions, Face ID / Touch ID prompts, AirPods routing, and any hardware interaction — observe and sign off in the acceptance ledger.
+
 ## Exact installation actions to authorize (NetRunner only)
 A single consolidated request to the owner: run §2 (verify) → §3 (archive) → §4 (sign+validate) →
 §5 (`ios-deploy` install to the Duo) → §6 (device verification). These are the only steps that leave
