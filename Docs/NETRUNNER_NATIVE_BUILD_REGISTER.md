@@ -17,7 +17,8 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 
 ## Pillar 2 — Agent & model connectivity (Happy / ACP)
 - ✔ `Tools/NetRunnerACP.swift` — JSON value model, JSON-RPC 2.0 envelope codec, session state machine, agent descriptor (no credential surface), tool-permission gate (voice never authorizes). Standalone-tested, 25 checks.
-- ☐ Claude Code / Codex / Gemini-CLI / local-LLM (Ollama/llama.cpp/MLX) adapters, process/stdio transport (`Process`/pipes), session attach/resume/stream wiring to the Intelligence Object. **App-target + process spawning; needs Xcode + real agents.**
+- ✔ `Tools/NetRunnerLLMWire.swift` — OpenAI-compatible chat request body + streaming SSE delta parser (chunk-split-safe, role-only/empty deltas ignored, `[DONE]` terminal). The real wire codec for Ollama/llama.cpp/LM-Studio and chat-shaped ACP agents. Standalone-tested, 7 checks.
+- ☐ The thin transport that carries these bytes: `URLSession` to local endpoints, `Process`/pipes stdio spawn of the owner's own `claude`/`codex`/`gemini` installs, MLX in-process; session attach/resume wiring to the Intelligence Object. **App-target + process spawning; needs Xcode + real agents.**
 
 ## Pillar 3 — Vault
 - ✔ `Tools/NetRunnerVaultBroker.swift` — credential-broker core (standalone-tested, commit ca353f9).
@@ -69,10 +70,10 @@ source used. Security validated before any real credential enrollment.
 - ☐ Daemon host (MacGateway task runner surviving app termination), on-disk event store, BGTask + a zero-cost push/local-on-reconnect delivery path. **Needs the Mac build + device.**
 
 ## Standalone test evidence (this environment)
-209 checks across 10 suites, all passing — and the **full `netrunner_preflight.py --swift-tests`
-now runs them end-to-end (exit 0)** with the source preflight passing: vault-broker 18,
+225 checks across 12 suites, all passing — and the **full `netrunner_preflight.py --swift-tests`
+runs them end-to-end (exit 0)** with the source preflight passing: vault-broker 18,
 gateway-channel 23, ssh 44, acp 25, vault-complete 31, voice 15, transport 6, control 21,
-autonomy 16, mac-unlock 10.
+autonomy 16, mac-unlock 10, vault-store 9, llm-wire 7.
 
 ## Pre-existing preflight blocker — RESOLVED (did not weaken the gate)
 The source-preflight failure (`stella-intelligence-search: registered but exposed by no skill`)

@@ -43,6 +43,7 @@ cpal Docs/GATEWAY_CHANNEL.md
 cpal Tools/NetRunnerSSHHosts.swift
 cpal Tools/NetRunnerSSHCommandPolicy.swift
 cpal Tools/NetRunnerACP.swift
+cpal Tools/NetRunnerLLMWire.swift
 cpal Tools/NetRunnerTOTP.swift
 cpal Tools/NetRunnerVaultCrypto.swift
 cpal Tools/NetRunnerVoiceSession.swift
