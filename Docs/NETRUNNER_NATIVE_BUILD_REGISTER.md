@@ -40,21 +40,43 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ✔ `Tools/NetRunnerComputerControl.swift` — action gate (observe free / input needs an active grant / high-risk always explicit; observation never authorizes), owner-takeover state machine (manual halts AI immediately and absolutely), adaptive stream-parameter clamping. Standalone-tested, 21 checks.
 - ☐ ScreenCaptureKit capture, VideoToolbox HEVC encode/decode, Metal render, CGEvent input injection, accessibility-tree observation, the Freefall (MIT) / Open-Computer-Use (Apache-2.0) operator behind the provider abstraction. **Needs macOS/iOS frameworks + device.** Media transport rides `NetRunnerMediaChannel` (pillar 5).
 
+## Pillar 1b — Yosei-parity remote wake / login / biometric unlock (part of remote-desktop + Vault)
+Independent implementation of Yosei's *documented* behavior (help + releases); no proprietary
+source used. Security validated before any real credential enrollment.
+- ✔ `Tools/NetRunnerMacUnlock.swift` — biometric-authorized unlock protocol: enrollment splits
+  the credential (encrypted blob on Mac) from the decryption authority (biometric-gated phone
+  key); authorizations are host-bound (AAD), time-boxed and single-use; Stella never receives
+  the password or key. Adversarial standalone suite, 10 checks (replay, device theft, revoked
+  device, wrong host, expiry, MITM/wrong-session, tamper, credential/authority separation).
+- ☐ LocalAuthentication / `LAContext` biometric prompt (Face ID / Touch ID). **Native + device.**
+- ☐ Secure Enclave / `SecAccessControl(.biometryCurrentSet)` custody of the phone key, excluded
+  from sync/backup; biometric-enrollment change invalidates it. **Native + device.**
+- ☐ State detection: locked / sleeping / logged-out / unreachable / FileVault-preboot. **Native.**
+- ☐ Wake-for-Network-Access (local), configurable keep-awake, closed-lid operation, opt-in
+  off-network unlock over Tailscale. **Mac power management; needs the Mac build + device.**
+- ☐ Logged-out recovery via authenticated macOS Screen Sharing over encrypted transport, then
+  handover to the native NetRunner remote desktop. **Native + device.**
+- ☐ Physical-display privacy mode; auto-lock on session end / unexpected disconnect per owner
+  policy; MacGateway lifecycle supervision + crash recovery + reconnection. **Native + device.**
+- ☐ Wire the protocol's session key to the HPKE GatewayChannel session (depends on pillar 5
+  transport migration). Never use automatic login; never disable FileVault/SIP/OS auth.
+- Physical acceptance: enroll a throwaway account first; prove replay/theft/revocation/enrollment
+  -change refusals on real hardware before enrolling a real credential + owner authorization.
+
 ## Pillar 7 — Persistent autonomy + notifications
 - ✔ `Tools/NetRunnerAutonomy.swift` — event-sourced host task ledger: validated transitions, approval pause/resume, idempotent terminal states + secret-free receipts, restart recovery (mid-run → interrupted/resumable), transition-derived notifications. Device-agnostic (no connectivity input). Standalone-tested, 16 checks.
 - ☐ Daemon host (MacGateway task runner surviving app termination), on-disk event store, BGTask + a zero-cost push/local-on-reconnect delivery path. **Needs the Mac build + device.**
 
 ## Standalone test evidence (this environment)
-199 checks across 9 suites, all passing (direct `swiftc` compile + run, the same compiles the
-preflight `--swift-tests` blocks invoke): vault-broker 18, gateway-channel 23, ssh 44, acp 25,
-vault-complete 31, voice 15, transport 6, control 21, autonomy 16.
+209 checks across 10 suites, all passing — and the **full `netrunner_preflight.py --swift-tests`
+now runs them end-to-end (exit 0)** with the source preflight passing: vault-broker 18,
+gateway-channel 23, ssh 44, acp 25, vault-complete 31, voice 15, transport 6, control 21,
+autonomy 16, mac-unlock 10.
 
-## Known pre-existing baseline blocker (NOT introduced by this work)
-`Scripts/netrunner_preflight.py` source-preflight fails before `--swift-tests` runs:
-`stella-intelligence-search: registered but exposed by no skill (StellaKnowledge.swift)`. This
-check and `Tools/StellaKnowledge.swift` both predate this branch and were never touched here; it
-gates the swift-test wrapper on the baseline too. Resolve separately (owner / NetRunner session);
-our suites are verified by direct compile above meanwhile.
+## Pre-existing preflight blocker — RESOLVED (did not weaken the gate)
+The source-preflight failure (`stella-intelligence-search: registered but exposed by no skill`)
+was resolved by exposing the tool in `Skills/Library/stella-knowledge/SKILL.md` `allowed-tools`
+(its siblings' skill), the legitimate fix. The exposure check itself is unchanged.
 
 ## Cross-cutting device-acceptance gates (from NETRUNNER_ARC.md / A17)
 - Xcode build + signing + install on physical iPhone Duo + Mac + ARC.
