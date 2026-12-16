@@ -297,6 +297,12 @@
 		ICONASSETS0000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ICONASSETS0000000000001 /* Assets.xcassets */; };
 		LANBINDING0000000000001 /* LANBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = LANBINDING0000000000101 /* LANBinding.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
+		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
+		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
+		10CE0AEEC8AA474A83ABF619 /* NetRunnerTOTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 868F9CE6C2CE404EAA6D358C /* NetRunnerTOTP.swift */; };
+		97BF1634FFAC4987ADF85B61 /* NetRunnerVaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8076EAA8CAED47DDBAEC655A /* NetRunnerVaultStore.swift */; };
+		0E587B6A97DE4EE78AFFE8D3 /* GatewayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E73E667A744ED88A6B819 /* GatewayClient.swift */; };
+		8CD964AB270444A38DA27921 /* GatewayChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D6CDFC23DB4A1FB2B8D833 /* GatewayChannel.swift */; };
 		F23E8F6FC7E947ED8AB909F6 /* NetRunnerVaultBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D762F728BBAE4B18AF5711CD /* NetRunnerVaultBroker.swift */; };
 		F03210E378EA4EB1B58E0F4D /* NetRunnerPowerProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974C1D7FC8444082B7F71A60 /* NetRunnerPowerProfile.swift */; };
 		DBD70D607013438AACEA0826 /* NetRunnerComputerControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590F86C3CACA4864BDEC034A /* NetRunnerComputerControl.swift */; };
@@ -596,6 +602,12 @@
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		LANBINDING0000000000101 /* LANBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANBinding.swift; path = LLM/Backends/Remote/LANBinding.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
+		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
+		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
+		868F9CE6C2CE404EAA6D358C /* NetRunnerTOTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerTOTP.swift; path = Tools/NetRunnerTOTP.swift; sourceTree = SOURCE_ROOT; };
+		8076EAA8CAED47DDBAEC655A /* NetRunnerVaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerVaultStore.swift; path = Tools/NetRunnerVaultStore.swift; sourceTree = SOURCE_ROOT; };
+		AD5E73E667A744ED88A6B819 /* GatewayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GatewayClient.swift; path = LLM/Backends/Remote/GatewayClient.swift; sourceTree = SOURCE_ROOT; };
+		94D6CDFC23DB4A1FB2B8D833 /* GatewayChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GatewayChannel.swift; path = LLM/Backends/Remote/GatewayChannel.swift; sourceTree = SOURCE_ROOT; };
 		D762F728BBAE4B18AF5711CD /* NetRunnerVaultBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerVaultBroker.swift; path = Tools/NetRunnerVaultBroker.swift; sourceTree = SOURCE_ROOT; };
 		974C1D7FC8444082B7F71A60 /* NetRunnerPowerProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerPowerProfile.swift; path = Tools/NetRunnerPowerProfile.swift; sourceTree = SOURCE_ROOT; };
 		590F86C3CACA4864BDEC034A /* NetRunnerComputerControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerComputerControl.swift; path = Tools/NetRunnerComputerControl.swift; sourceTree = SOURCE_ROOT; };
@@ -1148,6 +1160,12 @@
 				LANDISCOVERY00000000101 /* LANDiscovery.swift */,
 				LANBINDING0000000000101 /* LANBinding.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
+				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
+				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
+				868F9CE6C2CE404EAA6D358C /* NetRunnerTOTP.swift */,
+				8076EAA8CAED47DDBAEC655A /* NetRunnerVaultStore.swift */,
+				AD5E73E667A744ED88A6B819 /* GatewayClient.swift */,
+				94D6CDFC23DB4A1FB2B8D833 /* GatewayChannel.swift */,
 				D762F728BBAE4B18AF5711CD /* NetRunnerVaultBroker.swift */,
 				974C1D7FC8444082B7F71A60 /* NetRunnerPowerProfile.swift */,
 				590F86C3CACA4864BDEC034A /* NetRunnerComputerControl.swift */,
@@ -1633,6 +1651,12 @@
 				LANDISCOVERY00000000001 /* LANDiscovery.swift in Sources */,
 				LANBINDING0000000000001 /* LANBinding.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
+				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
+				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,
+				10CE0AEEC8AA474A83ABF619 /* NetRunnerTOTP.swift in Sources */,
+				97BF1634FFAC4987ADF85B61 /* NetRunnerVaultStore.swift in Sources */,
+				0E587B6A97DE4EE78AFFE8D3 /* GatewayClient.swift in Sources */,
+				8CD964AB270444A38DA27921 /* GatewayChannel.swift in Sources */,
 				F23E8F6FC7E947ED8AB909F6 /* NetRunnerVaultBroker.swift in Sources */,
 				F03210E378EA4EB1B58E0F4D /* NetRunnerPowerProfile.swift in Sources */,
 				DBD70D607013438AACEA0826 /* NetRunnerComputerControl.swift in Sources */,
