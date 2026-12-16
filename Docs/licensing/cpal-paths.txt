@@ -56,6 +56,7 @@ cpal Tools/NetRunnerMacUnlock.swift
 cpal Tools/NetRunnerVaultStore.swift
 cpal Docs/NETRUNNER_NATIVE_BUILD_REGISTER.md
 cpal Docs/NETRUNNER_TRANSPORT_INTEGRATION.md
+cpal Docs/NETRUNNER_DEPLOYMENT.md
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift
 cpal Agent/Engine/InterruptedReply.swift
