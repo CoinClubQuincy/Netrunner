@@ -297,6 +297,8 @@
 		ICONASSETS0000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ICONASSETS0000000000001 /* Assets.xcassets */; };
 		LANBINDING0000000000001 /* LANBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = LANBINDING0000000000101 /* LANBinding.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
+		952584BC323945DE8B1C51F6 /* NetRunnerACP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 867EAA0AC7264CB1A4A77738 /* NetRunnerACP.swift */; };
+		F00B9F2B3A0A41EDABCC600B /* NetRunnerLLMWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4631D16ECC14075AEB47F61 /* NetRunnerLLMWire.swift */; };
 		MACENDHEAL0000000000001 /* MacEndpointHealing.swift in Sources */ = {isa = PBXBuildFile; fileRef = MACENDHEAL0000000000101 /* MacEndpointHealing.swift */; };
 		LANDISCOVERY00000000001 /* LANDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = LANDISCOVERY00000000101 /* LANDiscovery.swift */; };
 		LLBUILD000000000000000003 /* LiveLandAgentResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000003 /* LiveLandAgentResult.swift */; };
@@ -585,6 +587,8 @@
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		LANBINDING0000000000101 /* LANBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANBinding.swift; path = LLM/Backends/Remote/LANBinding.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
+		867EAA0AC7264CB1A4A77738 /* NetRunnerACP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerACP.swift; path = Tools/NetRunnerACP.swift; sourceTree = SOURCE_ROOT; };
+		E4631D16ECC14075AEB47F61 /* NetRunnerLLMWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerLLMWire.swift; path = Tools/NetRunnerLLMWire.swift; sourceTree = SOURCE_ROOT; };
 		MACENDHEAL0000000000101 /* MacEndpointHealing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MacEndpointHealing.swift; path = LLM/Backends/Remote/MacEndpointHealing.swift; sourceTree = SOURCE_ROOT; };
 		LANDISCOVERY00000000101 /* LANDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANDiscovery.swift; path = LLM/Backends/Remote/LANDiscovery.swift; sourceTree = SOURCE_ROOT; };
 		LLREF000000000000000003 /* LiveLandAgentResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandAgentResult.swift; path = LiveLand/Runtime/LiveLandAgentResult.swift; sourceTree = SOURCE_ROOT; };
@@ -1126,6 +1130,8 @@
 				LANDISCOVERY00000000101 /* LANDiscovery.swift */,
 				LANBINDING0000000000101 /* LANBinding.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
+				867EAA0AC7264CB1A4A77738 /* NetRunnerACP.swift */,
+				E4631D16ECC14075AEB47F61 /* NetRunnerLLMWire.swift */,
 				MACENDHEAL0000000000101 /* MacEndpointHealing.swift */,
 				RMVIEW00000000000101 /* RemoteMacSettingsView.swift */,
 			);
@@ -1600,6 +1606,8 @@
 				LANDISCOVERY00000000001 /* LANDiscovery.swift in Sources */,
 				LANBINDING0000000000001 /* LANBinding.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
+				952584BC323945DE8B1C51F6 /* NetRunnerACP.swift in Sources */,
+				F00B9F2B3A0A41EDABCC600B /* NetRunnerLLMWire.swift in Sources */,
 				MACENDHEAL0000000000001 /* MacEndpointHealing.swift in Sources */,
 				RMVIEW00000000000001 /* RemoteMacSettingsView.swift in Sources */,
 				DISPATCHER000000000001 /* BackendDispatcher.swift in Sources */,
