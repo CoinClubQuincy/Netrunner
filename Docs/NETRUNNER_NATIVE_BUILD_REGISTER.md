@@ -23,7 +23,8 @@ Legend: ⧗ written, unverified · ☐ not yet written · ✔ verified (standalo
 - ✔ `Tools/NetRunnerVaultBroker.swift` — credential-broker core (standalone-tested, commit ca353f9).
 - ✔ `Tools/NetRunnerTOTP.swift` — RFC 4226 HOTP / RFC 6238 TOTP (CryptoKit), validated against the RFC test vectors; `NetRunnerTOTPOperator` returns only the code to the broker.
 - ✔ `Tools/NetRunnerVaultCrypto.swift` — HKDF per-compartment key derivation + AES-256-GCM seal/open; personal/bureauify/xdc proven cryptographically isolated (standalone-tested, 31 checks).
-- ☐ NetRunnerKeyService-backed `VaultSecretSource` providing the HKDF **root** from Secure Enclave / Keychain hardware backing; AutoFill/passkey credential-provider extension; KDBX import/export. **Needs Xcode + entitlements + device.**
+- ✔ `Tools/NetRunnerVaultStore.swift` — persistent encrypted-at-rest store (sealed records on disk via the compartment crypto), conforms to `VaultSecretSource`; metadata-only listing, cross-compartment refusal, plaintext-never-on-disk, broker-through-store path. Standalone-tested, 9 checks (temp file).
+- ☐ NetRunnerKeyService supplying the store's HKDF **root** from Secure Enclave / Keychain hardware backing; AutoFill/passkey credential-provider extension; KDBX import/export. **Needs Xcode + entitlements + device.**
 
 ## Pillar 4 — Stella Live (voice)
 - ✔ `Tools/NetRunnerVoiceSession.swift` — full-duplex session state machine: activation-gated wake listening, end-of-turn, barge-in interrupt, voice-never-authenticates invariant. Standalone-tested, 15 checks.

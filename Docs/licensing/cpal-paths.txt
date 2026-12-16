@@ -50,6 +50,7 @@ cpal Tools/NetRunnerRemoteTransport.swift
 cpal Tools/NetRunnerComputerControl.swift
 cpal Tools/NetRunnerAutonomy.swift
 cpal Tools/NetRunnerMacUnlock.swift
+cpal Tools/NetRunnerVaultStore.swift
 cpal Docs/NETRUNNER_NATIVE_BUILD_REGISTER.md
 cpal Docs/NETRUNNER_TRANSPORT_INTEGRATION.md
 cpal Agent/Engine/GoldenProbe.swift
