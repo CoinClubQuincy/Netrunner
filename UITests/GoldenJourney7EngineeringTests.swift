@@ -360,6 +360,16 @@ final class NRSmokeJourneyTests: NRJourney {
         step("iml governed execution passed")
     }
 
+    /// Pillar journey (Device Awareness): posture-driven mode selection (debounce/hysteresis/
+    /// override) and energy/thermal operating-profile selection with monotonic stream-cap clamping.
+    func testDeviceAwareness() throws {
+        launch(["-NRDeviceSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "DEVICE PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "posture mode selection + power-profile/stream-cap logic verified")
+        step("device awareness passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

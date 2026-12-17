@@ -138,6 +138,12 @@ final class LockTerminalProbe: ObservableObject {
                                       label: "IML EXEC", value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRDeviceSelfTest") {
+            let outcome = NetRunnerDeviceAwarenessSelfTest.run()
+            result.append(.init(id: "device",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "DEVICE", value: outcome.summary))
+        }
         #endif
 
         lines = result
