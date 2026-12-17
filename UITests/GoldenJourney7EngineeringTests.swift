@@ -178,4 +178,15 @@ final class NRSmokeJourneyTests: NRJourney {
                       "the NETRUNNER lock terminal rendered with its Authenticate control")
         step("lock terminal rendered")
     }
+
+    /// Reaches the actual functional UI, green-able on a constrained host: -NRAutoUnlock makes the
+    /// app unlock itself ~0.8s after launch (no UI tap), landing in Stella's main interface. Assert
+    /// the mic is present -- no under-load UI interaction, which is what starves the 8GB Mac on the
+    /// tap-to-unlock path. Exercises the lock -> unlocked -> Stella shell journey.
+    func testAutoUnlockReachesStellaInterface() throws {
+        launch(["-NRAutoUnlock", "YES"])   // + default -NRTestUnlock YES
+        XCTAssertTrue(mic.waitForExistence(timeout: 50),
+                      "Stella's main interface (mic) is reachable after auto-unlock")
+        step("stella interface reached")
+    }
 }
