@@ -186,6 +186,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "JCS", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRTOTPSelfTest") {
+            let outcome = NetRunnerTOTPSelfTest.run()
+            result.append(.init(id: "totp",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "TOTP", value: outcome.summary))
+        }
         #endif
 
         lines = result

@@ -445,6 +445,16 @@ final class NRSmokeJourneyTests: NRJourney {
         step("iml canonicalization passed")
     }
 
+    /// Pillar journey (Vault TOTP/HOTP): the one-time-code generator matches the published
+    /// RFC 4226 and RFC 6238 standards test vectors (SHA-1/256/512) and RFC 4648 base32 decode.
+    func testVaultTOTP() throws {
+        launch(["-NRTOTPSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "TOTP ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "TOTP line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("vault TOTP passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
