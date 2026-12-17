@@ -152,6 +152,8 @@ final class SealedChannelService: @unchecked Sendable {
     // Reach screen stream: the Mac's display/thermal caps. A device's requested profile is clamped
     // to these; the Mac never upscales beyond them. Injectable for tests.
     private let screenCaps: ScreenStreamParameters.Caps
+    // ACP: the local agent host (spawns the owner's agent CLI). nil = no agent configured (503).
+    private let acpHost: ACPAgentHost?
 
     init(macID: String,
          providers: [GatewayProvider],
@@ -163,7 +165,8 @@ final class SealedChannelService: @unchecked Sendable {
          unlockActuator: MacUnlockActuator? = nil,
          controlActuator: ReachControlActuator? = nil,
          controlApprove: (@Sendable (_ name: String) async -> Bool)? = nil,
-         screenCaps: ScreenStreamParameters.Caps = .init(maxFps: 30, maxBitrateKbps: 8000, maxDimension: 1920)) {
+         screenCaps: ScreenStreamParameters.Caps = .init(maxFps: 30, maxBitrateKbps: 8000, maxDimension: 1920),
+         acpHost: ACPAgentHost? = nil) {
         self.macID = macID
         self.providers = providers
         self.defaultProviderID = defaultProviderID
@@ -175,6 +178,7 @@ final class SealedChannelService: @unchecked Sendable {
         self.controlActuator = controlActuator ?? UnavailableReachActuator()
         self.controlApprove = controlApprove
         self.screenCaps = screenCaps
+        self.acpHost = acpHost
     }
 
     var macPublicKeyEncoded: String { GatewayChannel.encode(macKey.publicKey) }
@@ -383,6 +387,37 @@ final class SealedChannelService: @unchecked Sendable {
 
         case ("POST", "/v1/screen/stop"):
             try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/acp/prompt"):
+            // Run one ACP turn on the local agent. Fail closed if no agent host is configured.
+            guard let host = acpHost else { try jsonReply(503, ["error": "no_agent_host"]); return }
+            let body = (env.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+            guard let text = body["text"] as? String, !text.isEmpty else {
+                try jsonReply(400, ["error": "missing text"]); return
+            }
+            let viaVoice = (body["via_voice"] as? Bool) ?? false
+            do {
+                // A single sealed request has no back-channel to authorize a consequential tool, so
+                // the client denies them (fail closed); non-consequential tools are gate-allowed.
+                let client = ACPClient(descriptor: host.descriptor, transport: try host.openChannel(),
+                                       authorize: { _, _ in false })
+                var acp = ACPSession(id: UUID().uuidString)
+                try await client.initialize(&acp)
+                let result = try await client.prompt(text, session: &acp, id: 1, viaVoice: viaVoice)
+                try await client.end(&acp)
+                try jsonReply(200, ["text": result.string("text") ?? "", "agent": host.descriptor.id])
+            } catch let e as ACPClientError {
+                switch e {
+                case .agentError(let code, let message):
+                    try jsonReply(502, ["error": "agent_error", "code": code, "detail": message])
+                case .transportClosed:
+                    try jsonReply(502, ["error": "agent_closed"])
+                case .protocolViolation(let detail):
+                    try jsonReply(502, ["error": "protocol", "detail": detail])
+                }
+            } catch {
+                try jsonReply(503, ["error": "agent_unavailable"])
+            }
 
         case ("POST", "/v1/control/input"):
             guard let body = env.body, let event = ReachControlWire.decode(body) else {
