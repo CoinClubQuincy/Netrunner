@@ -257,6 +257,56 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Cyberdeck opened")
     }
 
+    /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
+    /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
+    /// and assert its setup view rendered. Live remote control still needs a paired Mac.
+    func testOpensComputerModelConnection() throws {
+        launch(["-NRAutoUnlock", "YES"])
+        let computer = app.buttons["Model on your computer"]
+        XCTAssertTrue(computer.waitForExistence(timeout: 50), "the computer (Mac gateway / Reach) connection entry is present")
+        computer.tap()
+        XCTAssertTrue(app.navigationBars["Model on your computer"].waitForExistence(timeout: 30),
+                      "the computer-connection (Reach gateway) setup opened")
+        step("computer / Reach gateway connection opened")
+    }
+
+    /// Pillar journey (Vault / authentication): enter the main interface, open the navigation
+    /// drawer, open Settings, and open Privacy & Security — the app-lock (Vault/Face ID) surface.
+    func testOpensVaultPrivacySecurity() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present")
+        settings.tap()
+        let priv = app.buttons["Privacy & Security"]
+        XCTAssertTrue(priv.waitForExistence(timeout: 30), "Settings opened with Privacy & Security")
+        priv.tap()
+        XCTAssertTrue(app.navigationBars["Privacy & Security"].waitForExistence(timeout: 30),
+                      "the Vault / app-lock settings opened")
+        XCTAssertTrue(app.buttons["Lock now"].waitForExistence(timeout: 10), "the app-lock control is present")
+        step("Vault / Privacy & Security opened")
+    }
+
+    /// Pillar journey (Autonomy ledger / session persistence): enter the main interface, open
+    /// Settings, and open the Operations Journal — the autonomy/decision ledger surface.
+    func testOpensOperationsJournal() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present")
+        settings.tap()
+        let journal = app.buttons["Operations Journal"]
+        XCTAssertTrue(journal.waitForExistence(timeout: 30), "Settings opened with Operations Journal")
+        journal.tap()
+        XCTAssertTrue(app.navigationBars["Operations Journal"].waitForExistence(timeout: 30),
+                      "the autonomy ledger (Operations Journal) opened")
+        step("Operations Journal (autonomy ledger) opened")
+    }
+
     /// Pillar journey (Quickhacks): enable Quickhacks, enter the main interface, open "Switch
     /// screen", choose Quickhacks, and assert the Quickhacks tool list rendered.
     func testOpensQuickhacks() throws {
