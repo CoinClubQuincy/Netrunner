@@ -198,6 +198,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "LEDGER", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRRemoteModelSelfTest") {
+            let outcome = NetRunnerRemoteModelSelfTest.run()
+            result.append(.init(id: "remote",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "REMOTE", value: outcome.summary))
+        }
         #endif
 
         lines = result

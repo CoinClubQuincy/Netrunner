@@ -466,6 +466,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("autonomy ledger recovery passed")
     }
 
+    /// Pillar journey (remote model / Luna GPT-5.6 subscription lane, device-side core): the
+    /// remote-model routing contract (remote::mac::model -> remote endpoint), fail-closed
+    /// routability of malformed ids, the Codex display mapping, and sealed-only transport (no
+    /// plaintext/token fallback off-device). The live call to a paired Mac is endpoint acceptance.
+    func testRemoteModelLane() throws {
+        launch(["-NRRemoteModelSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "REMOTE ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "remote model line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("remote model lane passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
