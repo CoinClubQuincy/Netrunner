@@ -151,6 +151,15 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         guard let mac = Self.pairedMac(id: session.macID) else { throw StellaDeviceError.unavailable }
         // The paired address may be stale after a network change; find the Mac again first.
         let base = await LANConnectionManager().liveRoot(for: mac.binding)?.appendingPathComponent("v1") ?? mac.base
+        // Pillar 5: prefer the HPKE-sealed channel when this Mac is sealed-paired. Fail-closed —
+        // expired sealed credentials refuse rather than downgrade to the Bearer-token path.
+        let sessionMacID = session.macID
+        let sealedCreds = GatewayCredentialVault.load(macID: sessionMacID)
+        let sealedRoot = (base.lastPathComponent == "v1") ? base.deletingLastPathComponent() : base
+        if let sc = sealedCreds {
+            let decision = NetRunnerRemoteTransport.decide(sealedChannelReady: !sc.expired, credentialsExpired: sc.expired)
+            guard case .useSealed = decision else { throw StellaDeviceError.unavailable }
+        }
         try StellaAppLock.validateTicket(ticket)
         guard !NetRunnerNetworkPolicy.isolated, Self.pairedMac(id: session.macID)?.token == mac.token else { throw StellaDeviceError.unavailable }
         guard !running.contains(sessionID), running.count < 4 else { throw StellaDeviceError.busy }
@@ -160,7 +169,9 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer " + mac.token, forHTTPHeaderField: "Authorization")
         // Choose the agent by the mode this turn needs. None that can be held to it: nothing is sent.
-        let offers = await Self.agentOffers(base: base, token: mac.token)
+        let offers: [NetRunnerAgentOffer]?
+        if let sc = sealedCreds { offers = await Self.agentOffersSealed(root: sealedRoot, creds: sc) }
+        else { offers = await Self.agentOffers(base: base, token: mac.token) }
         // Discovery suspended this task. Revalidate the exact session and authority
         // before recording the turn or handing any user content to the gateway.
         try Task.checkCancellation()
@@ -200,26 +211,20 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         // the caller is a Cyberdeck run rather than `dispatch`.
         let stream = Task<String, Error> { [weak self] in
             var reply = ""
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200 else {
-                if code == 401 || code == 403 {
-                    self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
-                    throw StellaDeviceError.unavailable
-                }
-                self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
-                throw StellaDeviceError.unavailable
-            }
             var pending = ""
             var completion = StellaStreamCompletion()
             var lastUpdate = ContinuousClock.now
             var lastCheckpoint = ContinuousClock.now
             defer { if !pending.isEmpty { self?.extendLast(sessionID, pending) } }
-            for try await line in bytes.lines {
+            // Shared SSE parsing for both transports. Returns true when the stream is complete.
+            @MainActor func process(_ line: String) throws -> Bool {
                 try Task.checkCancellation()
                 try StellaAppLock.validateTicket(ticket)
                 guard !NetRunnerNetworkPolicy.isolated else { throw StellaDeviceError.cancelled }
-                if completion.accept(line) { break }
+                if sealedCreds != nil {
+                    guard GatewayCredentialVault.load(macID: sessionMacID) != nil else { throw StellaDeviceError.unavailable }
+                }
+                if completion.accept(line) { return true }
                 if let d = NetRunnerSSE.delta(line) {
                     guard reply.utf8.count + d.utf8.count <= 512 * 1024 else { throw StellaContinuityError.capacity }
                     reply += d; pending += d
@@ -228,6 +233,40 @@ final class NetRunnerAgentSessionStore: ObservableObject {
                         self?.extendLast(sessionID, pending); pending = ""; lastUpdate = now
                         if lastCheckpoint.duration(to: now) >= .seconds(2) { self?.save(); lastCheckpoint = now }
                     }
+                }
+                return false
+            }
+            if let sc = sealedCreds {
+                // Pillar 5: stream over the HPKE-sealed channel. Fail-closed — no token downgrade.
+                do {
+                    outer: for try await frame in GatewayClient(root: sealedRoot, credentials: sc)
+                        .stream("POST", "/v1/chat/completions", body: request.httpBody ?? Data(), timeout: 900) {
+                        let text = String(decoding: frame, as: UTF8.self)
+                        for raw in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+                            if try process(String(raw)) { break outer }
+                        }
+                    }
+                } catch let e as GatewayClientError {
+                    if case .rejected(let code, _) = e, code == 401 || code == 403 || code == 426 {
+                        self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                    } else {
+                        self?.extendLast(sessionID, "[Mac gateway error: \(e.localizedDescription)]")
+                    }
+                    throw StellaDeviceError.unavailable
+                }
+            } else {
+                let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else {
+                    if code == 401 || code == 403 {
+                        self?.extendLast(sessionID, "[The Mac no longer accepts this phone. Pair again in Settings › Intelligence & Models › Connect to a Mac.]")
+                        throw StellaDeviceError.unavailable
+                    }
+                    self?.extendLast(sessionID, "[Mac gateway returned HTTP \(code)]")
+                    throw StellaDeviceError.unavailable
+                }
+                for try await line in bytes.lines {
+                    if try process(line) { break }
                 }
             }
             try Task.checkCancellation()
@@ -263,6 +302,15 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         guard let (data, response) = try? await URLSession.shared.data(for: req),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let offers = NetRunnerAgentRoster.offers(fromModelsJSON: data)
+        return offers.isEmpty ? nil : offers
+    }
+
+    /// Pillar 5: the same governed-agent discovery over the HPKE-sealed channel.
+    /// Missing discovery is never permission to send content to a fallback model.
+    static func agentOffersSealed(root: URL, creds: GatewayCredentials) async -> [NetRunnerAgentOffer]? {
+        guard let resp = try? await GatewayClient(root: root, credentials: creds).send("GET", "/v1/models"),
+              resp.status == 200 else { return nil }
+        let offers = NetRunnerAgentRoster.offers(fromModelsJSON: resp.body)
         return offers.isEmpty ? nil : offers
     }
 
