@@ -170,6 +170,9 @@ final class MacGateway {
     private var listener: NWListener?
     private let lock = NSLock()
     private var paired: [PairedDevice]
+    /// Lazily-created on first sealed/pair request so the legacy token path (and its tests) never
+    /// touch the Mac identity key. Pillar-5 sealed transport; see SealedGateway.swift.
+    private var _sealed: SealedChannelService?
 
     init(
         port: UInt16, macID: String, name: String,
@@ -280,6 +283,11 @@ final class MacGateway {
             sendJSON(conn, 200, "{\"token\":\"\(token)\"}")
             return
         }
+        // Sealed (HPKE) pillar-5 endpoints: these authenticate via the sealed envelope itself
+        // (pairing commitment / per-device key), not a Bearer token, so they precede the gate.
+        if req.method == "POST", req.path == "/pair/start" { await handlePairStart(req, conn); return }
+        if req.method == "POST", req.path == "/pair/finish" { await handlePairFinish(req, conn); return }
+        if req.method == "POST", req.path == "/v1/sealed" { await handleSealed(req, conn); return }
         // /v1/* 要 Bearer 鉴权
         guard isAuthorized(req) else { sendStatus(conn, 401, "Unauthorized"); return }
         switch (req.method, req.path) {
@@ -386,7 +394,99 @@ final class MacGateway {
         return (defaultProviderID, requested)
     }
 
+    // MARK: - Sealed (HPKE) transport — pillar 5
+
+    private func sealedService() -> SealedChannelService {
+        lock.lock(); defer { lock.unlock() }
+        if let s = _sealed { return s }
+        let cap = onPairRequest
+        let approve: (@Sendable (String, String) async -> Bool)? = cap.map { cb in
+            { @Sendable name, code in await cb("\(name) — pairing code \(code)") }
+        }
+        let s = SealedChannelService(macID: macID, providers: providers,
+                                     defaultProviderID: defaultProviderID, approve: approve)
+        _sealed = s
+        return s
+    }
+
+    private func handlePairStart(_ req: GatewayHTTPRequest, _ conn: NWConnection) async {
+        guard isAllowedPairOrigin(req) else { sendStatus(conn, 403, "Pairing origin denied"); return }
+        guard let obj = jsonObject(req.body),
+              let name = obj["name"] as? String,
+              let commitment = obj["commitment"] as? String, !commitment.isEmpty else {
+            sendStatus(conn, 400, "Missing name or commitment"); return
+        }
+        let svc = sealedService()
+        let (pairingID, macNonce) = svc.startPairing(name: name, commitment: commitment)
+        sendJSON(conn, 200, gatewayJSONString([
+            "pairing_id": pairingID, "mac_id": macID,
+            "mac_public_key": svc.macPublicKeyEncoded, "mac_nonce": macNonce,
+        ]))
+    }
+
+    private func handlePairFinish(_ req: GatewayHTTPRequest, _ conn: NWConnection) async {
+        guard isAllowedPairOrigin(req) else { sendStatus(conn, 403, "Pairing origin denied"); return }
+        guard let obj = jsonObject(req.body),
+              let pairingID = obj["pairing_id"] as? String,
+              let deviceKey = obj["device_public_key"] as? String,
+              let deviceNonce = obj["device_nonce"] as? String else {
+            sendStatus(conn, 400, "Missing pairing fields"); return
+        }
+        do {
+            let (deviceID, expiresAt) = try await sealedService().finishPairing(
+                pairingID: pairingID, devicePublicKeyB64: deviceKey, deviceNonceB64: deviceNonce)
+            onPairedChanged?()
+            sendJSON(conn, 200, gatewayJSONString(["device_id": deviceID, "expires_at": expiresAt.timeIntervalSince1970]))
+        } catch let e as SealedChannelService.ServiceError {
+            switch e {
+            case .declined: sendStatus(conn, 403, "Pairing denied")
+            case .unknownPairing: sendStatus(conn, 410, "Pairing expired")
+            default: sendStatus(conn, 400, "Pairing verification failed")
+            }
+        } catch {
+            sendStatus(conn, 400, "Pairing verification failed")
+        }
+    }
+
+    private func handleSealed(_ req: GatewayHTTPRequest, _ conn: NWConnection) async {
+        guard let deviceID = req.headers["x-netrunner-device"], !deviceID.isEmpty else {
+            sendStatus(conn, 401, "Unknown device"); return
+        }
+        let svc = sealedService()
+        let opened: GatewayChannel.Opened
+        let record: SealedDeviceRecord
+        do {
+            (opened, record) = try svc.open(deviceID: deviceID, wire: req.body)
+        } catch let e as SealedChannelService.ServiceError {
+            switch e {
+            case .credentialsExpired: sendStatus(conn, 426, "Re-pair required")
+            case .unknownDevice, .notAuthenticated: sendStatus(conn, 401, "Unauthorized")
+            default: sendStatus(conn, 400, "Bad sealed request")
+            }
+            return
+        } catch {
+            sendStatus(conn, 400, "Bad sealed request"); return
+        }
+        // Frames are the HTTP body: open head, stream sealed frames in order, close.
+        sendChunk(conn, "HTTP/1.1 200 OK\r\nContent-Type: \(GatewayChannel.framedContentType)\r\nConnection: close\r\n\r\n")
+        do {
+            try await svc.respond(to: opened, record: record) { [weak self] frame in self?.sendData(conn, frame) }
+        } catch {
+            print("[gateway] sealed respond error: \(error)")
+        }
+        finish(conn)
+    }
+
+    private func jsonObject(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     // MARK: - 发送 helpers
+
+    private func sendData(_ conn: NWConnection, _ data: Data) {
+        conn.send(content: data, isComplete: false, completion: .contentProcessed { _ in })
+    }
+
 
     private func sendChunk(_ conn: NWConnection, _ s: String) {
         conn.send(content: Data(s.utf8), isComplete: false, completion: .contentProcessed { _ in })
