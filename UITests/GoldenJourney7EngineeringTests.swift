@@ -231,4 +231,42 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(mic.waitForExistence(timeout: 50), "Stella's voice interface (mic) rendered in the main app")
         step("Stella voice interface reached")
     }
+
+    /// Pillar journey (Terminus / persistent multi-terminal): enter the main interface, open the
+    /// "Switch screen" menu, choose Multi-Terminal, and assert the Multi-Terminal workspace rendered.
+    func testOpensMultiTerminal() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let switcher = app.buttons["Switch screen"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 50), "the main interface rendered")
+        switcher.tap()
+        app.buttons["Multi-Terminal"].tap()
+        XCTAssertTrue(app.staticTexts["Multi-Terminal"].waitForExistence(timeout: 30),
+                      "the Multi-Terminal (Terminus) workspace opened")
+        step("Multi-Terminal opened")
+    }
+
+    /// Pillar journey (Cyberdeck): enter the main interface, open "Switch screen", choose Cyberdeck,
+    /// and assert the Cyberdeck canvas rendered.
+    func testOpensCyberdeck() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let switcher = app.buttons["Switch screen"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 50), "the main interface rendered")
+        switcher.tap()
+        app.buttons["Cyberdeck"].tap()
+        XCTAssertTrue(app.staticTexts["Cyberdeck"].waitForExistence(timeout: 30), "the Cyberdeck view opened")
+        step("Cyberdeck opened")
+    }
+
+    /// Pillar journey (navigation / Settings & Vault access): enter the main interface, open the
+    /// navigation drawer, and assert it rendered with its Settings and Lock entries.
+    func testOpensNavigationDrawer() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        XCTAssertTrue(app.buttons["drawer.Settings"].waitForExistence(timeout: 30),
+                      "the navigation drawer opened with Settings")
+        XCTAssertTrue(app.buttons["drawer.Lock"].exists, "the drawer exposes Lock")
+        step("navigation drawer opened")
+    }
 }
