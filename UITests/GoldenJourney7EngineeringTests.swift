@@ -162,10 +162,18 @@ final class GoldenJourney7EngineeringTests: NRJourney {
 /// launch -> unlock -> shell journey in the simulator with per-step screenshot evidence (NRJourney
 /// attaches a screenshot at each step). This is simulated acceptance, not hardware Face ID.
 final class NRSmokeJourneyTests: NRJourney {
-    func testLaunchUnlockReachStella() throws {
-        launch()   // launch() passes -NRTestUnlock YES by default, bypassing Face ID in debug builds
-        unlock()   // taps Authenticate and asserts Stella's mic (the main interface) is reachable
-        step("stella ready")
+    /// Tap-unlock journey: the operator taps Authenticate (the real Face ID control; -NRTestUnlock
+    /// lets it succeed without enrolled biometrics in the simulator) and the app unlocks to the
+    /// integrated setup interface. Asserts the "Connect ARC" entry -- a present element -- rather
+    /// than the chat mic, which only exists once a model is configured.
+    func testTapUnlockReachesSetup() throws {
+        launch()   // -NRTestUnlock YES, no auto-unlock: stays on the lock terminal until tapped
+        let auth = app.buttons["Authenticate with Face ID"]
+        XCTAssertTrue(auth.waitForExistence(timeout: 45), "the lock terminal is present")
+        auth.tap()
+        XCTAssertTrue(app.buttons["Connect ARC"].waitForExistence(timeout: 50),
+                      "tapping Authenticate unlocked to the integrated setup interface")
+        step("tap-unlocked to setup")
     }
 
     /// Lightest possible green-able journey for a resource-constrained host: launch the app and
@@ -190,5 +198,28 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(app.buttons["Connect ARC"].waitForExistence(timeout: 50),
                       "the integrated Set up Stella interface rendered with its ARC/Intelligence/model entries")
         step("integrated setup interface reached")
+    }
+
+    /// Pillar journey: unlock -> setup -> open ARC connectivity. Taps "Connect ARC" and asserts the
+    /// ARC settings view (navigation bar "ARC", which hosts the gateway connection check) rendered.
+    func testOpensARCConnectivity() throws {
+        launch(["-NRAutoUnlock", "YES"])
+        let arc = app.buttons["Connect ARC"]
+        XCTAssertTrue(arc.waitForExistence(timeout: 50), "Connect ARC entry present")
+        arc.tap()
+        XCTAssertTrue(app.navigationBars["ARC"].waitForExistence(timeout: 30), "the ARC connectivity view opened")
+        step("ARC connectivity opened")
+    }
+
+    /// Pillar journey: unlock -> setup -> open the Intelligence Object. Taps "Connect or review
+    /// intelligence" and asserts the Intelligence Object view (navigation bar) rendered.
+    func testOpensIntelligenceObject() throws {
+        launch(["-NRAutoUnlock", "YES"])
+        let intel = app.buttons["Connect or review intelligence"]
+        XCTAssertTrue(intel.waitForExistence(timeout: 50), "Intelligence entry present")
+        intel.tap()
+        XCTAssertTrue(app.navigationBars["Intelligence Object"].waitForExistence(timeout: 30),
+                      "the Intelligence Object view opened")
+        step("Intelligence Object opened")
     }
 }
