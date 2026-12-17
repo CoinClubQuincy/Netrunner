@@ -144,6 +144,11 @@ final class SealedChannelService: @unchecked Sendable {
     private let unlockBlobStore: UnlockBlobStore
     private let unlockActuator: MacUnlockActuator
     private var seenUnlockNonces: Set<String> = []
+    // Reach remote control. Grants (deviceIDs with an active owner-authorized control grant) and the
+    // injected actuator/approver are all behind the gate; both are injectable for tests.
+    private let controlActuator: ReachControlActuator
+    private let controlApprove: (@Sendable (_ name: String) async -> Bool)?
+    private var controlGrants: Set<String> = []
 
     init(macID: String,
          providers: [GatewayProvider],
@@ -152,7 +157,9 @@ final class SealedChannelService: @unchecked Sendable {
          store: SealedDeviceStore? = nil,
          approve: (@Sendable (_ name: String, _ code: String) async -> Bool)? = nil,
          unlockBlobStore: UnlockBlobStore? = nil,
-         unlockActuator: MacUnlockActuator? = nil) {
+         unlockActuator: MacUnlockActuator? = nil,
+         controlActuator: ReachControlActuator? = nil,
+         controlApprove: (@Sendable (_ name: String) async -> Bool)? = nil) {
         self.macID = macID
         self.providers = providers
         self.defaultProviderID = defaultProviderID
@@ -161,6 +168,8 @@ final class SealedChannelService: @unchecked Sendable {
         self.approve = approve
         self.unlockBlobStore = unlockBlobStore ?? KeychainUnlockBlobStore(macID: macID)
         self.unlockActuator = unlockActuator ?? UnavailableUnlockActuator()
+        self.controlActuator = controlActuator ?? UnavailableReachActuator()
+        self.controlApprove = controlApprove
     }
 
     var macPublicKeyEncoded: String { GatewayChannel.encode(macKey.publicKey) }
@@ -336,7 +345,36 @@ final class SealedChannelService: @unchecked Sendable {
         case ("POST", "/v1/device/revoke"):
             store.remove(deviceID: record.deviceID)
             unlockBlobStore.remove(deviceID: record.deviceID)
+            lock.lock(); controlGrants.remove(record.deviceID); lock.unlock()
             try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/control/grant"):
+            // Establish an owner-authorized control grant. Approval is a strong, owner-interactive
+            // factor on the Mac (never voice, never screen content); nil = auto-approve (CLI/test).
+            let approved = await (controlApprove?(record.name) ?? true)
+            guard approved else { try jsonReply(403, ["error": "declined"]); return }
+            lock.lock(); controlGrants.insert(record.deviceID); lock.unlock()
+            try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/control/stop"):
+            lock.lock(); controlGrants.remove(record.deviceID); lock.unlock()
+            try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/control/input"):
+            guard let body = env.body, let event = ReachControlWire.decode(body) else {
+                try jsonReply(400, ["error": "malformed input"]); return
+            }
+            lock.lock(); let granted = controlGrants.contains(record.deviceID); lock.unlock()
+            switch ComputerControlGate.decide(event.action, hasActingGrant: granted, manualTakeover: false) {
+            case .allow:
+                do { try await controlActuator.inject(event) }
+                catch { try jsonReply(503, ["error": "actuation_unavailable"]); return }
+                try jsonReply(200, ["ok": true])
+            case .requireAuthorization(let reason):
+                try jsonReply(403, ["error": "authorization_required", "detail": reason])
+            case .refusedManualTakeover:
+                try jsonReply(409, ["error": "manual_takeover"])
+            }
 
         case ("POST", "/v1/unlock/enroll"):
             // The device enrolled locally and sends the encrypted-password blob for this Mac to
