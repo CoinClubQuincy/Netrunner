@@ -333,6 +333,7 @@
 		0DF27908180E2C4FDC172E39 /* NetRunnerIMLExecution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 151067C95401B5C7256B4D27 /* NetRunnerIMLExecution.swift */; };
 		99522649B9E0B2E2DE60C0D7 /* NetRunnerIMLExecutionSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AFB2D23812A629F9195119 /* NetRunnerIMLExecutionSelfTest.swift */; };
 		43FEA9B876DAB711AD4EFDAC /* NetRunnerDeviceAwarenessSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A68217AA80D9E76E3D522B4 /* NetRunnerDeviceAwarenessSelfTest.swift */; };
+		6B08ED4093B13DF488321F5E /* NetRunnerAgentDelegationSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6329F910AAF167C2D2373210 /* NetRunnerAgentDelegationSelfTest.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -670,6 +671,7 @@
 		151067C95401B5C7256B4D27 /* NetRunnerIMLExecution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerIMLExecution.swift; path = Tools/NetRunnerIMLExecution.swift; sourceTree = SOURCE_ROOT; };
 		D1AFB2D23812A629F9195119 /* NetRunnerIMLExecutionSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerIMLExecutionSelfTest.swift; path = Tools/NetRunnerIMLExecutionSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		3A68217AA80D9E76E3D522B4 /* NetRunnerDeviceAwarenessSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerDeviceAwarenessSelfTest.swift; path = Tools/NetRunnerDeviceAwarenessSelfTest.swift; sourceTree = SOURCE_ROOT; };
+		6329F910AAF167C2D2373210 /* NetRunnerAgentDelegationSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAgentDelegationSelfTest.swift; path = Tools/NetRunnerAgentDelegationSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1265,6 +1267,7 @@
 				151067C95401B5C7256B4D27 /* NetRunnerIMLExecution.swift */,
 				D1AFB2D23812A629F9195119 /* NetRunnerIMLExecutionSelfTest.swift */,
 				3A68217AA80D9E76E3D522B4 /* NetRunnerDeviceAwarenessSelfTest.swift */,
+				6329F910AAF167C2D2373210 /* NetRunnerAgentDelegationSelfTest.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1798,6 +1801,7 @@
 				0DF27908180E2C4FDC172E39 /* NetRunnerIMLExecution.swift in Sources */,
 				99522649B9E0B2E2DE60C0D7 /* NetRunnerIMLExecutionSelfTest.swift in Sources */,
 				43FEA9B876DAB711AD4EFDAC /* NetRunnerDeviceAwarenessSelfTest.swift in Sources */,
+				6B08ED4093B13DF488321F5E /* NetRunnerAgentDelegationSelfTest.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,

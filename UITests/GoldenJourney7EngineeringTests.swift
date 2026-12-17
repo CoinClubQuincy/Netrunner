@@ -370,6 +370,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("device awareness passed")
     }
 
+    /// Pillar journey (agent delegation): the revision-bound work-assignment lifecycle
+    /// (claim -> dispatch -> evaluate -> verify) with fail-closed guards on capability, lease,
+    /// attempt binding, self-evaluation and evidence relatedness.
+    func testAgentDelegationLifecycle() throws {
+        launch(["-NRAgentSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "AGENT PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "agent delegation lifecycle + fail-closed guards verified")
+        step("agent delegation lifecycle passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

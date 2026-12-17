@@ -144,6 +144,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "DEVICE", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRAgentSelfTest") {
+            let outcome = NetRunnerAgentDelegationSelfTest.run()
+            result.append(.init(id: "agent",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "AGENT", value: outcome.summary))
+        }
         #endif
 
         lines = result
