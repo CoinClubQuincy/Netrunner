@@ -349,6 +349,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("vault live connect passed")
     }
 
+    /// Pillar journey (IML governed execution): the adapter delegates advertised read-only actions
+    /// to ARC and fail-closes on writes, ungoverned bindings, unconfirmed calls and an unavailable
+    /// ARC — governed execution, not just an action preview.
+    func testIMLGovernedExecution() throws {
+        launch(["-NRIMLExecSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "IMLEXEC PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "IML governed execution adapter routed through ARC with fail-closed governance")
+        step("iml governed execution passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

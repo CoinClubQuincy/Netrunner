@@ -30,6 +30,8 @@ public struct NetRunnerIMLView: View {
     @State private var objects: [String: Any] = [:]
     @State private var root: String?
     @State private var reviewing: IMLAction?
+    @State private var execOutcome: String?
+    @State private var executing = false
 
     public init(documentData: Data, title: String = "IML") {
         self.documentData = documentData
@@ -207,16 +209,45 @@ public struct NetRunnerIMLView: View {
                     Text(action.purpose.isEmpty ? action.label : action.purpose)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Section {
-                    Text(action.effect == "read"
-                         ? "A read. Execution is delegated to ARC (not yet wired here)."
-                         : "A write. It will be executed only through ARC with explicit confirmation; this preview does not perform it.")
-                        .font(.footnote).foregroundStyle(Theme.warning)
+                Section("Governed execution") {
+                    Button {
+                        execute(action)
+                    } label: {
+                        HStack {
+                            Label("Execute via ARC", systemImage: "play.circle")
+                            if executing { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(executing)
+                    .accessibilityIdentifier("iml.execute")
+                    if let execOutcome {
+                        Text(execOutcome).font(.footnote).foregroundStyle(Theme.textSecondary)
+                            .accessibilityIdentifier("iml.exec.outcome")
+                    }
+                    Text("The action is delegated to ARC, the authoritative runtime. ARC advertises only governed read-only capabilities; writes and ungoverned calls are refused, fail-closed. This preview never performs the operation itself.")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
             .navigationTitle("Review")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { reviewing = nil } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { reviewing = nil; execOutcome = nil } } }
+        }
+    }
+
+    private func execute(_ action: IMLAction) {
+        executing = true
+        execOutcome = nil
+        let call = NetRunnerIMLActionCall(binding: action.binding, operation: action.operation, effect: action.effect)
+        Task {
+            // The owner opened this review and tapped Execute: that is the explicit confirmation.
+            let result = await NetRunnerIMLExecutionAdapter.execute(call, confirmed: true)
+            await MainActor.run {
+                executing = false
+                switch result {
+                case .success(let receipt): execOutcome = "Delegated to ARC. \(receipt.prefix(400))"
+                case .failure(let error): execOutcome = NetRunnerIMLExecutionAdapter.describe(error)
+                }
+            }
         }
     }
 

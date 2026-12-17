@@ -128,6 +128,16 @@ final class LockTerminalProbe: ObservableObject {
                                       label: "VAULT SSH", value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRIMLExecSelfTest") {
+            result.append(.init(id: "iml-exec", level: .wait, label: "IML EXEC", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = await NetRunnerIMLExecutionSelfTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "iml-exec" }) else { return }
+                self.lines[i] = .init(id: "iml-exec",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "IML EXEC", value: outcome.summary)
+            }
+        }
         #endif
 
         lines = result
