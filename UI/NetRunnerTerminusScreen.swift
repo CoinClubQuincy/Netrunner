@@ -186,9 +186,15 @@ private struct AddHostSheet: View {
     }
 }
 
+private struct TerminalHandle: Identifiable { let id: String }
+
 private struct HostDetailSheet: View {
     let host: SSHHostProfile
     @Environment(\.dismiss) private var dismiss
+
+    @State private var connecting = false
+    @State private var session: TerminalHandle?
+    @State private var connectError: String?
 
     var body: some View {
         NavigationStack {
@@ -201,19 +207,70 @@ private struct HostDetailSheet: View {
                     if case .vaultKey(let ref) = host.auth { LabeledContent("Vault key", value: ref) }
                 }
                 Section("Connect") {
-                    Button {
-                    } label: {
-                        Label("Connect", systemImage: "bolt.horizontal")
+                    Button { connect() } label: {
+                        HStack {
+                            Label("Connect", systemImage: "bolt.horizontal")
+                            if connecting { Spacer(); ProgressView() }
+                        }
                     }
-                    .disabled(true)
+                    .disabled(connecting)
                     .accessibilityIdentifier("terminus.connect")
-                    Text("Connecting opens an SSH session through the brokered transport. It requires the referenced key sealed in the Vault and a reachable host; the Vault key-source bridge is pending sign-off, and reachability is endpoint acceptance.")
+                    if let connectError {
+                        Text(connectError).font(.caption).foregroundStyle(Theme.warning)
+                    }
+                    Text("Opens an SSH session through the Secure-Enclave-rooted Vault bridge. The key is brokered and never exposed; host-key verification is trust-on-first-use and fail-closed on a changed key.")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
             .navigationTitle(host.alias)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .fullScreenCover(item: $session) { handle in
+                NavigationStack {
+                    NetRunnerTerminusSessionView(handle: handle.id, title: host.alias)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Disconnect") { disconnect(handle.id) }
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button { connect() } label: { Image(systemName: "arrow.clockwise") }
+                                    .disabled(connecting)
+                                    .accessibilityIdentifier("terminus.reconnect")
+                            }
+                        }
+                }
+            }
         }
+    }
+
+    private func connect() {
+        connecting = true
+        connectError = nil
+        let profile = host
+        DispatchQueue.global().async {
+            do {
+                // Trust-on-first-use pins the host key; a later change is a hard reject. The private
+                // key flows source -> broker -> operator -> Citadel only and is never returned here.
+                let handle = try NetRunnerVaultCustody.shared.connect(
+                    profile: profile,
+                    knownHosts: KnownHostsStore(),
+                    firstUse: .trustOnFirstUse,
+                    reason: "Unlock the Vault to connect to \(profile.alias)")
+                DispatchQueue.main.async {
+                    connecting = false
+                    session = TerminalHandle(id: handle)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    connecting = false
+                    connectError = "Could not connect: \(error)"
+                }
+            }
+        }
+    }
+
+    private func disconnect(_ handle: String) {
+        session = nil
+        Task { await NetRunnerSSHSessionRegistry.shared.close(handle) }
     }
 }

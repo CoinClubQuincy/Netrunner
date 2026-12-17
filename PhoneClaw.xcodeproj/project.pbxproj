@@ -329,6 +329,7 @@
 		5BE5F6B1076C3D983EE46EE6 /* NetRunnerIntelligenceSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7788C5D946BBBC3F67E74C0D /* NetRunnerIntelligenceSelfTest.swift */; };
 		CABD29673E1F0C851C3EEBB1 /* NetRunnerVaultCustody.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6541F594E60A74EC367E108 /* NetRunnerVaultCustody.swift */; };
 		91A871F6B992FF4A4CC7E075 /* NetRunnerVaultBridgeSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D3FB13578CF05ABC4057F0 /* NetRunnerVaultBridgeSelfTest.swift */; };
+		C55AFB1BF77DF29C80A27433 /* NetRunnerTerminusVaultConnectSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BABC7768AF72F963C6B2D6 /* NetRunnerTerminusVaultConnectSelfTest.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -662,6 +663,7 @@
 		7788C5D946BBBC3F67E74C0D /* NetRunnerIntelligenceSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerIntelligenceSelfTest.swift; path = Tools/NetRunnerIntelligenceSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		D6541F594E60A74EC367E108 /* NetRunnerVaultCustody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerVaultCustody.swift; path = Tools/NetRunnerVaultCustody.swift; sourceTree = SOURCE_ROOT; };
 		E4D3FB13578CF05ABC4057F0 /* NetRunnerVaultBridgeSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerVaultBridgeSelfTest.swift; path = Tools/NetRunnerVaultBridgeSelfTest.swift; sourceTree = SOURCE_ROOT; };
+		B2BABC7768AF72F963C6B2D6 /* NetRunnerTerminusVaultConnectSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerTerminusVaultConnectSelfTest.swift; path = Tools/NetRunnerTerminusVaultConnectSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1253,6 +1255,7 @@
 				7788C5D946BBBC3F67E74C0D /* NetRunnerIntelligenceSelfTest.swift */,
 				D6541F594E60A74EC367E108 /* NetRunnerVaultCustody.swift */,
 				E4D3FB13578CF05ABC4057F0 /* NetRunnerVaultBridgeSelfTest.swift */,
+				B2BABC7768AF72F963C6B2D6 /* NetRunnerTerminusVaultConnectSelfTest.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1782,6 +1785,7 @@
 				5BE5F6B1076C3D983EE46EE6 /* NetRunnerIntelligenceSelfTest.swift in Sources */,
 				CABD29673E1F0C851C3EEBB1 /* NetRunnerVaultCustody.swift in Sources */,
 				91A871F6B992FF4A4CC7E075 /* NetRunnerVaultBridgeSelfTest.swift in Sources */,
+				C55AFB1BF77DF29C80A27433 /* NetRunnerTerminusVaultConnectSelfTest.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,

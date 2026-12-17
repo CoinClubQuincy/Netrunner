@@ -338,6 +338,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("vault credential bridge passed")
     }
 
+    /// Pillar journey (live Terminus Connect through the production bridge): a real SSH connect to
+    /// an in-sim loopback host, driven THROUGH NetRunnerVaultCustody (SE-rooted store -> broker ->
+    /// Citadel), with fail-closed host-key verification. Proves actual Connect, not just the screen.
+    func testVaultLiveConnect() throws {
+        launch(["-NRVaultConnectSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "VAULTCONNECT PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 75),
+                      "live SSH connect through the production Vault bridge succeeded; unknown host refused")
+        step("vault live connect passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

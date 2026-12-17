@@ -118,6 +118,16 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "VAULT", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRVaultConnectSelfTest") {
+            result.append(.init(id: "vault-connect", level: .wait, label: "VAULT SSH", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = await NetRunnerTerminusVaultConnectSelfTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "vault-connect" }) else { return }
+                self.lines[i] = .init(id: "vault-connect",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "VAULT SSH", value: outcome.summary)
+            }
+        }
         #endif
 
         lines = result
