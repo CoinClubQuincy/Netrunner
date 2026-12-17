@@ -317,6 +317,9 @@
 		A6BAC0BCCCEB50552BF2CCFB /* DeviceACP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08CF8F3A166A99CC99F3A6B5 /* DeviceACP.swift */; };
 		7B651F045398921E38BF5641 /* DeviceACPLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FA9F61BE715D879D273B446 /* DeviceACPLive.swift */; };
 		DE7C0CAE899F0F842F5476A5 /* StellaAgentTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07674B290331E9EF40BC7ABE /* StellaAgentTools.swift */; };
+		390474C1A0B42A751544D6B3 /* NetRunnerSSHHostKeyValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFFAE52C132BC44DEEA29FFE /* NetRunnerSSHHostKeyValidator.swift */; };
+		89BB4B29BC22C0EE0CD216BB /* NetRunnerSSHTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E8F17D0B9EC5A7662EB5FD6 /* NetRunnerSSHTransport.swift */; };
+		B92C9D2E3D08A7BA41CABA50 /* NetRunnerTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02FC2DE48F8F5FB689F1C1FA /* NetRunnerTerminalView.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -638,6 +641,9 @@
 		08CF8F3A166A99CC99F3A6B5 /* DeviceACP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceACP.swift; path = LLM/Backends/Remote/DeviceACP.swift; sourceTree = SOURCE_ROOT; };
 		2FA9F61BE715D879D273B446 /* DeviceACPLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceACPLive.swift; path = LLM/Backends/Remote/DeviceACPLive.swift; sourceTree = SOURCE_ROOT; };
 		07674B290331E9EF40BC7ABE /* StellaAgentTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaAgentTools.swift; path = Tools/StellaAgentTools.swift; sourceTree = SOURCE_ROOT; };
+		DFFAE52C132BC44DEEA29FFE /* NetRunnerSSHHostKeyValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHostKeyValidator.swift; path = Tools/NetRunnerSSHHostKeyValidator.swift; sourceTree = SOURCE_ROOT; };
+		7E8F17D0B9EC5A7662EB5FD6 /* NetRunnerSSHTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHTransport.swift; path = Tools/NetRunnerSSHTransport.swift; sourceTree = SOURCE_ROOT; };
+		02FC2DE48F8F5FB689F1C1FA /* NetRunnerTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerTerminalView.swift; path = UI/NetRunnerTerminalView.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1217,6 +1223,9 @@
 				08CF8F3A166A99CC99F3A6B5 /* DeviceACP.swift */,
 				2FA9F61BE715D879D273B446 /* DeviceACPLive.swift */,
 				07674B290331E9EF40BC7ABE /* StellaAgentTools.swift */,
+				DFFAE52C132BC44DEEA29FFE /* NetRunnerSSHHostKeyValidator.swift */,
+				7E8F17D0B9EC5A7662EB5FD6 /* NetRunnerSSHTransport.swift */,
+				02FC2DE48F8F5FB689F1C1FA /* NetRunnerTerminalView.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1734,6 +1743,9 @@
 				A6BAC0BCCCEB50552BF2CCFB /* DeviceACP.swift in Sources */,
 				7B651F045398921E38BF5641 /* DeviceACPLive.swift in Sources */,
 				DE7C0CAE899F0F842F5476A5 /* StellaAgentTools.swift in Sources */,
+				390474C1A0B42A751544D6B3 /* NetRunnerSSHHostKeyValidator.swift in Sources */,
+				89BB4B29BC22C0EE0CD216BB /* NetRunnerSSHTransport.swift in Sources */,
+				B92C9D2E3D08A7BA41CABA50 /* NetRunnerTerminalView.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,
