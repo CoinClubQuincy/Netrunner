@@ -23,6 +23,9 @@ public enum IMLCode: String, Equatable, Sendable {
     case E_UNKNOWN_CHILD, E_DUPLICATE_PARENT, E_UNKNOWN_BINDING, E_UNKNOWN_DATA, E_UNKNOWN_FIELD
     case E_UNKNOWN_CONTEXT, E_OBJECT_SHAPE, E_DUPLICATE_FIELD, E_EXTENSION_FALLBACK
     case E_RAW_STYLE, E_PRESENTATION, E_UNKNOWN_TOKEN, E_TOKEN_VALUE, E_DIGEST
+    case E_OPENAPI_OPERATION, E_OPENAPI_EFFECT, E_OPENAPI_INPUT, E_OPENAPI_SPEC, E_OPENAPI_DIGEST
+    case E_ABI_FUNCTION, E_ABI_OVERLOAD, E_ABI_EFFECT, E_ABI_VALUE
+    case E_ABI_INPUT_MISSING, E_ABI_INPUT_UNKNOWN, E_ABI_TYPE
 }
 
 public struct IMLValidationResult: Equatable, Sendable {
@@ -102,6 +105,8 @@ public enum NetRunnerIML {
             let hex = SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
             if stated.lowercased() != "sha256:" + hex { codes.insert(.E_DIGEST) }
         }
+        // --- Binding conformance (OpenAPI operations / EVM ABI functions) ---
+        for code in NetRunnerIMLBindings.check(doc: doc) { codes.insert(code) }
         if let id = doc["id"] as? String {
             let r = NSRange(id.startIndex..., in: id)
             if idPattern.firstMatch(in: id, range: r) == nil { codes.insert(.E_SCHEMA) }
