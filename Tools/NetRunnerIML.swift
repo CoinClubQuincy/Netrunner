@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // NetRunner — native Swift IML consumer + validator (product pillar: IML integration & rendering).
 //
@@ -90,6 +91,16 @@ public enum NetRunnerIML {
                     codes.insert(.E_SCHEMA_KIND)
                 }
             }
+        }
+        // --- Integrity digest (only when the document declares one) ---
+        // The digest is sha256: + lowercase hex SHA-256 of the RFC 8785 canonical form of the
+        // document with the top-level `integrity` key removed. A mismatch means the content changed
+        // after the digest was written: E_DIGEST. (Extreme numeric literals can exceed Foundation's
+        // JSON parse precision; spec/security.md directs such values be written as strings.)
+        if let integrity = doc["integrity"] as? [String: Any], let stated = integrity["digest"] as? String {
+            let canonical = NetRunnerIMLCanonical.canonicalForDigest(doc)
+            let hex = SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
+            if stated.lowercased() != "sha256:" + hex { codes.insert(.E_DIGEST) }
         }
         if let id = doc["id"] as? String {
             let r = NSRange(id.startIndex..., in: id)

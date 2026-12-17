@@ -180,6 +180,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "TOFU", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRIMLCanonicalSelfTest") {
+            let outcome = NetRunnerIMLCanonicalSelfTest.run()
+            result.append(.init(id: "jcs",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "JCS", value: outcome.summary))
+        }
         #endif
 
         lines = result

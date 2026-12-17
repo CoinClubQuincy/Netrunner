@@ -435,6 +435,16 @@ final class NRSmokeJourneyTests: NRJourney {
         step("terminus TOFU persistence passed")
     }
 
+    /// Pillar journey (IML integrity — RFC 8785): the JCS canonicalizer matches the public
+    /// canonical.json cases (key sorting, number formatting, string escaping) byte-for-byte.
+    func testIMLCanonicalization() throws {
+        launch(["-NRIMLCanonicalSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "JCS ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "JCS line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("iml canonicalization passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
