@@ -341,6 +341,26 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Quickhacks opened")
     }
 
+    /// Pillar journey (Cyberdeck Board — reusable graph/workflow editor): enter Cyberdeck, switch
+    /// the Map/Board segmented control to Board, and assert the plan-board graph editor rendered
+    /// (add-step control, a plan column, or the load-error placeholder — any board surface).
+    func testOpensCyberdeckBoard() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let switcher = app.buttons["Switch screen"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 50), "the main interface rendered")
+        switcher.tap()
+        app.buttons["Cyberdeck"].tap()
+        let board = app.buttons["Board"]
+        XCTAssertTrue(board.waitForExistence(timeout: 30), "the Cyberdeck Map/Board toggle rendered")
+        board.tap()
+        // Fresh app: the board shows its ContentUnavailableView empty state. A seeded plan would
+        // instead show board.addStep / board.column.
+        let boardShowed = app.staticTexts["Save a plan to see its nodes on the map and board."].waitForExistence(timeout: 25)
+            || app.buttons["board.addStep"].exists
+        XCTAssertTrue(boardShowed, "the Cyberdeck Board (reusable graph/workflow editor) rendered")
+        step("Cyberdeck Board (graph/workflow) opened")
+    }
+
     /// Pillar journey (navigation / Settings & Vault access): enter the main interface, open the
     /// navigation drawer, and assert it rendered with its Settings and Lock entries.
     func testOpensNavigationDrawer() throws {
