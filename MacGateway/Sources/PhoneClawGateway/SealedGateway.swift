@@ -149,6 +149,9 @@ final class SealedChannelService: @unchecked Sendable {
     private let controlActuator: ReachControlActuator
     private let controlApprove: (@Sendable (_ name: String) async -> Bool)?
     private var controlGrants: Set<String> = []
+    // Reach screen stream: the Mac's display/thermal caps. A device's requested profile is clamped
+    // to these; the Mac never upscales beyond them. Injectable for tests.
+    private let screenCaps: ScreenStreamParameters.Caps
 
     init(macID: String,
          providers: [GatewayProvider],
@@ -159,7 +162,8 @@ final class SealedChannelService: @unchecked Sendable {
          unlockBlobStore: UnlockBlobStore? = nil,
          unlockActuator: MacUnlockActuator? = nil,
          controlActuator: ReachControlActuator? = nil,
-         controlApprove: (@Sendable (_ name: String) async -> Bool)? = nil) {
+         controlApprove: (@Sendable (_ name: String) async -> Bool)? = nil,
+         screenCaps: ScreenStreamParameters.Caps = .init(maxFps: 30, maxBitrateKbps: 8000, maxDimension: 1920)) {
         self.macID = macID
         self.providers = providers
         self.defaultProviderID = defaultProviderID
@@ -170,6 +174,7 @@ final class SealedChannelService: @unchecked Sendable {
         self.unlockActuator = unlockActuator ?? UnavailableUnlockActuator()
         self.controlActuator = controlActuator ?? UnavailableReachActuator()
         self.controlApprove = controlApprove
+        self.screenCaps = screenCaps
     }
 
     var macPublicKeyEncoded: String { GatewayChannel.encode(macKey.publicKey) }
@@ -358,6 +363,25 @@ final class SealedChannelService: @unchecked Sendable {
 
         case ("POST", "/v1/control/stop"):
             lock.lock(); controlGrants.remove(record.deviceID); lock.unlock()
+            try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/screen/start"):
+            // Screen observation is free (gate: observe is always allowed). Negotiate stream params:
+            // clamp the device's request to the Mac's display/thermal caps — never upscale beyond them.
+            let req = (env.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+            func intOf(_ key: String, _ fallback: Int) -> Int {
+                if let i = req[key] as? Int { return i }
+                if let d = req[key] as? Double { return Int(d) }
+                return fallback
+            }
+            let requested = ScreenStreamParameters(fps: intOf("fps", screenCaps.maxFps),
+                                                   bitrateKbps: intOf("bitrate_kbps", screenCaps.maxBitrateKbps),
+                                                   maxDimension: intOf("max_dimension", screenCaps.maxDimension))
+            let granted = requested.clamped(to: screenCaps)
+            try jsonReply(200, ["fps": granted.fps, "bitrate_kbps": granted.bitrateKbps,
+                                "max_dimension": granted.maxDimension])
+
+        case ("POST", "/v1/screen/stop"):
             try jsonReply(200, ["ok": true])
 
         case ("POST", "/v1/control/input"):

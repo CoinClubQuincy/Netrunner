@@ -64,8 +64,58 @@ final class ReachControlRouteTests: XCTestCase {
         return try JSONDecoder().decode(GatewayChannel.ResponseHead.self, from: plain[0]).status
     }
 
+    private func driveJSON(_ svc: SealedChannelService, macKey: P256.KeyAgreement.PrivateKey,
+                           deviceID: String, deviceKey: P256.KeyAgreement.PrivateKey,
+                           path: String, body: Data?) async throws -> (status: Int, json: [String: Any]) {
+        let env = GatewayChannel.makeEnvelope(method: "POST", path: path, body: body)
+        let sealed = try GatewayChannel.seal(env, macKey: macKey.publicKey, deviceKey: deviceKey, macID: macID, deviceID: deviceID)
+        let (opened, record) = try svc.open(deviceID: deviceID, wire: sealed.wire)
+        var frames: [Data] = []
+        try await svc.respond(to: opened, record: record) { frames.append($0) }
+        var opener = GatewayChannel.FrameOpener(key: sealed.responseKey)
+        var plain: [Data] = []
+        for f in frames { plain += try opener.feed(f) }
+        try opener.finish()
+        let head = try JSONDecoder().decode(GatewayChannel.ResponseHead.self, from: plain[0])
+        let bodyData = plain.dropFirst().reduce(Data(), +)
+        let json = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any] ?? [:]
+        return (head.status, json)
+    }
+
     private func clickBody() throws -> Data {
         try ReachControlWire.encodeData(ReachControlEvent(kind: .click, x: 0.5, y: 0.5, button: 0))
+    }
+
+    // MARK: Screen stream negotiation (observation is free; params clamp to the Mac's caps)
+
+    func testScreenStartClampsToMacCaps() async throws {
+        let macKey = P256.KeyAgreement.PrivateKey()
+        let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "reach-\(UUID().uuidString)")!)
+        let svc = SealedChannelService(macID: macID, providers: [NoProvider(id: "fake")], defaultProviderID: "fake",
+                                       macKey: macKey, store: store,
+                                       screenCaps: .init(maxFps: 24, maxBitrateKbps: 4000, maxDimension: 1280))
+        let (deviceID, deviceKey) = try await pair(svc)
+        // Request well beyond the caps — must clamp down, never upscale.
+        let body = try JSONSerialization.data(withJSONObject: ["fps": 120, "bitrate_kbps": 20000, "max_dimension": 4096])
+        let (s, j) = try await driveJSON(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey,
+                                         path: "/v1/screen/start", body: body)
+        XCTAssertEqual(s, 200)
+        XCTAssertEqual(j["fps"] as? Int, 24)
+        XCTAssertEqual(j["bitrate_kbps"] as? Int, 4000)
+        XCTAssertEqual(j["max_dimension"] as? Int, 1280)
+    }
+
+    func testScreenStartHonorsModestRequest() async throws {
+        let spy = SpyReachActuator()
+        let (svc, macKey) = makeService(actuator: spy)  // default caps 30/8000/1920
+        let (deviceID, deviceKey) = try await pair(svc)
+        let body = try JSONSerialization.data(withJSONObject: ["fps": 15, "bitrate_kbps": 2000, "max_dimension": 960])
+        let (s, j) = try await driveJSON(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey,
+                                         path: "/v1/screen/start", body: body)
+        XCTAssertEqual(s, 200)
+        XCTAssertEqual(j["fps"] as? Int, 15, "a request within caps is honored as-is")
+        XCTAssertEqual(j["bitrate_kbps"] as? Int, 2000)
+        XCTAssertEqual(j["max_dimension"] as? Int, 960)
     }
 
     func testGrantThenInputInjects() async throws {
