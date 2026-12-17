@@ -90,6 +90,17 @@ final class LockTerminalProbe: ObservableObject {
                                       value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRIMLSelfTest") {
+            result.append(.init(id: "iml", level: .wait, label: "IML", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = NetRunnerIMLSelfTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "iml" }) else { return }
+                self.lines[i] = .init(id: "iml",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "IML",
+                                      value: outcome.summary)
+            }
+        }
         #endif
 
         lines = result

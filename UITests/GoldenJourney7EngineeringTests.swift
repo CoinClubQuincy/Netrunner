@@ -305,6 +305,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("terminus loopback SSH end-to-end passed")
     }
 
+    /// Pillar journey (IML integration): the native Swift IML validator (NetRunnerIML, conforming to
+    /// the public MIT Interface Model Language spec) runs its structural conformance fixtures on the
+    /// lock terminal and surfaces the result. Proves the native IML consumer/validator works in-sim.
+    func testIMLValidatorConformance() throws {
+        launch(["-NRIMLSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "IML PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Native IML validator passed its structural conformance fixtures on the lock terminal")
+        step("iml validator conformance passed")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
