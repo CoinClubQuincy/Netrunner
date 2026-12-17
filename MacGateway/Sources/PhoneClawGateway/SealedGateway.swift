@@ -138,19 +138,29 @@ final class SealedChannelService: @unchecked Sendable {
 
     private let lock = NSLock()
     private var pending: [String: PendingPairing] = [:]
+    // Biometric Mac-unlock (NetRunnerMacUnlock, server half). The blob store and actuator are
+    // injectable so the route is unit-testable; the seen-nonce set (guarded by `lock`) enforces
+    // single-use across requests for this service instance.
+    private let unlockBlobStore: UnlockBlobStore
+    private let unlockActuator: MacUnlockActuator
+    private var seenUnlockNonces: Set<String> = []
 
     init(macID: String,
          providers: [GatewayProvider],
          defaultProviderID: String,
          macKey: P256.KeyAgreement.PrivateKey? = nil,
          store: SealedDeviceStore? = nil,
-         approve: (@Sendable (_ name: String, _ code: String) async -> Bool)? = nil) {
+         approve: (@Sendable (_ name: String, _ code: String) async -> Bool)? = nil,
+         unlockBlobStore: UnlockBlobStore? = nil,
+         unlockActuator: MacUnlockActuator? = nil) {
         self.macID = macID
         self.providers = providers
         self.defaultProviderID = defaultProviderID
         self.macKey = macKey ?? MacIdentityKey.loadOrCreate(macID: macID)
         self.store = store ?? SealedDeviceStore(macID: macID)
         self.approve = approve
+        self.unlockBlobStore = unlockBlobStore ?? KeychainUnlockBlobStore(macID: macID)
+        self.unlockActuator = unlockActuator ?? UnavailableUnlockActuator()
     }
 
     var macPublicKeyEncoded: String { GatewayChannel.encode(macKey.publicKey) }
@@ -325,6 +335,63 @@ final class SealedChannelService: @unchecked Sendable {
 
         case ("POST", "/v1/device/revoke"):
             store.remove(deviceID: record.deviceID)
+            unlockBlobStore.remove(deviceID: record.deviceID)
+            try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/unlock/enroll"):
+            // The device enrolled locally and sends the encrypted-password blob for this Mac to
+            // keep. The blob is sealed in transit by the channel and stored sealed at rest.
+            guard let body = env.body, let blob = MacUnlockWire.decodeEnrollBlob(body), !blob.isEmpty else {
+                try jsonReply(400, ["error": "Missing mac_blob"]); return
+            }
+            unlockBlobStore.store(blob: blob, deviceID: record.deviceID)
+            try jsonReply(200, ["ok": true])
+
+        case ("POST", "/v1/unlock"):
+            // Resolve a biometric-authorized unlock and hand the password to the lock-screen
+            // actuator. The authorization is keyed by this request's channel unlock key; the
+            // recovered password is never logged or returned.
+            guard let body = env.body, let auth = MacUnlockWire.decodeAuthorization(body) else {
+                try jsonReply(400, ["error": "Malformed authorization"]); return
+            }
+            guard auth.deviceID == record.deviceID else {
+                try jsonReply(403, ["error": "Device mismatch"]); return
+            }
+            guard let blob = unlockBlobStore.blob(deviceID: record.deviceID) else {
+                try jsonReply(409, ["error": "Not enrolled"]); return
+            }
+            // Stable pairing-derived unlock key: the Mac computes it from its own key and the
+            // device's stored public key — the same key the device built the authorization against.
+            let unlockKey: SymmetricKey
+            do {
+                unlockKey = try GatewayChannel.unlockKey(selfPrivate: macKey, peerPublic: record.publicKey(),
+                                                         macID: macID, deviceID: record.deviceID)
+            } catch { try jsonReply(400, ["error": "key agreement failed"]); return }
+            let password: Data
+            do {
+                lock.lock()
+                var seen = seenUnlockNonces
+                defer { seenUnlockNonces = seen; lock.unlock() }
+                password = try NetRunnerMacUnlock.resolve(auth, macBlob: blob, sessionKey: unlockKey,
+                                                          now: Date(), expectedMacID: macID,
+                                                          revokedDevices: [], seenNonces: &seen)
+            } catch let e as MacUnlockError {
+                let status: Int
+                switch e {
+                case .expired: status = 426
+                case .replayed: status = 409
+                case .hostMismatch, .deviceRevoked, .biometricRequired: status = 403
+                case .authentication: status = 401
+                }
+                try jsonReply(status, ["error": "unlock_refused"]); return
+            }
+            do {
+                try await unlockActuator.enterPassword(password)
+            } catch {
+                // Resolution succeeded but the lock-screen actuation is unavailable/failed. Report
+                // distinctly so the device knows the protocol worked but the hardware step did not.
+                try jsonReply(503, ["error": "actuation_unavailable"]); return
+            }
             try jsonReply(200, ["ok": true])
 
         default:
