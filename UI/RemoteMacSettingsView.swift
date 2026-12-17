@@ -24,6 +24,10 @@ struct RemoteMacSettingsView: View {
     @State private var status: String?
     @State private var checks: [String: LANConnectionManager.PairCheck] = [:]
     @State private var statusOK = false
+    @State private var unlockTarget: UnlockTarget?
+
+    /// A paired Mac the owner chose to set up secure unlock for (sealed pairing + enrollment).
+    private struct UnlockTarget: Identifiable { let id: String; let name: String }
 
     private var deviceName: String {
         #if canImport(UIKit)
@@ -82,6 +86,9 @@ struct RemoteMacSettingsView: View {
             if NetRunnerNetworkPolicy.remoteInferenceAllowed { Task { await engine.refreshRemoteModels() } }
         }
         .onDisappear { engine.lan.stopDiscovery() }
+        .sheet(item: $unlockTarget) { target in
+            MacUnlockSetupSheet(engine: engine, macID: target.id, macName: target.name)
+        }
     }
 
     // MARK: 头(居中标题 + 右上 ✕,跟 ModelSwitcherSheet 的标题同款静默)
@@ -216,6 +223,16 @@ struct RemoteMacSettingsView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(checks[key(mac)] == .verified ? Theme.cyan : Theme.textTertiary)
             Spacer(minLength: 12)
+            Button { unlockTarget = UnlockTarget(id: key(mac), name: mac.name) } label: {
+                Text(tr("解锁", "Unlock", "ロック解除"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 10)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(pairingKey != nil)
             Button { unpair(mac) } label: {
                 Text(tr("解除", "Unpair", "解除"))
                     .font(.system(size: 13))
