@@ -351,6 +351,34 @@ final class NRSmokeJourneyTests: NRJourney {
         step("iml renderer produced a native interface")
     }
 
+    /// Pillar journey (Terminus): the dedicated host-config screen opens, validates input, and
+    /// persists a new SSH host profile into the list that feeds the connect path.
+    func testTerminusHostConfigAddsHost() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let terminus = app.buttons["drawer.Terminus"]
+        XCTAssertTrue(terminus.waitForExistence(timeout: 30), "Terminus is a first-class destination")
+        terminus.tap()
+        XCTAssertTrue(app.navigationBars["Terminus"].waitForExistence(timeout: 30), "the Terminus screen rendered")
+
+        app.buttons["terminus.add"].tap()
+        let alias = app.textFields["terminus.field.alias"]
+        XCTAssertTrue(alias.waitForExistence(timeout: 15), "the add-host form opened")
+        let aliasName = "edge-\(Int(Date().timeIntervalSince1970))"
+        alias.tap(); alias.typeText(aliasName)
+        let hostField = app.textFields["terminus.field.hostname"]
+        hostField.tap(); hostField.typeText("example.com")
+        let userField = app.textFields["terminus.field.username"]
+        userField.tap(); userField.typeText("ops")
+        app.buttons["terminus.save"].tap()
+
+        XCTAssertTrue(app.staticTexts[aliasName].waitForExistence(timeout: 15),
+                      "the validated host persisted and appears in the list")
+        step("terminus host configured and persisted")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
