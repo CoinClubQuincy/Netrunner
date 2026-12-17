@@ -102,3 +102,23 @@ struct DeviceMacUnlock: Sendable {
         }
     }
 }
+
+/// Production custody of the enrolled phone key: held by the NetRunner Key Service with `.biometry`
+/// access, so every release requires a fresh Face ID / Touch ID match (hardware-gated). Nothing
+/// here returns a key without that match; a stolen, locked device cannot release it.
+struct KeychainBiometricCustodian: UnlockKeyCustodian {
+    private static let service = "ai.phoneclaw.unlock.phoneKey"
+    private func slot(_ macID: String) -> NetRunnerKeySlot {
+        NetRunnerKeySlot(service: Self.service, account: macID, access: .biometry)
+    }
+    func enroll(phoneKey: SymmetricKey, macID: String) throws {
+        let raw = phoneKey.withUnsafeBytes { Data($0) }
+        try NetRunnerKeyService.shared.store(raw, in: slot(macID), actor: "unlock")
+    }
+    func releaseKey(macID: String, reason: String) async throws -> SymmetricKey {
+        guard let raw = try NetRunnerKeyService.shared.reveal(slot(macID), reason: reason, actor: "unlock") else {
+            throw DeviceMacUnlockError.notPaired
+        }
+        return SymmetricKey(data: raw)
+    }
+}
