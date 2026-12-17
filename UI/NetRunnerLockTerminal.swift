@@ -54,6 +54,8 @@ final class LockTerminalProbe: ObservableObject {
             result.append(.init(id: "pwr", level: .info, label: "BATTERY", value: "UNAVAILABLE"))
         }
 
+        result.append(profileLine(networkReachable: true))
+
         if let last = UserDefaults.standard.object(forKey: Self.lastUnlockKey) as? Date {
             result.append(.init(id: "last", level: .info, label: "LAST SESSION", value: Self.ago(last)))
         } else {
@@ -81,7 +83,8 @@ final class LockTerminalProbe: ObservableObject {
             } else {
                 line = .init(id: "net", level: .ok, label: "NETWORK", value: "WIRED/OTHER LINK")
             }
-            Task { @MainActor in self?.networkLine = line }
+            let reachable = path.status == .satisfied
+            Task { @MainActor in self?.networkLine = line; self?.updateProfileLine(networkReachable: reachable) }
         }
         monitor.start(queue: DispatchQueue(label: "netrunner.lock.path"))
         self.monitor = monitor
@@ -104,6 +107,45 @@ final class LockTerminalProbe: ObservableObject {
     func stop() {
         monitor?.cancel()
         monitor = nil
+    }
+
+    // Pillar: operating-profile selection — wire the hardened NetRunnerPowerProfile core to live
+    // device signals (thermal/battery/LPM/network) and surface the result. The signals here are
+    // simulator-available; the remote-desktop stream-cap consumer (ScreenStreamParameters) is
+    // hardware-gated and remains outstanding.
+    private func deviceConditions(networkReachable: Bool) -> DeviceConditions {
+        let thermal: ThermalState
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: thermal = .nominal
+        case .fair: thermal = .fair
+        case .serious: thermal = .serious
+        case .critical: thermal = .critical
+        @unknown default: thermal = .fair
+        }
+        return DeviceConditions(
+            batteryFraction: Double(max(0, UIDevice.current.batteryLevel)),
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermal: thermal, networkReachable: networkReachable,
+            pocketed: false, userInteracting: true)
+    }
+
+    private func profileLine(networkReachable: Bool) -> LockStatusLine {
+        let profile = NetRunnerPowerProfile.profile(for: deviceConditions(networkReachable: networkReachable))
+        let level: LockStatusLine.Level
+        let value: String
+        switch profile {
+        case .performance: level = .ok;   value = "PERFORMANCE"
+        case .balanced:    level = .ok;   value = "BALANCED"
+        case .efficiency:  level = .warn; value = "EFFICIENCY"
+        case .pocket:      level = .info; value = "POCKET"
+        case .offline:     level = .warn; value = "OFFLINE"
+        }
+        return .init(id: "profile", level: level, label: "OPERATING PROFILE", value: value)
+    }
+
+    private func updateProfileLine(networkReachable: Bool) {
+        let line = profileLine(networkReachable: networkReachable)
+        if let i = lines.firstIndex(where: { $0.id == "profile" }) { lines[i] = line }
     }
 
     static func ago(_ date: Date) -> String {
