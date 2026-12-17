@@ -379,6 +379,12 @@ final class NRSmokeJourneyTests: NRJourney {
         openSettingsPane("Devices & Hardware", navBar: "Devices & Hardware")
     }
 
+    /// Pillar journey (agent interoperability / skills & accounts): Settings -> Accounts &
+    /// Integrations (SkillsManagerView embedded).
+    func testOpensAccountsIntegrationsSettings() throws {
+        openSettingsPane("Accounts & Integrations", navBar: "Accounts & Integrations")
+    }
+
     /// Pillar journey (Cyberdeck Board — reusable graph/workflow editor): enter Cyberdeck, switch
     /// the Map/Board segmented control to Board, and assert the plan-board graph editor rendered
     /// (add-step control, a plan column, or the load-error placeholder — any board surface).
