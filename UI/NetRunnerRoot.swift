@@ -53,7 +53,7 @@ enum NRMode: String, CaseIterable, Identifiable {
 /// rather than being buried under Settings. Terminus and IML get their own dedicated screens in a
 /// follow-up (Terminus needs a host-config surface; IML needs the renderer).
 enum NRCapability: String, Identifiable, CaseIterable {
-    case intelligenceObject, vault, devices, operations, voice, intelligence, models, accounts
+    case intelligenceObject, vault, devices, operations, voice, intelligence, models, accounts, iml
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -65,6 +65,7 @@ enum NRCapability: String, Identifiable, CaseIterable {
         case .intelligence: return "Intelligence & Models"
         case .models: return "Models & Providers"
         case .accounts: return "Accounts & Integrations"
+        case .iml: return "IML · Interfaces"
         }
     }
 }
@@ -329,6 +330,7 @@ struct NetRunnerRoot: View {
                     case .intelligence: NRIntelligenceSettings(engine: engine)
                     case .models: ConfigurationsView(engine: engine)
                     case .accounts: SkillsManagerView(engine: engine, embedded: true)
+                    case .iml: NetRunnerIMLDemo.weather
                     }
                 }
                 .navigationTitle(cap.title)

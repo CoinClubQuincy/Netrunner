@@ -333,6 +333,24 @@ final class NRSmokeJourneyTests: NRJourney {
         step("capability opened directly from the drawer")
     }
 
+    /// Pillar journey (IML rendering): opening the IML capability validates a document and renders
+    /// it as a NATIVE interface (workspace/form/action), not raw JSON — proving the native renderer
+    /// built on the inc42 validator works end to end in-sim.
+    func testIMLRendererShowsNativeInterface() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let iml = app.buttons["drawer.IML · Interfaces"]
+        XCTAssertTrue(iml.waitForExistence(timeout: 30), "IML is a first-class destination")
+        iml.tap()
+        XCTAssertTrue(app.staticTexts["Weather forecast"].waitForExistence(timeout: 30),
+                      "the IML renderer produced the native workspace from the validated document")
+        XCTAssertTrue(app.staticTexts["Get current temperature"].exists,
+                      "the form/action rendered natively")
+        step("iml renderer produced a native interface")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
