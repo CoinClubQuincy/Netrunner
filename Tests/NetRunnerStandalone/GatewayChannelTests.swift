@@ -51,6 +51,8 @@ enum GatewayChannelTests {
         let sealed = try GatewayChannel.seal(envelope, macKey: mac.publicKey, deviceKey: device, macID: "M1", deviceID: "D1")
         let opened = try GatewayChannel.open(sealed.wire, macKey: mac, deviceKey: device.publicKey, macID: "M1", deviceID: "D1")
         check(opened.envelope == envelope && opened.responseKey == sealed.responseKey, "round trip, shared response key")
+        check(opened.screenKey == sealed.screenKey, "round trip, shared screen key (pillar 6)")
+        check(opened.screenKey != opened.responseKey, "screen key domain-separated from response key")
         rejects("another Mac cannot open") { _ = try GatewayChannel.open(sealed.wire, macKey: other, deviceKey: device.publicKey, macID: "M1", deviceID: "D1") }
         rejects("another device key refused") { _ = try GatewayChannel.open(sealed.wire, macKey: mac, deviceKey: other.publicKey, macID: "M1", deviceID: "D1") }
         rejects("device id bound") { _ = try GatewayChannel.open(sealed.wire, macKey: mac, deviceKey: device.publicKey, macID: "M1", deviceID: "D2") }

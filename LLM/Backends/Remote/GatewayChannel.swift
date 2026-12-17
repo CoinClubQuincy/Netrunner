@@ -95,6 +95,8 @@ enum GatewayChannel {
     struct Sealed {
         let wire: Data
         let responseKey: SymmetricKey
+        /// Screen/media key (pillar 6), domain-separated from responseKey. Feeds NetRunnerMediaChannel.
+        let screenKey: SymmetricKey
     }
 
     static func makeEnvelope(method: String, path: String, body: Data?, now: Date = Date()) -> Envelope {
@@ -110,16 +112,19 @@ enum GatewayChannel {
         let plaintext = try JSONEncoder().encode(envelope)
         let ciphertext = try sender.seal(plaintext, authenticating: Data(deviceID.utf8))
         let responseKey = try sender.exportSecret(context: Data("nr-response/1".utf8), outputByteCount: 32)
+        let screenKey = try sender.exportSecret(context: Data("nr-screen/1".utf8), outputByteCount: 32)
         let enc = sender.encapsulatedKey
         var wire = Data([UInt8(enc.count >> 8), UInt8(enc.count & 0xff)])
         wire.append(enc)
         wire.append(ciphertext)
-        return Sealed(wire: wire, responseKey: responseKey)
+        return Sealed(wire: wire, responseKey: responseKey, screenKey: screenKey)
     }
 
     struct Opened {
         let envelope: Envelope
         let responseKey: SymmetricKey
+        /// Screen/media key (pillar 6), domain-separated from responseKey. Feeds NetRunnerMediaChannel.
+        let screenKey: SymmetricKey
         /// Identifies this exact request for the replay guard.
         let fingerprint: Data
     }
@@ -136,17 +141,19 @@ enum GatewayChannel {
         let ciphertext = Data(bytes[(2 + encLength)...])
         let plaintext: Data
         let responseKey: SymmetricKey
+        let screenKey: SymmetricKey
         do {
             var recipient = try HPKE.Recipient(privateKey: macKey, ciphersuite: suite,
                                                info: info(macID: macID, deviceID: deviceID),
                                                encapsulatedKey: enc, authenticatedBy: deviceKey)
             plaintext = try recipient.open(ciphertext, authenticating: Data(deviceID.utf8))
             responseKey = try recipient.exportSecret(context: Data("nr-response/1".utf8), outputByteCount: 32)
+            screenKey = try recipient.exportSecret(context: Data("nr-screen/1".utf8), outputByteCount: 32)
         } catch {
             throw Failure.authentication
         }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: plaintext) else { throw Failure.malformed }
-        return Opened(envelope: envelope, responseKey: responseKey, fingerprint: Data(SHA256.hash(data: enc)))
+        return Opened(envelope: envelope, responseKey: responseKey, screenKey: screenKey, fingerprint: Data(SHA256.hash(data: enc)))
     }
 
     // MARK: Response frames
