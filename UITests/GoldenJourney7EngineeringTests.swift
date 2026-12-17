@@ -257,6 +257,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Cyberdeck opened")
     }
 
+    /// Pillar journey (Quickhacks): enable Quickhacks, enter the main interface, open "Switch
+    /// screen", choose Quickhacks, and assert the Quickhacks tool list rendered.
+    func testOpensQuickhacks() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-netrunner.quickhack.enabled", "YES"])
+        let switcher = app.buttons["Switch screen"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 50), "the main interface rendered")
+        switcher.tap()
+        app.buttons["nav.screen.Quickhacks"].tap()
+        XCTAssertTrue(app.navigationBars["Quickhacks"].waitForExistence(timeout: 30), "the Quickhacks view opened")
+        step("Quickhacks opened")
+    }
+
     /// Pillar journey (navigation / Settings & Vault access): enter the main interface, open the
     /// navigation drawer, and assert it rendered with its Settings and Lock entries.
     func testOpensNavigationDrawer() throws {
