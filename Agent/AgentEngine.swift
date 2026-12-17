@@ -561,6 +561,9 @@ class AgentEngine {
             )
 
             let remote = RemoteInferenceService(baseURL: nil, remoteModelName: "")
+            // Pillar 5: resolve a paired Mac's live LAN endpoint (Bonjour) for the sealed
+            // gateway branch in runGeneration. Sole consumer; the plain HTTPS path ignores it.
+            remote.endpointResolver = { modelID in await LANConnectionManager().resolveRemoteModel(modelID) }
             let foundationModels: (any InferenceService)?
             #if canImport(FoundationModels) && NETRUNNER_IOS27_SDK
             if #available(iOS 27.0, macOS 27.0, *) {
