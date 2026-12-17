@@ -79,6 +79,17 @@ final class LockTerminalProbe: ObservableObject {
                                       value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRTerminusLoopback") {
+            result.append(.init(id: "terminus-e2e", level: .wait, label: "TERMINUS SSH", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = await NetRunnerTerminusLoopbackTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "terminus-e2e" }) else { return }
+                self.lines[i] = .init(id: "terminus-e2e",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "TERMINUS SSH",
+                                      value: outcome.summary)
+            }
+        }
         #endif
 
         lines = result

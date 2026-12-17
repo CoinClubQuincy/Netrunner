@@ -292,6 +292,19 @@ final class NRSmokeJourneyTests: NRJourney {
         step("terminus host-key self-test passed")
     }
 
+    /// Pillar journey (Terminus / live SSH, END-TO-END): a real Citadel SSH server is stood up in
+    /// the simulator on 127.0.0.1; the Terminus transport connects to it through the Vault broker —
+    /// real TCP + SSH handshake + host-key verification (pinned accepted, unknown refused) +
+    /// public-key auth — and surfaces the result. Simulated functional acceptance of the full live
+    /// SSH path; no external host required.
+    func testTerminusLoopbackSSH() throws {
+        launch(["-NRTerminusLoopback", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "LOOPBACK PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 45),
+                      "Terminus end-to-end loopback SSH PASSED (connect + handshake + host-key verify + public-key auth)")
+        step("terminus loopback SSH end-to-end passed")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
