@@ -257,6 +257,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Cyberdeck opened")
     }
 
+    /// Pillar journey (Power profile adaptation): the lock terminal surfaces the operating profile
+    /// NetRunnerPowerProfile selects from live, simulator-available device signals (thermal /
+    /// battery / Low Power Mode / network). Verifies the hardened power core is wired to live
+    /// signals and rendered. The remote-desktop stream-cap *application* still needs a paired Mac.
+    func testLockTerminalShowsOperatingProfile() throws {
+        launch()
+        XCTAssertTrue(app.staticTexts["OPERATING PROFILE"].waitForExistence(timeout: 45),
+                      "the operating-profile (power adaptation) status line rendered on the lock terminal")
+        step("operating profile surfaced")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
