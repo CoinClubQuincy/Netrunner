@@ -412,6 +412,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("iml conformance vectors passed")
     }
 
+    /// Pillar journey (Quickhacks + Cyberdecks): the fail-closed governed cores — a Quickhack
+    /// admits only the five local read-only checks (1…8), action verbs normalize safely, spoken
+    /// names resolve unambiguously or not at all, and a Cyberdeck plan's shape is validated
+    /// (one start/one end, known kinds/roles/conditions, protected end condition).
+    func testQuickhackCyberdeckCores() throws {
+        launch(["-NRQuickhackCyberdeckSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "QHCD ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "quickhack/cyberdeck line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("quickhack and cyberdeck cores passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

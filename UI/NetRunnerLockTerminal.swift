@@ -168,6 +168,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "IML CONF", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRQuickhackCyberdeckSelfTest") {
+            let outcome = NetRunnerQuickhackCyberdeckSelfTest.run()
+            result.append(.init(id: "qhcd",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "QHCD", value: outcome.summary))
+        }
         #endif
 
         lines = result
