@@ -167,4 +167,15 @@ final class NRSmokeJourneyTests: NRJourney {
         unlock()   // taps Authenticate and asserts Stella's mic (the main interface) is reachable
         step("stella ready")
     }
+
+    /// Lightest possible green-able journey for a resource-constrained host: launch the app and
+    /// assert the lock terminal rendered (its Authenticate control is present). Asserts an element
+    /// that exists immediately after launch — no UI interaction, no post-unlock wait — so it
+    /// returns in seconds rather than holding the simulator booted under automation load.
+    func testLaunchRendersLockTerminal() throws {
+        launch()
+        XCTAssertTrue(app.buttons["Authenticate with Face ID"].waitForExistence(timeout: 45),
+                      "the NETRUNNER lock terminal rendered with its Authenticate control")
+        step("lock terminal rendered")
+    }
 }
