@@ -478,6 +478,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("remote model lane passed")
     }
 
+    /// Pillar journey (Stella Live voice, deterministic session core): explicit-activation gating,
+    /// the full turn cycle, full-duplex barge-in, cancel/deactivate semantics, fail-closed invalid
+    /// transitions, and the "voice is never authentication" constant. The live STT/TTS audio stack
+    /// is exercised by the live-model journey; this proves the session logic around it.
+    func testStellaVoiceSession() throws {
+        launch(["-NRVoiceSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "VOICE ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "voice session line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("stella voice session passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
