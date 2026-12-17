@@ -341,6 +341,44 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Quickhacks opened")
     }
 
+    /// Helper: enter the main interface, open the navigation drawer -> Settings, tap a top-level
+    /// Settings NavigationLink, and assert its destination navigation bar rendered.
+    private func openSettingsPane(_ link: String, navBar: String,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered", file: file, line: line)
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present", file: file, line: line)
+        settings.tap()
+        let item = app.buttons[link]
+        XCTAssertTrue(item.waitForExistence(timeout: 30), "Settings opened with \(link)", file: file, line: line)
+        item.tap()
+        XCTAssertTrue(app.navigationBars[navBar].waitForExistence(timeout: 30), "\(navBar) opened", file: file, line: line)
+        step("\(navBar) opened")
+    }
+
+    /// Pillar journey (Stella voice config): Settings -> Voice & Accessibility.
+    func testOpensVoiceAccessibilitySettings() throws {
+        openSettingsPane("Voice & Accessibility", navBar: "Voice & Accessibility")
+    }
+
+    /// Pillar journey (local intelligence config): Settings -> Intelligence & Models.
+    func testOpensIntelligenceModelsSettings() throws {
+        openSettingsPane("Intelligence & Models", navBar: "Intelligence & Models")
+    }
+
+    /// Pillar journey (Intelligence Object / knowledge config): Settings -> Memory & Knowledge.
+    func testOpensMemoryKnowledgeSettings() throws {
+        openSettingsPane("Memory & Knowledge", navBar: "Memory & Knowledge")
+    }
+
+    /// Pillar journey (device/hardware surface): Settings -> Devices & Hardware.
+    func testOpensDevicesHardwareSettings() throws {
+        openSettingsPane("Devices & Hardware", navBar: "Devices & Hardware")
+    }
+
     /// Pillar journey (Cyberdeck Board — reusable graph/workflow editor): enter Cyberdeck, switch
     /// the Map/Board segmented control to Board, and assert the plan-board graph editor rendered
     /// (add-step control, a plan column, or the load-error placeholder — any board surface).
