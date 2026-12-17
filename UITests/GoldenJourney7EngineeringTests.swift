@@ -222,4 +222,13 @@ final class NRSmokeJourneyTests: NRJourney {
                       "the Intelligence Object view opened")
         step("Intelligence Object opened")
     }
+
+    /// Pillar journey (Stella voice): -NRTestEnterRoot enters the main interface (NetRunnerRoot)
+    /// past the model-setup gate; assert Stella's microphone control renders. Verifies the
+    /// voice-first main interface is reachable (generation itself needs a configured model).
+    func testEntersStellaVoiceInterface() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        XCTAssertTrue(mic.waitForExistence(timeout: 50), "Stella's voice interface (mic) rendered in the main app")
+        step("Stella voice interface reached")
+    }
 }

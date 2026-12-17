@@ -388,6 +388,14 @@ struct NetRunnerUnlockedContent: View {
             }
         }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+            // Simulator UI journeys (-NRTestEnterRoot YES): enter the main interface (NetRunnerRoot)
+            // without a loadable model, so the Cyberdeck / Multi-Terminal / Quickhack / Stella views
+            // can be exercised by automation. The views render their real empty / "no model" states;
+            // actual generation still needs a configured model. Compiled out of every release and
+            // device build, exactly like -NRTestUnlock / -NRAutoUnlock.
+            if UserDefaults.standard.bool(forKey: "NRTestEnterRoot") { finished = true; return }
+            #endif
             guard completed else { return }
             #if DEBUG && targetEnvironment(simulator)
             NRHangWatch.start()
