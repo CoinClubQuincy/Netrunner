@@ -381,6 +381,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("agent delegation lifecycle passed")
     }
 
+    /// Pillar journey (Reach remote control + transport + automated CLI execution): the governed
+    /// decision cores — control gate, takeover-absolute session machine, stream clamp, sealed-only
+    /// transport selector, and the fail-closed SSH command policy.
+    func testControlAndCommandPolicy() throws {
+        launch(["-NRControlSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "CONTROL PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Reach control/transport + CLI command policy governance verified, fail-closed")
+        step("control and command policy passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
