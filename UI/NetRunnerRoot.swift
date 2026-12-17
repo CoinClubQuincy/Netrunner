@@ -48,6 +48,27 @@ enum NRMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Every established capability that has a native screen, lifted into the primary navigation
+/// (drawer + the Switch-screen dropdown) so each opens its functional native interface directly
+/// rather than being buried under Settings. Terminus and IML get their own dedicated screens in a
+/// follow-up (Terminus needs a host-config surface; IML needs the renderer).
+enum NRCapability: String, Identifiable, CaseIterable {
+    case intelligenceObject, vault, devices, operations, voice, intelligence, models, accounts
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .intelligenceObject: return "Intelligence Object"
+        case .vault: return "Vault · Privacy & Security"
+        case .devices: return "Devices & Hardware"
+        case .operations: return "Operations Journal"
+        case .voice: return "Voice & Accessibility"
+        case .intelligence: return "Intelligence & Models"
+        case .models: return "Models & Providers"
+        case .accounts: return "Accounts & Integrations"
+        }
+    }
+}
+
 enum NRPaneSource: Identifiable, Equatable {
     case device
     case arc
@@ -169,6 +190,7 @@ struct NetRunnerRoot: View {
     let engine: AgentEngine
     @State private var mode: NRMode = .stella
     @State private var showDrawer = false
+    @State private var capability: NRCapability?
     @State private var showQuickhack = false
     @State private var showQuickhackOff = false
     @State private var showSettings = false
@@ -295,6 +317,26 @@ struct NetRunnerRoot: View {
             }
         }
         .fullScreenCover(isPresented: $showQuickhack) { NRQuickhackView() }
+        .sheet(item: $capability) { cap in
+            NavigationStack {
+                Group {
+                    switch cap {
+                    case .intelligenceObject: NRIntelligenceView()
+                    case .vault: NRPrivacySettings(close: { capability = nil })
+                    case .devices: NRDevicesSettings()
+                    case .operations: List { Section { NetRunnerOperationsSettings().padding(.vertical, 6) } }
+                    case .voice: NRVoiceSettings(engine: engine)
+                    case .intelligence: NRIntelligenceSettings(engine: engine)
+                    case .models: ConfigurationsView(engine: engine)
+                    case .accounts: SkillsManagerView(engine: engine, embedded: true)
+                    }
+                }
+                .navigationTitle(cap.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { capability = nil } } }
+            }
+            .accessibilityIdentifier("capability.\(cap.rawValue)")
+        }
         .sheet(isPresented: $showObservationRuns, onDismiss: { briefingRunID = nil }) {
             NavigationStack {
                 ScrollView {
@@ -407,6 +449,14 @@ struct NetRunnerRoot: View {
                 }
                 if quickhackEnabled {
                     Button { showQuickhack = true } label: { Label("Quickhacks", systemImage: "hexagon") }
+                }
+                Menu {
+                    ForEach(NRCapability.allCases) { cap in
+                        Button { capability = cap } label: { Text(cap.title) }
+                            .accessibilityIdentifier("nav.capability.\(cap.rawValue)")
+                    }
+                } label: {
+                    Label("Capabilities", systemImage: "square.grid.2x2")
                 }
                 if mode != .stella, !wide, workspace.graphs.count > 1 {
                     Picker("Project", selection: $directoryProjectID) {
@@ -714,14 +764,24 @@ struct NetRunnerRoot: View {
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
             row("Stella", on: mode == .stella) { setMode(.stella) }
+            row("Multi-Terminal", on: mode == .multi) { setMode(.multi) }
+            row("Cyberdeck", on: mode == .map) { setMode(.map) }
             Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
             row("New chat", on: false) {
                 setMode(.stella)
                 post(.nrNewSession)
             }
             row("History", on: false) { post(.nrOpenHistory) }
-            row("Settings", on: false) { showSettings = true }
             if quickhackEnabled { row("Quickhacks", on: false) { showQuickhack = true } }
+            Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(NRCapability.allCases) { cap in
+                        row(cap.title, on: false) { capability = cap }
+                    }
+                }
+            }
+            row("Settings", on: false) { showSettings = true }
             Spacer()
             row("Stop active work", on: false) { stopActiveWork() }
             row("Lock", on: false) { StellaAppLock.shared.lock() }

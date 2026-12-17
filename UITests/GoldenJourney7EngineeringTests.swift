@@ -316,6 +316,23 @@ final class NRSmokeJourneyTests: NRJourney {
         step("iml validator conformance passed")
     }
 
+    /// Pillar journey (navigation / integration): every established capability is now a first-class
+    /// destination in the primary navigation, not buried under Settings. Opening the drawer and
+    /// tapping a capability opens its native interface directly.
+    func testDrawerOpensCapabilityDirectly() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let io = app.buttons["drawer.Intelligence Object"]
+        XCTAssertTrue(io.waitForExistence(timeout: 30),
+                      "the drawer lifts Intelligence Object to a first-class destination")
+        io.tap()
+        XCTAssertTrue(app.navigationBars["Intelligence Object"].waitForExistence(timeout: 30),
+                      "tapping the capability opened its native interface directly")
+        step("capability opened directly from the drawer")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
