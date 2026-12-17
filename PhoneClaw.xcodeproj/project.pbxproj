@@ -304,6 +304,7 @@
 		95D637A521FF6571E12D90DA /* StellaMacUnlockTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B256F03E3DC88882E195FB9 /* StellaMacUnlockTools.swift */; };
 		93BE83B537437821140A8399 /* DeviceMacUnlockLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C1A5CCAA0FDC341E563A58 /* DeviceMacUnlockLive.swift */; };
 		809289C15E606828FB5EFD98 /* MacUnlockSetupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A25280DA9768BFE9A8497B6 /* MacUnlockSetupSheet.swift */; };
+		4F928A1333EAFA8EA3E52E86 /* ReachControlInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 529AE9059255600C1B165C09 /* ReachControlInput.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -617,6 +618,7 @@
 		1B256F03E3DC88882E195FB9 /* StellaMacUnlockTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaMacUnlockTools.swift; path = Tools/StellaMacUnlockTools.swift; sourceTree = SOURCE_ROOT; };
 		58C1A5CCAA0FDC341E563A58 /* DeviceMacUnlockLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceMacUnlockLive.swift; path = LLM/Backends/Remote/DeviceMacUnlockLive.swift; sourceTree = SOURCE_ROOT; };
 		7A25280DA9768BFE9A8497B6 /* MacUnlockSetupSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MacUnlockSetupSheet.swift; path = UI/MacUnlockSetupSheet.swift; sourceTree = SOURCE_ROOT; };
+		529AE9059255600C1B165C09 /* ReachControlInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReachControlInput.swift; path = LLM/Backends/Remote/ReachControlInput.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1183,6 +1185,7 @@
 				1B256F03E3DC88882E195FB9 /* StellaMacUnlockTools.swift */,
 				58C1A5CCAA0FDC341E563A58 /* DeviceMacUnlockLive.swift */,
 				7A25280DA9768BFE9A8497B6 /* MacUnlockSetupSheet.swift */,
+				529AE9059255600C1B165C09 /* ReachControlInput.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1682,6 +1685,7 @@
 				95D637A521FF6571E12D90DA /* StellaMacUnlockTools.swift in Sources */,
 				93BE83B537437821140A8399 /* DeviceMacUnlockLive.swift in Sources */,
 				809289C15E606828FB5EFD98 /* MacUnlockSetupSheet.swift in Sources */,
+				4F928A1333EAFA8EA3E52E86 /* ReachControlInput.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,

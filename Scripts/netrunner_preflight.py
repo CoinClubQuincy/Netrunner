@@ -442,6 +442,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Reach control input (Sill parity): structured device->Mac input codec composed with the
+        # ComputerControlGate spine (input needs an owner grant; takeover short-circuits; tamper rejected).
+        with tempfile.TemporaryDirectory(prefix="netrunner-reach-control-tests-") as tmp:
+            binary = Path(tmp) / "reach-control-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerComputerControl.swift"),
+                                     str(root / "LLM/Backends/Remote/ReachControlInput.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerReachControlTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Mac unlock pillar (Yosei parity): biometric-authorized remote-unlock protocol.
         with tempfile.TemporaryDirectory(prefix="netrunner-unlock-tests-") as tmp:
             binary = Path(tmp) / "unlock-tests"
