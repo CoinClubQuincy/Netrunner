@@ -455,6 +455,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("vault TOTP passed")
     }
 
+    /// Pillar journey (persistent autonomy / session recovery): the event-sourced task ledger —
+    /// transitions, notifications, secret-free receipts, fail-closed guards, deterministic replay,
+    /// and restart recovery (mid-run -> interrupted/resumable; terminal and paused preserved).
+    func testAutonomyLedgerRecovery() throws {
+        launch(["-NRLedgerSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "LEDGER ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "ledger line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("autonomy ledger recovery passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

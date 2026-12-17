@@ -192,6 +192,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "TOTP", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRLedgerSelfTest") {
+            let outcome = NetRunnerAutonomyLedgerSelfTest.run()
+            result.append(.init(id: "ledger",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "LEDGER", value: outcome.summary))
+        }
         #endif
 
         lines = result
