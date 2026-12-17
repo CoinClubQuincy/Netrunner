@@ -56,34 +56,5 @@ final class KeychainUnlockBlobStore: UnlockBlobStore, @unchecked Sendable {
         try? NetRunnerKeyService.shared.forget(slot(deviceID), actor: "gateway.unlock")
     }
 }
-
-/// On-wire JSON for a MacUnlockAuthorization (the struct itself holds raw Data, so it is encoded
-/// with base64 fields). The device encodes the same shape before sending it over the sealed body.
-enum MacUnlockWire {
-    static func decodeAuthorization(_ data: Data) -> MacUnlockAuthorization? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let macID = obj["mac_id"] as? String,
-              let deviceID = obj["device_id"] as? String,
-              let nonce = obj["nonce"] as? String,
-              let expires = obj["expires_at"] as? Double,
-              let sealedB64 = obj["sealed_key"] as? String,
-              let sealed = Data(base64Encoded: sealedB64) else { return nil }
-        return MacUnlockAuthorization(macID: macID, deviceID: deviceID, nonce: nonce,
-                                      expiresAt: Date(timeIntervalSince1970: expires), sealedKey: sealed)
-    }
-
-    static func encodeAuthorization(_ auth: MacUnlockAuthorization) -> [String: Any] {
-        ["mac_id": auth.macID, "device_id": auth.deviceID, "nonce": auth.nonce,
-         "expires_at": auth.expiresAt.timeIntervalSince1970,
-         "sealed_key": auth.sealedKey.base64EncodedString()]
-    }
-
-    /// Enrollment body: just the encrypted blob (base64). Carries nothing secret on its own.
-    static func decodeEnrollBlob(_ data: Data) -> Data? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let b64 = obj["mac_blob"] as? String else { return nil }
-        return Data(base64Encoded: b64)
-    }
-
-    static func encodeEnrollBlob(_ blob: Data) -> [String: Any] { ["mac_blob": blob.base64EncodedString()] }
-}
+// MacUnlockWire (the on-wire JSON codec) now lives in the shared, symlinked MacUnlockWire.swift so
+// the device and Mac halves share one definition.

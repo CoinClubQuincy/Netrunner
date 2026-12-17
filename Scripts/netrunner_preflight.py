@@ -452,13 +452,30 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
-        # Mac unlock over the sealed channel: authorize/resolve keyed by the GatewayChannel
-        # nr-unlock/1 session key (both sides derive the same key from one HPKE request).
+        # Mac unlock over the sealed channel: authorize/resolve keyed by GatewayChannel.unlockKey,
+        # the stable pairing key both sides derive via static ECDH (nr-unlock/1).
         with tempfile.TemporaryDirectory(prefix="netrunner-unlock-channel-tests-") as tmp:
             binary = Path(tmp) / "unlock-channel-tests"
             result = subprocess.run([swiftc, str(root / "LLM/Backends/Remote/GatewayChannel.swift"),
                                      str(root / "Tools/NetRunnerMacUnlock.swift"),
                                      str(root / "Tests/NetRunnerStandalone/NetRunnerUnlockChannelTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+        # Device half of Mac unlock: DeviceMacUnlock's wire output decodes + resolves on the Mac
+        # side through the shared MacUnlockWire codec (guards against drift between the two halves).
+        with tempfile.TemporaryDirectory(prefix="netrunner-device-unlock-tests-") as tmp:
+            binary = Path(tmp) / "device-unlock-tests"
+            result = subprocess.run([swiftc, str(root / "LLM/Backends/Remote/GatewayChannel.swift"),
+                                     str(root / "LLM/Backends/Remote/GatewayClient.swift"),
+                                     str(root / "LLM/Backends/Remote/GatewayCredentialVault.swift"),
+                                     str(root / "LLM/Backends/Remote/NetRunnerKeyService.swift"),
+                                     str(root / "Tools/NetRunnerMacUnlock.swift"),
+                                     str(root / "LLM/Backends/Remote/MacUnlockWire.swift"),
+                                     str(root / "LLM/Backends/Remote/DeviceMacUnlock.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerDeviceUnlockTests.swift"), "-o", str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(binary)], cwd=root)
