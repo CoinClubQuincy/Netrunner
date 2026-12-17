@@ -414,6 +414,7 @@ class ToolRegistry {
         StellaPlanTools.register(into: self)
         StellaQuickhackTools.register(into: self)
         StellaMacUnlockTools.register(into: self)
+        StellaReachControlTools.register(into: self)
         StellaDiscoveryTools.register(into: self)
         StellaMediaMotion.register(into: self)
         StellaBLETools.register(into: self)
