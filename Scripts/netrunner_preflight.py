@@ -452,6 +452,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Mac unlock over the sealed channel: authorize/resolve keyed by the GatewayChannel
+        # nr-unlock/1 session key (both sides derive the same key from one HPKE request).
+        with tempfile.TemporaryDirectory(prefix="netrunner-unlock-channel-tests-") as tmp:
+            binary = Path(tmp) / "unlock-channel-tests"
+            result = subprocess.run([swiftc, str(root / "LLM/Backends/Remote/GatewayChannel.swift"),
+                                     str(root / "Tools/NetRunnerMacUnlock.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerUnlockChannelTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Vault persistence: encrypted-at-rest store + broker-through-store path.
         with tempfile.TemporaryDirectory(prefix="netrunner-vault-store-tests-") as tmp:
             binary = Path(tmp) / "vault-store-tests"

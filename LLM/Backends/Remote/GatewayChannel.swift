@@ -97,6 +97,8 @@ enum GatewayChannel {
         let responseKey: SymmetricKey
         /// Screen/media key (pillar 6), domain-separated from responseKey. Feeds NetRunnerMediaChannel.
         let screenKey: SymmetricKey
+        /// Mac-unlock session key, domain-separated. Feeds NetRunnerMacUnlock.authorize(sessionKey:).
+        let unlockKey: SymmetricKey
     }
 
     static func makeEnvelope(method: String, path: String, body: Data?, now: Date = Date()) -> Envelope {
@@ -113,11 +115,12 @@ enum GatewayChannel {
         let ciphertext = try sender.seal(plaintext, authenticating: Data(deviceID.utf8))
         let responseKey = try sender.exportSecret(context: Data("nr-response/1".utf8), outputByteCount: 32)
         let screenKey = try sender.exportSecret(context: Data("nr-screen/1".utf8), outputByteCount: 32)
+        let unlockKey = try sender.exportSecret(context: Data("nr-unlock/1".utf8), outputByteCount: 32)
         let enc = sender.encapsulatedKey
         var wire = Data([UInt8(enc.count >> 8), UInt8(enc.count & 0xff)])
         wire.append(enc)
         wire.append(ciphertext)
-        return Sealed(wire: wire, responseKey: responseKey, screenKey: screenKey)
+        return Sealed(wire: wire, responseKey: responseKey, screenKey: screenKey, unlockKey: unlockKey)
     }
 
     struct Opened {
@@ -125,6 +128,8 @@ enum GatewayChannel {
         let responseKey: SymmetricKey
         /// Screen/media key (pillar 6), domain-separated from responseKey. Feeds NetRunnerMediaChannel.
         let screenKey: SymmetricKey
+        /// Mac-unlock session key, domain-separated. Feeds NetRunnerMacUnlock.resolve(sessionKey:).
+        let unlockKey: SymmetricKey
         /// Identifies this exact request for the replay guard.
         let fingerprint: Data
     }
@@ -142,6 +147,7 @@ enum GatewayChannel {
         let plaintext: Data
         let responseKey: SymmetricKey
         let screenKey: SymmetricKey
+        let unlockKey: SymmetricKey
         do {
             var recipient = try HPKE.Recipient(privateKey: macKey, ciphersuite: suite,
                                                info: info(macID: macID, deviceID: deviceID),
@@ -149,11 +155,13 @@ enum GatewayChannel {
             plaintext = try recipient.open(ciphertext, authenticating: Data(deviceID.utf8))
             responseKey = try recipient.exportSecret(context: Data("nr-response/1".utf8), outputByteCount: 32)
             screenKey = try recipient.exportSecret(context: Data("nr-screen/1".utf8), outputByteCount: 32)
+            unlockKey = try recipient.exportSecret(context: Data("nr-unlock/1".utf8), outputByteCount: 32)
         } catch {
             throw Failure.authentication
         }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: plaintext) else { throw Failure.malformed }
-        return Opened(envelope: envelope, responseKey: responseKey, screenKey: screenKey, fingerprint: Data(SHA256.hash(data: enc)))
+        return Opened(envelope: envelope, responseKey: responseKey, screenKey: screenKey,
+                      unlockKey: unlockKey, fingerprint: Data(SHA256.hash(data: enc)))
     }
 
     // MARK: Response frames
