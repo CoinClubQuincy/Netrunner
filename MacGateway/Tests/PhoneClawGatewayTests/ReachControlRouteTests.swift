@@ -175,4 +175,44 @@ final class ReachControlRouteTests: XCTestCase {
         let i = try await drive(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey, path: "/v1/control/input", body: bad)
         XCTAssertEqual(i, 400, "an unknown input kind is rejected")
     }
+
+    // MARK: Coordinate tampering is rejected at the wire boundary (fail-closed, nothing injected)
+
+    /// A granted session still rejects an input whose normalized coordinates are out of range, and
+    /// never hands it to the actuator — the decode boundary is the guard, not the gate alone.
+    func testTamperedCoordinatesRejectedEndToEnd() async throws {
+        let spy = SpyReachActuator()
+        let (svc, macKey) = makeService(actuator: spy)
+        let (deviceID, deviceKey) = try await pair(svc)
+        _ = try await drive(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey, path: "/v1/control/grant", body: nil)
+        // x well outside 0...1 — a tampered pointer position.
+        let oob = try JSONSerialization.data(withJSONObject: ["kind": "click", "x": 5.0, "y": 0.5, "button": 0])
+        let s1 = try await drive(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey, path: "/v1/control/input", body: oob)
+        XCTAssertEqual(s1, 400, "an out-of-range coordinate is rejected at decode")
+        // scroll delta outside -1...1.
+        let oobDelta = try JSONSerialization.data(withJSONObject: ["kind": "scroll", "dx": 0.0, "dy": 42.0])
+        let s2 = try await drive(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey, path: "/v1/control/input", body: oobDelta)
+        XCTAssertEqual(s2, 400, "an out-of-range delta is rejected at decode")
+        XCTAssertTrue(spy.injected.isEmpty, "a tampered event never reaches the actuator")
+    }
+
+    /// Pure decoder contract: valid round-trips; out-of-range and non-finite coordinates decode to nil.
+    func testWireDecodeValidation() throws {
+        let valid = ReachControlEvent(kind: .click, x: 0.5, y: 0.25, button: 0)
+        XCTAssertEqual(ReachControlWire.decode(ReachControlWire.encode(valid)), valid, "valid event round-trips")
+
+        XCTAssertNil(ReachControlWire.decode(["kind": "click", "x": 1.5, "y": 0.5]), "x > 1 rejected")
+        XCTAssertNil(ReachControlWire.decode(["kind": "click", "x": -0.1, "y": 0.5]), "x < 0 rejected")
+        XCTAssertNil(ReachControlWire.decode(["kind": "scroll", "dy": 2.0]), "dy > 1 rejected")
+        XCTAssertNil(ReachControlWire.decode(["kind": "drag", "dx": -9.0]), "dx < -1 rejected")
+        XCTAssertNil(ReachControlWire.decode(["kind": "moveMouse", "x": Double.nan, "y": 0.5]), "NaN coordinate rejected")
+        XCTAssertNil(ReachControlWire.decode(["kind": "moveMouse", "x": Double.infinity, "y": 0.5]), "infinite coordinate rejected")
+        XCTAssertNil(ReachControlWire.decode(["x": 0.5, "y": 0.5]), "missing kind rejected")
+        XCTAssertNil(ReachControlWire.decode(["kind": "frobnicate"]), "unknown kind rejected")
+
+        // Boundaries are inclusive and a payload with no coordinates (typeText) is valid.
+        XCTAssertNotNil(ReachControlWire.decode(["kind": "click", "x": 0.0, "y": 1.0]), "0 and 1 are in range")
+        XCTAssertEqual(ReachControlWire.decode(["kind": "typeText", "text": "hi"]),
+                       ReachControlEvent(kind: .typeText, text: "hi"), "coordinate-free event decodes")
+    }
 }
