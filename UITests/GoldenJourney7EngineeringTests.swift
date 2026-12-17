@@ -156,3 +156,15 @@ final class GoldenJourney7EngineeringTests: NRJourney {
         if allow.waitForExistence(timeout: 4) { allow.tap() }
     }
 }
+
+/// Minimal smoke journey (no paired Mac needed): the app launches, the lock terminal unlocks via
+/// the debug test-unlock hook, and Stella's main interface becomes reachable. Proves the core
+/// launch -> unlock -> shell journey in the simulator with per-step screenshot evidence (NRJourney
+/// attaches a screenshot at each step). This is simulated acceptance, not hardware Face ID.
+final class NRSmokeJourneyTests: NRJourney {
+    func testLaunchUnlockReachStella() throws {
+        launch()   // launch() passes -NRTestUnlock YES by default, bypassing Face ID in debug builds
+        unlock()   // taps Authenticate and asserts Stella's mic (the main interface) is reachable
+        step("stella ready")
+    }
+}
