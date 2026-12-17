@@ -339,6 +339,8 @@
 		42178D818E522DF1E29436C1 /* NetRunnerIMLConformanceVectors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E92D95C90AAFF7400E4EA24 /* NetRunnerIMLConformanceVectors.swift */; };
 		57C9B8258719BB6236436FFE /* NetRunnerIMLConformanceSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3BBDABD3884844226056B6E /* NetRunnerIMLConformanceSelfTest.swift */; };
 		BFE4FF9A5468AF473658EFFF /* NetRunnerQuickhackCyberdeckSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31FDB36815C160EC45F38720 /* NetRunnerQuickhackCyberdeckSelfTest.swift */; };
+		4D8D13E67EACF55D333E2113 /* NetRunnerKnownHostsPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF67E28F2C7AB6B01EB0D481 /* NetRunnerKnownHostsPersistence.swift */; };
+		2105A1AE095037CF98392249 /* NetRunnerKnownHostsTOFUSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3690151245DA73C986B4F38 /* NetRunnerKnownHostsTOFUSelfTest.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -682,6 +684,8 @@
 		8E92D95C90AAFF7400E4EA24 /* NetRunnerIMLConformanceVectors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerIMLConformanceVectors.swift; path = Tools/NetRunnerIMLConformanceVectors.swift; sourceTree = SOURCE_ROOT; };
 		C3BBDABD3884844226056B6E /* NetRunnerIMLConformanceSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerIMLConformanceSelfTest.swift; path = Tools/NetRunnerIMLConformanceSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		31FDB36815C160EC45F38720 /* NetRunnerQuickhackCyberdeckSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerQuickhackCyberdeckSelfTest.swift; path = Tools/NetRunnerQuickhackCyberdeckSelfTest.swift; sourceTree = SOURCE_ROOT; };
+		AF67E28F2C7AB6B01EB0D481 /* NetRunnerKnownHostsPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKnownHostsPersistence.swift; path = Tools/NetRunnerKnownHostsPersistence.swift; sourceTree = SOURCE_ROOT; };
+		A3690151245DA73C986B4F38 /* NetRunnerKnownHostsTOFUSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKnownHostsTOFUSelfTest.swift; path = Tools/NetRunnerKnownHostsTOFUSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1283,6 +1287,8 @@
 				8E92D95C90AAFF7400E4EA24 /* NetRunnerIMLConformanceVectors.swift */,
 				C3BBDABD3884844226056B6E /* NetRunnerIMLConformanceSelfTest.swift */,
 				31FDB36815C160EC45F38720 /* NetRunnerQuickhackCyberdeckSelfTest.swift */,
+				AF67E28F2C7AB6B01EB0D481 /* NetRunnerKnownHostsPersistence.swift */,
+				A3690151245DA73C986B4F38 /* NetRunnerKnownHostsTOFUSelfTest.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1822,6 +1828,8 @@
 				42178D818E522DF1E29436C1 /* NetRunnerIMLConformanceVectors.swift in Sources */,
 				57C9B8258719BB6236436FFE /* NetRunnerIMLConformanceSelfTest.swift in Sources */,
 				BFE4FF9A5468AF473658EFFF /* NetRunnerQuickhackCyberdeckSelfTest.swift in Sources */,
+				4D8D13E67EACF55D333E2113 /* NetRunnerKnownHostsPersistence.swift in Sources */,
+				2105A1AE095037CF98392249 /* NetRunnerKnownHostsTOFUSelfTest.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,

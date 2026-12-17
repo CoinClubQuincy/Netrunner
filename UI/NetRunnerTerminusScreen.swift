@@ -188,13 +188,20 @@ private struct AddHostSheet: View {
 
 private struct TerminalHandle: Identifiable { let id: String }
 
+private struct PendingHostKey: Identifiable {
+    let id = UUID()
+    let fingerprint: String
+}
+
 private struct HostDetailSheet: View {
     let host: SSHHostProfile
     @Environment(\.dismiss) private var dismiss
 
+    @StateObject private var knownHosts = NetRunnerKnownHostsStore()
     @State private var connecting = false
     @State private var session: TerminalHandle?
     @State private var connectError: String?
+    @State private var pendingFirstUse: PendingHostKey?
 
     var body: some View {
         NavigationStack {
@@ -217,14 +224,33 @@ private struct HostDetailSheet: View {
                     .accessibilityIdentifier("terminus.connect")
                     if let connectError {
                         Text(connectError).font(.caption).foregroundStyle(Theme.warning)
+                            .accessibilityIdentifier("terminus.connect.error")
                     }
-                    Text("Opens an SSH session through the Secure-Enclave-rooted Vault bridge. The key is brokered and never exposed; host-key verification is trust-on-first-use and fail-closed on a changed key.")
+                    if let fp = knownHosts.fingerprint(host: host.hostname, port: host.port) {
+                        LabeledContent("Pinned host key", value: fp).font(.caption)
+                    }
+                    Text("Opens an SSH session through the Secure-Enclave-rooted Vault bridge. The key is brokered and never exposed. The host key is pinned on first connect only after you confirm its fingerprint, and a later change is refused as a possible interception — never silently re-trusted.")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
             .navigationTitle(host.alias)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .alert("Unknown host key", isPresented: Binding(
+                get: { pendingFirstUse != nil },
+                set: { if !$0 { pendingFirstUse = nil } })) {
+                Button("Trust and connect") {
+                    if let fp = pendingFirstUse?.fingerprint {
+                        _ = knownHosts.confirmFirstUse(host: host.hostname, port: host.port, fingerprint: fp)
+                    }
+                    pendingFirstUse = nil
+                    connect()
+                }
+                .accessibilityIdentifier("terminus.trustHostKey")
+                Button("Cancel", role: .cancel) { pendingFirstUse = nil }
+            } message: {
+                Text("\(host.hostname):\(host.port) presented a host key that is not yet pinned:\n\n\(pendingFirstUse?.fingerprint ?? "")\n\nConfirm this fingerprint matches the server before trusting it. It will be pinned for future connects.")
+            }
             .fullScreenCover(item: $session) { handle in
                 NavigationStack {
                     NetRunnerTerminusSessionView(handle: handle.id, title: host.alias)
@@ -247,18 +273,31 @@ private struct HostDetailSheet: View {
         connecting = true
         connectError = nil
         let profile = host
+        // Verify against the PERSISTED pins, fail-closed: an unpinned host is refused here and
+        // surfaced for explicit owner confirmation (TOFU), never auto-trusted; a changed key is a
+        // hard mismatch. The private key flows source -> broker -> operator -> Citadel only and is
+        // never returned here.
+        let pinned = knownHosts.store
         DispatchQueue.global().async {
             do {
-                // Trust-on-first-use pins the host key; a later change is a hard reject. The private
-                // key flows source -> broker -> operator -> Citadel only and is never returned here.
                 let handle = try NetRunnerVaultCustody.shared.connect(
                     profile: profile,
-                    knownHosts: KnownHostsStore(),
-                    firstUse: .trustOnFirstUse,
+                    knownHosts: pinned,
+                    firstUse: .reject,
                     reason: "Unlock the Vault to connect to \(profile.alias)")
                 DispatchQueue.main.async {
                     connecting = false
                     session = TerminalHandle(id: handle)
+                }
+            } catch let NetRunnerSSHError.unknownHostKey(fingerprint) {
+                DispatchQueue.main.async {
+                    connecting = false
+                    pendingFirstUse = PendingHostKey(fingerprint: fingerprint)
+                }
+            } catch let NetRunnerSSHError.hostKeyMismatch(expected, presented) {
+                DispatchQueue.main.async {
+                    connecting = false
+                    connectError = "Host key CHANGED — refusing to connect (possible interception). Pinned \(expected); presented \(presented). If the server legitimately rekeyed, remove the pin deliberately."
                 }
             } catch {
                 DispatchQueue.main.async {

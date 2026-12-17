@@ -424,6 +424,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("quickhack and cyberdeck cores passed")
     }
 
+    /// Pillar journey (Terminus persistent known-hosts / TOFU): a host trusted once stays trusted
+    /// across store reopen (persistence), a changed key is a hard mismatch, and there is no silent
+    /// re-trust or re-pin.
+    func testTerminusTOFUPersistence() throws {
+        launch(["-NRTOFUSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "TOFU ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "TOFU line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("terminus TOFU persistence passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

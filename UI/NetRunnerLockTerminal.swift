@@ -174,6 +174,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "QHCD", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRTOFUSelfTest") {
+            let outcome = NetRunnerKnownHostsTOFUSelfTest.run()
+            result.append(.init(id: "tofu",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "TOFU", value: outcome.summary))
+        }
         #endif
 
         lines = result
