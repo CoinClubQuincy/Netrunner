@@ -112,6 +112,12 @@ final class LockTerminalProbe: ObservableObject {
                                       value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRVaultBridgeSelfTest") {
+            let outcome = NetRunnerVaultBridgeSelfTest.run()
+            result.append(.init(id: "vault-bridge",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "VAULT", value: outcome.summary))
+        }
         #endif
 
         lines = result

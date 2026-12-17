@@ -327,6 +327,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("intelligence object round-trip passed")
     }
 
+    /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
+    /// sealed store delivers the exact secret through the broker only under a valid, strongly-
+    /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.
+    func testVaultCredentialBridge() throws {
+        launch(["-NRVaultBridgeSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "VAULT PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "SE-rooted vault store + broker delivered the sealed key; fail-closed negatives held")
+        step("vault credential bridge passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
