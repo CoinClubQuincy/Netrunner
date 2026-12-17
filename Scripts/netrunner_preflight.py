@@ -442,6 +442,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # ACP client (Happy parity): session driver over a scripted transport — lifecycle + the
+        # permission gate (voice never auto-allows a consequential tool).
+        with tempfile.TemporaryDirectory(prefix="netrunner-acp-client-tests-") as tmp:
+            binary = Path(tmp) / "acp-client-tests"
+            result = subprocess.run([swiftc, str(root / "Tools/NetRunnerACP.swift"),
+                                     str(root / "LLM/Backends/Remote/ACPClient.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/NetRunnerACPClientTests.swift"), "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Reach control input (Sill parity): structured device->Mac input codec composed with the
         # ComputerControlGate spine (input needs an owner grant; takeover short-circuits; tamper rejected).
         with tempfile.TemporaryDirectory(prefix="netrunner-reach-control-tests-") as tmp:

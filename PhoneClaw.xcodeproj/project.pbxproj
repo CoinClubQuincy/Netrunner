@@ -308,6 +308,7 @@
 		484FBBD87EADC58F3189AAEB /* DeviceReachControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FF3F1D5BFDB7D4F06E5176 /* DeviceReachControl.swift */; };
 		987946C6314CC180A34C0EF7 /* DeviceReachControlLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDEF2CB5F9F5105272DC99D9 /* DeviceReachControlLive.swift */; };
 		B80ADAC74D4F441E67126DD1 /* StellaReachControlTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FF1DC53EC43832E2C68A733 /* StellaReachControlTools.swift */; };
+		06B929B7E769C654160D3FC8 /* ACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89FEA0227C3E4B050D06C512 /* ACPClient.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -625,6 +626,7 @@
 		F0FF3F1D5BFDB7D4F06E5176 /* DeviceReachControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceReachControl.swift; path = LLM/Backends/Remote/DeviceReachControl.swift; sourceTree = SOURCE_ROOT; };
 		FDEF2CB5F9F5105272DC99D9 /* DeviceReachControlLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceReachControlLive.swift; path = LLM/Backends/Remote/DeviceReachControlLive.swift; sourceTree = SOURCE_ROOT; };
 		7FF1DC53EC43832E2C68A733 /* StellaReachControlTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaReachControlTools.swift; path = Tools/StellaReachControlTools.swift; sourceTree = SOURCE_ROOT; };
+		89FEA0227C3E4B050D06C512 /* ACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ACPClient.swift; path = LLM/Backends/Remote/ACPClient.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1195,6 +1197,7 @@
 				F0FF3F1D5BFDB7D4F06E5176 /* DeviceReachControl.swift */,
 				FDEF2CB5F9F5105272DC99D9 /* DeviceReachControlLive.swift */,
 				7FF1DC53EC43832E2C68A733 /* StellaReachControlTools.swift */,
+				89FEA0227C3E4B050D06C512 /* ACPClient.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1698,6 +1701,7 @@
 				484FBBD87EADC58F3189AAEB /* DeviceReachControl.swift in Sources */,
 				987946C6314CC180A34C0EF7 /* DeviceReachControlLive.swift in Sources */,
 				B80ADAC74D4F441E67126DD1 /* StellaReachControlTools.swift in Sources */,
+				06B929B7E769C654160D3FC8 /* ACPClient.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,
