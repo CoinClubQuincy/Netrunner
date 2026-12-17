@@ -162,6 +162,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "AUTO", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRIMLConformanceSelfTest") {
+            let outcome = NetRunnerIMLConformanceSelfTest.run()
+            result.append(.init(id: "iml-conf",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "IML CONF", value: outcome.summary))
+        }
         #endif
 
         lines = result

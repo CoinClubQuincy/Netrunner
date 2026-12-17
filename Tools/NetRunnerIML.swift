@@ -77,6 +77,19 @@ public enum NetRunnerIML {
         }
         if let schema = doc["schema"] as? String {
             if schema != "iml/1" && schema != "ciml/2" { codes.insert(.E_SCHEMA_KIND) }
+            // Schema kind must match binding kinds: iml/1 is the API surface (openapi bindings
+            // only); ciml/2 is the contract surface (evm/contract bindings only). An iml/1 document
+            // cannot carry a contract binding, and a ciml/2 document cannot carry an openapi binding.
+            if let bindings = doc["bindings"] as? [String: Any] {
+                let kinds = bindings.values.compactMap { ($0 as? [String: Any])?["kind"] as? String }
+                let contractKinds: Set<String> = ["evm", "contract"]
+                if schema == "iml/1", kinds.contains(where: { contractKinds.contains($0) }) {
+                    codes.insert(.E_SCHEMA_KIND)
+                }
+                if schema == "ciml/2", kinds.contains("openapi") {
+                    codes.insert(.E_SCHEMA_KIND)
+                }
+            }
         }
         if let id = doc["id"] as? String {
             let r = NSRange(id.startIndex..., in: id)
@@ -232,6 +245,9 @@ public enum NetRunnerIML {
                     if let s = v as? String {
                         if !(s.hasPrefix("{") && s.hasSuffix("}")) { codes.insert(.E_RAW_STYLE) }
                     } else { codes.insert(.E_RAW_STYLE) }
+                } else {
+                    // presentation holds only roles and token slots; any other key is raw styling.
+                    codes.insert(.E_RAW_STYLE)
                 }
             }
         }

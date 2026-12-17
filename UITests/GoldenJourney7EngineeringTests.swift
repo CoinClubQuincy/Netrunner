@@ -402,6 +402,16 @@ final class NRSmokeJourneyTests: NRJourney {
         step("automations action gate passed")
     }
 
+    /// Pillar journey (IML conformance): the native validator run against the canonical PUBLIC
+    /// conformance vectors — valid vectors validate, invalid vectors surface the expected codes.
+    func testIMLConformanceVectors() throws {
+        launch(["-NRIMLConformanceSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "IMLCONF")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "conformance line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "conformance result: \(line.label)")
+        step("iml conformance vectors passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
