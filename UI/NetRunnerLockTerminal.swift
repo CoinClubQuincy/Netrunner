@@ -66,6 +66,21 @@ final class LockTerminalProbe: ObservableObject {
         result.append(.init(id: "sessions", level: .info, label: "SESSIONS", value: "NOT LINKED"))
         result.append(.init(id: "decisions", level: .info, label: "DECISIONS", value: "NOT LINKED"))
         result.append(.init(id: "events", level: .info, label: "RECENT EVENTS", value: "NOT LINKED"))
+
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "NRTerminusSelfTest") {
+            result.append(.init(id: "terminus", level: .wait, label: "TERMINUS", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = NetRunnerTerminusSelfTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "terminus" }) else { return }
+                self.lines[i] = .init(id: "terminus",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "TERMINUS",
+                                      value: outcome.summary)
+            }
+        }
+        #endif
+
         lines = result
 
         guard monitor == nil else { return }

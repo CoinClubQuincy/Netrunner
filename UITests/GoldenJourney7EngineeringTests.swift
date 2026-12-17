@@ -279,6 +279,19 @@ final class NRSmokeJourneyTests: NRJourney {
         step("session persistence / recovery feed surfaced")
     }
 
+    /// Pillar journey (Terminus / live SSH): the lock terminal runs the Terminus host-key
+    /// self-test against REAL NIOSSH keys (fingerprint + fail-closed verify: unknown rejected,
+    /// pinned accepted, changed-key rejected) and surfaces the result. Simulated functional
+    /// acceptance of the SSH security core; no external host required. Live end-to-end SSH still
+    /// needs a reachable host.
+    func testTerminusHostKeySelfTest() throws {
+        launch(["-NRTerminusSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "HOSTKEY PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Terminus host-key verification self-test PASSED on the lock terminal (real NIOSSH keys, fail-closed)")
+        step("terminus host-key self-test passed")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
