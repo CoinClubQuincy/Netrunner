@@ -107,6 +107,28 @@ final class RemoteInferenceService: InferenceService {
         UserDefaults.standard.string(forKey: modelNameDefaultsKey) ?? ""
     }
 
+    // MARK: - Sealed LAN gateway (pillar 5)
+
+    /// macID of a LAN gateway model id "remote::<macID>::<model>" (not a setup-* connection), else nil.
+    static func sealedMacID(for modelID: String) -> String? {
+        let parts = modelID.components(separatedBy: "::")
+        guard parts.count == 3, parts[0] == "remote",
+              !parts[1].isEmpty, !parts[1].hasPrefix("setup-") else { return nil }
+        return parts[1]
+    }
+
+    /// GatewayClient posts to <root>/v1/sealed; resolveRemoteModel yields the ".../v1" base, so drop a trailing "v1".
+    static func sealedGatewayRoot(from url: URL) -> URL {
+        url.lastPathComponent == "v1" ? url.deletingLastPathComponent() : url
+    }
+
+    /// OpenAI-compatible streaming chat body for the sealed gateway (provider .computer dialect).
+    static func sealedChatBody(messages: [[String: String]], model: String, maxTokens: Int) throws -> Data {
+        let body: [String: Any] = ["model": model, "stream": true,
+                                   "messages": messages, "max_tokens": maxTokens]
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+
     // MARK: - Lifecycle
 
     /// 远程模型没有「加载」概念 —— 刷新配置 + 确认网关可达即视为已加载。
@@ -121,19 +143,27 @@ final class RemoteInferenceService: InferenceService {
             self.statusMessage = ""
             try Task.checkCancellation()
             // Legacy unbound endpoints are intentionally disabled. No reachability
-            // request or model preparation may run for an unconfigured model.
-            guard modelID.hasPrefix("remote::setup-"),
-                  NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+            // request or model preparation may run for an unconfigured model. A LAN
+            // gateway model (remote::<macID>::…) loads only when sealed credentials exist
+            // for that Mac (pillar 5); otherwise only setup-* connections are accepted.
+            guard NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
             let ticket = try StellaAppLock.sessionTicket()
-            guard let connection = NetRunnerModelConnections.resolve(modelID) else {
-                throw RemoteInferenceError.notConfigured
+            let statusTitle: String
+            if let macID = Self.sealedMacID(for: modelID), GatewayCredentialVault.load(macID: macID) != nil {
+                statusTitle = "your computer · secure channel"
+            } else {
+                guard modelID.hasPrefix("remote::setup-") else { throw ArcBridgeError.disabled }
+                guard let connection = NetRunnerModelConnections.resolve(modelID) else {
+                    throw RemoteInferenceError.notConfigured
+                }
+                statusTitle = connection.provider.title
             }
             try StellaAppLock.validateTicket(ticket)
             try Task.checkCancellation()
             guard self.admission.publishLoaded(lifecycle) else { throw CancellationError() }
             self.configuredModelID = modelID
             self.isLoaded = true
-            self.statusMessage = "Ready · \(connection.provider.title)"
+            self.statusMessage = "Ready · \(statusTitle)"
         }
     }
 
@@ -289,7 +319,59 @@ final class RemoteInferenceService: InferenceService {
             guard admission.accepts(generation), activeGeneration == generation,
                   NetRunnerNetworkPolicy.configuredInferenceAllowed,
                   isLoaded else { throw ArcBridgeError.disabled }
-            guard let id = configuredModelID, let connection = NetRunnerModelConnections.resolve(id) else {
+            guard let id = configuredModelID else { throw RemoteInferenceError.notConfigured }
+
+            // Pillar 5: a paired LAN gateway model streams over the HPKE-sealed channel.
+            // Gated on sealed credentials existing for the Mac — fail-closed, NO plaintext
+            // downgrade. Setup-* connections fall through to the existing HTTPS path below.
+            if let macID = Self.sealedMacID(for: id), let creds = GatewayCredentialVault.load(macID: macID) {
+                let decision = NetRunnerRemoteTransport.decide(
+                    sealedChannelReady: !creds.expired, credentialsExpired: creds.expired)
+                guard case .useSealed = decision else { throw RemoteInferenceError.notConfigured }
+                guard let resolver = endpointResolver, let resolved = await resolver(id) else {
+                    throw RemoteInferenceError.unreachable
+                }
+                let root = Self.sealedGatewayRoot(from: resolved.url)
+                let body = try Self.sealedChatBody(messages: messages, model: resolved.modelName,
+                                                   maxTokens: maxOutputTokens)
+                let revocation = NetRunnerRemoteRevocation()
+                func validateSealed() throws {
+                    try Task.checkCancellation()
+                    try StellaAppLock.validateTicket(ticket)
+                    guard admission.accepts(generation), !revocation.isRevoked,
+                          activeGeneration == generation, configuredModelID == id,
+                          NetRunnerNetworkPolicy.configuredInferenceAllowed else { throw ArcBridgeError.disabled }
+                }
+                let policyObserver = NotificationCenter.default.addObserver(
+                    forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+                ) { _ in if !NetRunnerNetworkPolicy.configuredInferenceAllowed { revocation.revoke() } }
+                let connectionObserver = NotificationCenter.default.addObserver(
+                    forName: Notification.Name("NetRunnerModelConnectionsChanged"), object: nil, queue: nil
+                ) { _ in revocation.revoke() }
+                let lockObserver = NotificationCenter.default.addObserver(
+                    forName: Notification.Name("NetRunnerInferenceSessionRevoked"), object: nil, queue: nil
+                ) { _ in revocation.revoke() }
+                defer {
+                    NotificationCenter.default.removeObserver(policyObserver)
+                    NotificationCenter.default.removeObserver(connectionObserver)
+                    NotificationCenter.default.removeObserver(lockObserver)
+                }
+                try validateSealed()
+                // SealedChatTransport validates stream completion internally and is fail-closed
+                // (GatewayClient refuses non-200 inner status and truncated frames).
+                try await SealedChatTransport.stream(root: root, credentials: creds,
+                                                     provider: .computer, body: body) { token in
+                    try validateSealed()
+                    if ttftMs == nil { ttftMs = (CFAbsoluteTimeGetCurrent() - started) * 1000 }
+                    chunkCount += 1
+                    continuation.yield(token)
+                }
+                try validateSealed()
+                continuation.finish()
+                return
+            }
+
+            guard let connection = NetRunnerModelConnections.resolve(id) else {
                 throw RemoteInferenceError.notConfigured
             }
             let req = try connection.generationRequest(messages: messages, streaming: true,
