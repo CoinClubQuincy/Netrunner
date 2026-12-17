@@ -385,6 +385,27 @@ final class NRSmokeJourneyTests: NRJourney {
         openSettingsPane("Accounts & Integrations", navBar: "Accounts & Integrations")
     }
 
+    /// Pillar journey (autonomy ledger — decisions & evidence): Settings -> Memory & Knowledge ->
+    /// Decisions & evidence. Verifies the nested autonomy decision/evidence ledger renders.
+    func testOpensDecisionsEvidence() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present")
+        settings.tap()
+        let mem = app.buttons["Memory & Knowledge"]
+        XCTAssertTrue(mem.waitForExistence(timeout: 30), "Memory & Knowledge present")
+        mem.tap()
+        let dec = app.buttons["Decisions & evidence"]
+        XCTAssertTrue(dec.waitForExistence(timeout: 30), "Decisions & evidence present")
+        dec.tap()
+        XCTAssertTrue(app.navigationBars["Decisions & Evidence"].waitForExistence(timeout: 30),
+                      "the autonomy decisions/evidence ledger opened")
+        step("Decisions & Evidence opened")
+    }
+
     /// Pillar journey (Cyberdeck Board — reusable graph/workflow editor): enter Cyberdeck, switch
     /// the Map/Board segmented control to Board, and assert the plan-board graph editor rendered
     /// (add-step control, a plan column, or the load-error placeholder — any board surface).
