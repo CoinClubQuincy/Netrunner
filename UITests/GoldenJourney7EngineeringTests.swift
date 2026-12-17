@@ -179,14 +179,16 @@ final class NRSmokeJourneyTests: NRJourney {
         step("lock terminal rendered")
     }
 
-    /// Reaches the actual functional UI, green-able on a constrained host: -NRAutoUnlock makes the
-    /// app unlock itself ~0.8s after launch (no UI tap), landing in Stella's main interface. Assert
-    /// the mic is present -- no under-load UI interaction, which is what starves the 8GB Mac on the
-    /// tap-to-unlock path. Exercises the lock -> unlocked -> Stella shell journey.
-    func testAutoUnlockReachesStellaInterface() throws {
+    /// Reaches the actual integrated functional UI: -NRAutoUnlock makes the app unlock itself ~0.8s
+    /// after launch (no UI tap), and a fresh install (no model configured) lands on the "Set up
+    /// Stella" interface -- the integration surface for the model (on-device / provider / Mac
+    /// gateway), the Intelligence Object and ARC. Assert the "Connect ARC" entry is present:
+    /// proves the app unlocks and renders the integrated config interface, with no under-load UI
+    /// interaction. Exercises the lock -> unlocked -> integrated-setup journey.
+    func testAutoUnlockReachesIntegratedSetup() throws {
         launch(["-NRAutoUnlock", "YES"])   // + default -NRTestUnlock YES
-        XCTAssertTrue(mic.waitForExistence(timeout: 50),
-                      "Stella's main interface (mic) is reachable after auto-unlock")
-        step("stella interface reached")
+        XCTAssertTrue(app.buttons["Connect ARC"].waitForExistence(timeout: 50),
+                      "the integrated Set up Stella interface rendered with its ARC/Intelligence/model entries")
+        step("integrated setup interface reached")
     }
 }
