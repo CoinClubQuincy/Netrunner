@@ -316,6 +316,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("iml validator conformance passed")
     }
 
+    /// Pillar journey (Intelligence Object): the real local retrieve/contribute/durable-sync path
+    /// round-trips through NRLocalIntelligenceSource with compare-and-swap, and fail-closed on a
+    /// stale base. Surfaced as a functional self-test on the lock terminal.
+    func testIntelligenceObjectRoundTrip() throws {
+        launch(["-NRIntelligenceSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "INTEL PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Intelligence Object retrieve + contribute + durable sync round-tripped, CAS fail-closed")
+        step("intelligence object round-trip passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

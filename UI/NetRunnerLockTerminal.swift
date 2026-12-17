@@ -101,6 +101,17 @@ final class LockTerminalProbe: ObservableObject {
                                       value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRIntelligenceSelfTest") {
+            result.append(.init(id: "intel", level: .wait, label: "INTEL", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = await NetRunnerIntelligenceSelfTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "intel" }) else { return }
+                self.lines[i] = .init(id: "intel",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "INTEL",
+                                      value: outcome.summary)
+            }
+        }
         #endif
 
         lines = result
