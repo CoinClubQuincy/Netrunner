@@ -392,6 +392,16 @@ final class NRSmokeJourneyTests: NRJourney {
         step("control and command policy passed")
     }
 
+    /// Pillar journey (Automations): the owner-defined app-action route validation gate rejects
+    /// dangerous/privilege-escalating schemes, embedded credentials and malformed input, fail-closed.
+    func testAutomationsActionGate() throws {
+        launch(["-NRAutomationsSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "AUTO PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "automation app-action validation gate verified, fail-closed")
+        step("automations action gate passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.
