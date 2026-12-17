@@ -268,6 +268,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("operating profile surfaced")
     }
 
+    /// Pillar journey (Session persistence & recovery): the lock terminal's feed surfaces the
+    /// session/recovery status lines (LAST SESSION, RECENT EVENTS) from persisted state before
+    /// unlock. Verifies the autonomy-ledger / session-recovery surface renders at lock time.
+    func testLockTerminalShowsSessionFeed() throws {
+        launch()
+        XCTAssertTrue(app.staticTexts["LAST SESSION"].waitForExistence(timeout: 45),
+                      "the session-persistence (LAST SESSION) status line rendered")
+        XCTAssertTrue(app.staticTexts["RECENT EVENTS"].exists, "the recovery/events feed line rendered")
+        step("session persistence / recovery feed surfaced")
+    }
+
     /// Pillar journey (Reach / computer control): unlock -> setup -> open the "Model on your
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
