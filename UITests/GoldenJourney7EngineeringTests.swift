@@ -365,6 +365,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("attention interpretation passed")
     }
 
+    /// Pillar journey (Authentication handoff): a challenge from a delegated operation resumes ONLY through
+    /// present -> owner-authenticate -> resume. Authentication is never bypassed, no credential is ever
+    /// relayed, passkeys/hardware keys/OAuth require their native interface, and operation-binding, expiry
+    /// and decline are all fail-closed.
+    func testAuthenticationHandoff() throws {
+        launch(["-NRAuthHandoffSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "AUTH HANDOFF PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Authentication handoff: present+authenticate+resume, no bypass, no credential relay, fail-closed")
+        step("authentication handoff passed")
+    }
+
     /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
     /// sealed store delivers the exact secret through the broker only under a valid, strongly-
     /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.
