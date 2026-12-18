@@ -909,6 +909,83 @@ final class NRSmokeJourneyTests: NRJourney {
         step("real biometric mismatch stayed locked")
     }
 
+    /// Opens Settings › Authentication Handoff on an already-unlocked app and returns its Authenticate button.
+    private func openAuthHandoff() -> XCUIElement {
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present")
+        settings.tap()
+        let item = app.buttons["Authentication Handoff"]
+        XCTAssertTrue(item.waitForExistence(timeout: 30), "Settings opened with Authentication Handoff")
+        item.tap()
+        let authBtn = app.buttons["Authenticate"]
+        XCTAssertTrue(authBtn.waitForExistence(timeout: 30), "a pending challenge is presented")
+        return authBtn
+    }
+
+    /// Taps Cancel on the system biometric sheet (owned by SpringBoard, not the app).
+    private func cancelSystemBiometricSheet() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // SpringBoard exposes the sheet's Cancel more than once (container + button): take the first.
+        let cancel = springboard.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30), "the system biometric sheet offers Cancel")
+        step("system biometric sheet")
+        cancel.tap()
+    }
+
+    /// Authorization expiry: a request that lapses is never resumed, even when the biometric is GRANTED
+    /// (-NRTestBiometricConfirm). Proves the deadline, not the biometric, bounds the exact action.
+    func testAuthenticationHandoffExpiredNeverResumes() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRAuthHandoffFixture", "YES",
+                "-NRAuthHandoffFixtureTTL", "3", "-NRTestBiometricConfirm", "YES"])
+        let authBtn = openAuthHandoff()
+        sleep(5)
+        authBtn.tap()
+        XCTAssertTrue(app.staticTexts["authhandoff.expired"].waitForExistence(timeout: 20),
+                      "the lapsed request is shown as expired")
+        XCTAssertFalse(app.staticTexts["authhandoff.resumed"].exists, "a lapsed request never resumes")
+        XCTAssertFalse(app.buttons["Authenticate"].exists, "an expired request offers no further authentication")
+        step("expired handoff not resumed")
+    }
+
+    /// Real biometric (no confirm bypass) resumes the handoff's exact operation. Runner posts match events.
+    func testAuthenticationHandoffRealBiometricResume() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRAuthHandoffFixture", "YES"])
+        openAuthHandoff().tap()
+        XCTAssertTrue(app.staticTexts["authhandoff.resumed"].waitForExistence(timeout: 40),
+                      "a real matching biometric resumed the operation")
+        step("real biometric resumed handoff")
+    }
+
+    /// Real biometric sheet cancelled by the owner: nothing resumes, and the note names the modality.
+    func testAuthenticationHandoffRealBiometricCancel() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRAuthHandoffFixture", "YES"])
+        openAuthHandoff().tap()
+        cancelSystemBiometricSheet()
+        let note = app.staticTexts["authhandoff.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 20), "cancellation is reported")
+        if let expected = expectedBiometric {
+            XCTAssertTrue(note.label.contains("\(expected) was not completed"), "note names the modality: \(note.label)")
+        }
+        XCTAssertFalse(app.staticTexts["authhandoff.resumed"].exists, "a cancelled biometric never resumes")
+        XCTAssertTrue(app.buttons["Authenticate"].exists, "the owner can try again")
+        step("real biometric cancelled, not resumed")
+    }
+
+    /// Lock screen: the owner cancels the system biometric sheet and NetRunner stays locked.
+    func testRealBiometricCancelStaysLocked() throws {
+        launch(realFaceID: true)
+        let auth = app.buttons["lock.authenticate"]
+        XCTAssertTrue(auth.waitForExistence(timeout: 45), "lock control present")
+        auth.tap()
+        cancelSystemBiometricSheet()
+        sleep(3)
+        XCTAssertTrue(app.buttons["lock.authenticate"].exists, "cancelling the biometric did not unlock NetRunner")
+        step("cancelled biometric stayed locked")
+    }
+
     /// No enrolled biometrics: the lock fail-closes with guidance naming this device's modality.
     func testUnavailableBiometricsFailClosed() throws {
         launch(realFaceID: true)

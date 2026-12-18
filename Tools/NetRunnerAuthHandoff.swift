@@ -105,6 +105,15 @@ struct NRAuthHandoff: Equatable, Sendable {
         var next = self; next.phase = .ownerAuthenticated; next.attestation = a; return next
     }
 
+    // Mark the challenge expired. Only once its deadline has passed, and only from a non-terminal phase.
+    // Terminal: nothing (authenticate, resume, decline) can leave .expired, so a late biometric can never
+    // resume a lapsed operation.
+    func expired(now: Date) throws -> Self {
+        guard phase == .pending || phase == .presented || phase == .ownerAuthenticated else { throw NRAuthError.wrongPhase }
+        guard now >= challenge.expiresAt else { throw NRAuthError.wrongPhase }
+        var next = self; next.phase = .expired; next.attestation = nil; return next
+    }
+
     func declined() throws -> Self {
         guard phase == .pending || phase == .presented else { throw NRAuthError.wrongPhase }
         var next = self; next.phase = .declined; return next

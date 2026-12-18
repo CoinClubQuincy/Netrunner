@@ -70,7 +70,19 @@ enum NetRunnerAuthHandoffSelfTest {
                 return .init(ok: false, summary: "AUTH HANDOFF fail-closed gaps")
             }
 
-            return .init(ok: true, summary: "AUTH HANDOFF PASS present+authenticate+resume, no-bypass/no-relay")
+            // Expiry is terminal: it cannot be forced before the deadline, and once expired nothing
+            // (authenticate, resume, decline) leaves it, even an owner-authenticated handoff.
+            let earlyExpiry = (try? presented.expired(now: t0.addingTimeInterval(5))) == nil
+            let lapsed = try authed.expired(now: exp)
+            let lapsedAuth = (try? lapsed.authenticated(attestation: "biometric:ok", now: exp)) == nil
+            let lapsedResume = (try? lapsed.resume(expectedOperation: op, now: exp)) == nil
+            let lapsedDecline = (try? lapsed.declined()) == nil
+            guard earlyExpiry, lapsed.phase == .expired, lapsed.attestation == nil,
+                  lapsedAuth, lapsedResume, lapsedDecline else {
+                return .init(ok: false, summary: "AUTH HANDOFF expiry not terminal")
+            }
+
+            return .init(ok: true, summary: "AUTH HANDOFF PASS present+authenticate+resume, no-bypass/no-relay, terminal expiry")
         } catch {
             return .init(ok: false, summary: "AUTH HANDOFF error \(error)")
         }

@@ -45,6 +45,12 @@ struct NetRunnerAuthHandoffView: View {
                             .foregroundStyle(Theme.warning)
                             .accessibilityIdentifier("authhandoff.declined")
                     }
+                } else if handoff.phase == .expired {
+                    Section {
+                        Text("Expired — the request lapsed before authentication. The operation was not resumed; the service must ask again.")
+                            .foregroundStyle(Theme.warning)
+                            .accessibilityIdentifier("authhandoff.expired")
+                    }
                 } else {
                     Section {
                         Button("Authenticate") { Task { await authenticate() } }
@@ -54,7 +60,10 @@ struct NetRunnerAuthHandoffView: View {
                 }
 
                 if let note {
-                    Section { Text(note).font(.footnote).foregroundStyle(Theme.warning) }
+                    Section {
+                        Text(note).font(.footnote).foregroundStyle(Theme.warning)
+                            .accessibilityIdentifier("authhandoff.note")
+                    }
                 }
             } else {
                 Section {
@@ -92,15 +101,34 @@ struct NetRunnerAuthHandoffView: View {
 
     private func authenticate() async {
         guard let current = handoff else { return }
+        // Never ask for a biometric on a request that has already lapsed.
+        if expireIfLapsed(current) { return }
         let ok = await StellaAppLock.confirmWithBiometrics("Authenticate to resume: \(current.challenge.reason)")
-        guard ok else { await MainActor.run { note = "Authentication was not completed." }; return }
+        guard ok else {
+            await MainActor.run {
+                note = "\(NetRunnerBiometricModality.currentName) was not completed. Nothing was resumed."
+            }
+            return
+        }
         do {
             let authed = try current.authenticated(attestation: "owner:biometric", now: Date())
             let (resumed, ticket) = try authed.resume(expectedOperation: current.challenge.operationID, now: Date())
             await MainActor.run { handoff = resumed; resumedOperation = ticket.operationID; note = nil }
+        } catch NRAuthError.expired {
+            // The deadline passed while the owner was authenticating: the late biometric resumes nothing.
+            await MainActor.run { _ = expireIfLapsed(current) }
         } catch {
             await MainActor.run { note = "The authentication could not be completed securely." }
         }
+    }
+
+    /// Moves a lapsed challenge to the terminal expired phase. Returns true when it had lapsed.
+    @discardableResult
+    private func expireIfLapsed(_ current: NRAuthHandoff) -> Bool {
+        guard let lapsed = try? current.expired(now: Date()) else { return false }
+        handoff = lapsed
+        note = nil
+        return true
     }
 
     private func decline() {
@@ -113,11 +141,13 @@ struct NetRunnerAuthHandoffView: View {
         #if targetEnvironment(simulator)
         guard handoff == nil, UserDefaults.standard.bool(forKey: "NRAuthHandoffFixture") else { return }
         let now = Date()
+        // -NRAuthHandoffFixtureTTL <seconds> shortens the fixture's lifetime so expiry is exercisable.
+        let ttl = UserDefaults.standard.double(forKey: "NRAuthHandoffFixtureTTL")
         let challenge = NRAuthChallenge(
             origin: "procurement.example.gov",
             reason: "Registration requires you to authenticate",
             method: .biometric, operationID: UUID(),
-            createdAt: now, expiresAt: now.addingTimeInterval(300))
+            createdAt: now, expiresAt: now.addingTimeInterval(ttl > 0 ? ttl : 300))
         if let presented = try? NRAuthHandoff(challenge: challenge).presented(now: now) {
             handoff = presented
         }
