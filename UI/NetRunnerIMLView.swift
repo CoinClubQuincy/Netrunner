@@ -270,7 +270,7 @@ public struct NetRunnerIMLView: View {
 public enum NetRunnerIMLDemo {
     public static let weatherJSON = """
     {"document":{"schema":"iml/1","id":"demo.weather","version":"1.0.0","title":"Weather forecast",
-    "bindings":{"api":{"kind":"openapi","server":"https://api.open-meteo.com","spec":{"inline":{}}}},
+    "bindings":{"api":{"kind":"openapi","server":"https://api.open-meteo.com","spec":{"inline":{"openapi":"3.0.0","info":{"title":"Open-Meteo","version":"1.0.0"},"paths":{"/v1/forecast":{"get":{"operationId":"getForecast","parameters":[{"name":"latitude","in":"query"},{"name":"longitude","in":"query"}]}}}}}}},
     "data":{"forecast":{"binding":"api","operation":"getForecast"}},
     "root":"root","objects":{
     "root":{"type":"workspace","purpose":"An interface for Weather forecast","accessibility":{"label":"Weather forecast"},"children":["panel"]},

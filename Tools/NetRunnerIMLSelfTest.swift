@@ -15,7 +15,7 @@ enum NetRunnerIMLSelfTest {
     // A minimal valid iml/1 document used as the base for the negative cases.
     static let validDoc = """
     {"document":{"schema":"iml/1","id":"t.ok","version":"1.0.0","title":"T",
-    "bindings":{"api":{"kind":"openapi","server":"https://x.example","spec":{"inline":{}}}},
+    "bindings":{"api":{"kind":"openapi","server":"https://x.example","spec":{"inline":{"openapi":"3.0.0","info":{"title":"x","version":"1.0.0"},"paths":{"/op":{"get":{"operationId":"op","parameters":[{"name":"amount","in":"query"}]}}}}}}},
     "root":"root","objects":{
     "root":{"type":"workspace","purpose":"r","accessibility":{"label":"R"},"children":["f"]},
     "f":{"type":"form","purpose":"f","accessibility":{"label":"F"},"children":["amt","go"]},
