@@ -1151,6 +1151,7 @@ struct ConfigurationsView: View {
             Button(canResume ? tr("继续下载", "Resume Download", "ダウンロードを再開") : tr("下载", "Download", "ダウンロード")) {
                 downloadLiveModels()
             }
+            .accessibilityIdentifier("settings.liveVoice.download")
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(SettingsStyle.ink)
             .padding(.horizontal, 10)
@@ -1171,6 +1172,7 @@ struct ConfigurationsView: View {
             Button(tr("移除", "Remove", "削除")) {
                 Task { try? await liveDownloader.removeAll() }
             }
+            .accessibilityIdentifier("settings.liveVoice.installed")
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(SettingsStyle.secondary)
             .padding(.horizontal, 10)
@@ -1182,6 +1184,7 @@ struct ConfigurationsView: View {
             Button(tr("重试", "Retry", "再試行")) {
                 downloadLiveModels()
             }
+            .accessibilityIdentifier("settings.liveVoice.retry")
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(SettingsStyle.ink)
             .padding(.horizontal, 10)

@@ -1012,6 +1012,42 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Stella answered via the paired Mac")
     }
 
+    /// Sends an objective to Stella. In the simulator the text is typed (pasted), standing in for speech:
+    /// no on-device recognizer runs here (see testInstallOfflineVoiceModels). On the Duo the same turn
+    /// starts from the microphone. Picks the paired Mac's model in setup if another journey reset it.
+    private func sendObjective(_ objective: String, timeout: TimeInterval = 300) -> String {
+        let macChoice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue with' AND label CONTAINS '·'")).firstMatch
+        if !mic.waitForExistence(timeout: 10), macChoice.waitForExistence(timeout: 20) {
+            macChoice.tap()
+            let confirm = app.buttons["Use this model"].firstMatch
+            if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+            step("chose the paired Mac's model in setup")
+        }
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella is ready")
+        waitIdle(120)
+        log.append("objective (typed, standing in for speech): \(objective)")
+        let (reply, first, total) = ask(objective, timeout: timeout)
+        log.append(String(format: "objective: first reply %.1fs, done %.1fs", first, total))
+        log.append("reply: \(reply.prefix(600))")
+        return reply
+    }
+
+    /// LIVE: Stella (Claude on the paired Mac) retrieves the owner's Intelligence Objects with her own
+    /// tool and reports which is primary. Ground truth is the on-device catalog (Bureauify primary).
+    func testStellaIntelligenceObjectsViaMacLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let reply = sendObjective("Which intelligence objects do I have, and which one is primary?")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("bureauify"), "Stella names the primary object: \(reply.prefix(200))")
+    }
+
+    /// LIVE: an objective that needs planning and execution on the Mac (Cyberdeck plan on the Board,
+    /// run by Claude Code on the paired Mac). Evidence is in the journey log.
+    func testStellaCyberdeckObjectiveViaMacLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let reply = sendObjective("Make a Cyberdeck plan on the Board that checks how much free disk space my Mac has, then run it.", timeout: 600)
+        XCTAssertFalse(reply.trimmingCharacters(in: .whitespaces).isEmpty, "Stella reported back")
+    }
+
     /// LIVE persistence: after testStellaRepliesViaPairedMacLive, a plain relaunch (no setup flags, no
     /// re-pairing, no approval) must come straight back to Stella on the paired Mac's model and answer.
     func testStellaRepliesViaPairedMacRelaunchLive() throws {
