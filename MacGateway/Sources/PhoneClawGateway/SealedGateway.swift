@@ -135,6 +135,8 @@ final class SealedChannelService: @unchecked Sendable {
     private let approve: (@Sendable (_ name: String, _ code: String) async -> Bool)?
     private let replay = GatewayChannel.ReplayGuard()
     private let pairingTTL: TimeInterval = 150
+    /// Current time, injectable for tests. An approval decided after the pairing window is refused.
+    private let clock: @Sendable () -> Date
 
     private let lock = NSLock()
     private var pending: [String: PendingPairing] = [:]
@@ -166,7 +168,9 @@ final class SealedChannelService: @unchecked Sendable {
          controlActuator: ReachControlActuator? = nil,
          controlApprove: (@Sendable (_ name: String) async -> Bool)? = nil,
          screenCaps: ScreenStreamParameters.Caps = .init(maxFps: 30, maxBitrateKbps: 8000, maxDimension: 1920),
-         acpHost: ACPAgentHost? = nil) {
+         acpHost: ACPAgentHost? = nil,
+         clock: @escaping @Sendable () -> Date = { Date() }) {
+        self.clock = clock
         self.macID = macID
         self.providers = providers
         self.defaultProviderID = defaultProviderID
@@ -221,6 +225,9 @@ final class SealedChannelService: @unchecked Sendable {
         let approved = await (approve?(session.name, code) ?? true)
         lock.lock(); pending[pairingID] = nil; lock.unlock()
         guard approved else { throw ServiceError.declined }
+        // The phone stops waiting when the window closes. A late "Allow" must not store a device key
+        // nobody is waiting to receive credentials for (an orphan trusted key).
+        guard clock().timeIntervalSince(session.createdAt) <= pairingTTL else { throw ServiceError.unknownPairing }
 
         let deviceID = "device-\(UUID().uuidString)"
         let expiresAt = now.addingTimeInterval(GatewayChannel.credentialLifetime)

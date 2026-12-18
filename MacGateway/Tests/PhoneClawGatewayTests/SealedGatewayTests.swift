@@ -128,6 +128,29 @@ final class SealedGatewayTests: XCTestCase {
         }
     }
 
+    /// An "Allow" given after the pairing window closed (the phone already gave up) is refused and
+    /// stores no device key — no orphan trusted keys from stale dialogs.
+    func testLateApprovalAfterWindowRejectedAndStoresNothing() async throws {
+        final class Clock: @unchecked Sendable { var now = Date() }
+        let clock = Clock()
+        let macKey = P256.KeyAgreement.PrivateKey()
+        let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "sealed-\(UUID().uuidString)")!)
+        let svc = SealedChannelService(macID: macID, providers: [FakeProvider(id: "fake")],
+                                       defaultProviderID: "fake", macKey: macKey, store: store,
+                                       approve: { _, _ in clock.now = clock.now.addingTimeInterval(151); return true },
+                                       clock: { clock.now })
+        let deviceKey = P256.KeyAgreement.PrivateKey()
+        let nonce = GatewayChannel.randomBytes(16)
+        let commit = GatewayChannel.commitment(devicePublicKey: deviceKey.publicKey.x963Representation, deviceNonce: nonce)
+        let (pairingID, _) = svc.startPairing(name: "Phone", commitment: commit, now: clock.now)
+        await XCTAssertThrowsErrorAsync(try await svc.finishPairing(
+            pairingID: pairingID, devicePublicKeyB64: GatewayChannel.encode(deviceKey.publicKey),
+            deviceNonceB64: nonce.base64EncodedString(), now: clock.now)) { error in
+            XCTAssertEqual(error as? SealedChannelService.ServiceError, .unknownPairing)
+        }
+        XCTAssertTrue(store.all().isEmpty, "a late approval must not store a device key")
+    }
+
     func testUnknownDeviceRejected() async throws {
         let (svc, macKey) = makeService()
         let (deviceID, deviceKey) = try await pair(svc)

@@ -634,15 +634,34 @@ final class GatewayModel {
 
     // MARK: 配对审批 (网关后台 → 这里弹 UI → 用户点 → resume)
 
+    /// The phone stops waiting after 150 s; the dialog closes (as Deny) a little before that, so an
+    /// answer never lands on a request nobody is waiting for.
+    static let approvalDeadline: TimeInterval = 140
+    private var approvalShowing = false
+
     func requestApproval(_ name: String) async -> Bool {
+        // One pairing dialog at a time: a request arriving while one is open is declined (the phone
+        // shows the failure and can retry), so stale dialogs never stack up behind each other.
+        guard !approvalShowing else { recordEvent("Pairing request from \(name) declined: another pairing is waiting"); return false }
+        approvalShowing = true
+        defer { approvalShowing = false }
         // 弹醒目的系统提示 (不藏在菜单栏弹窗里),激活 app 到前台。
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Allow \(name) to pair with this Mac?"
-        alert.informativeText = "NetRunner on this device will be able to start Claude Code sessions here. Build access stays limited to the workspaces listed as build: in Claude Code settings. Deploy, push and ARC are never allowed."
+        alert.informativeText = "NetRunner on this device will be able to start Claude Code sessions here. Build access stays limited to the workspaces listed as build: in Claude Code settings. Deploy, push and ARC are never allowed. This request closes in 2 minutes."
         alert.addButton(withTitle: "Allow")
         alert.addButton(withTitle: "Deny")
-        return alert.runModal() == .alertFirstButtonReturn
+        let timer = Timer(timeInterval: Self.approvalDeadline, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                if NSApp.modalWindow === alert.window { NSApp.abortModal() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        defer { timer.invalidate() }
+        let response = alert.runModal()
+        if response == .abort { recordEvent("Pairing request from \(name) expired without an answer") }
+        return response == .alertFirstButtonReturn
     }
 
     func approve(_ req: ApprovalRequest) {
