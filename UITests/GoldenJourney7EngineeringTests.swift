@@ -859,6 +859,49 @@ final class NRSmokeJourneyTests: NRJourney {
         step("navigation drawer opened")
     }
 
+    // MARK: Conversational acceptance on the on-device Apple Foundation Models backend (LIVE local inference)
+
+    /// Selects "Apple Foundation Models" through the real setup flow (Set up Stella › Download a model for
+    /// this iPhone › tap the system model › close › Use the iPhone model) and waits for Stella's mic.
+    /// Requires -ENABLE_FOUNDATION_MODELS_INFERENCE_SERVICE YES (the hotfix flag that gates the backend).
+    func selectSystemModelThroughSetup() {
+        let download = app.buttons["Download a model for this iPhone"]
+        XCTAssertTrue(download.waitForExistence(timeout: 50), "Stella setup is shown when no model is selected")
+        download.tap()
+        let system = app.staticTexts["Apple Foundation Models"]
+        XCTAssertTrue(system.waitForExistence(timeout: 30), "the on-device system model is offered")
+        step("model list offers Apple Foundation Models")
+        system.tap()
+        sleep(1)
+        step("tapped Apple Foundation Models")
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the model sheet can be closed")
+        close.tap()
+        sleep(2)
+        step("closed model sheet")
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use the iPhone model' OR label BEGINSWITH 'Continue with the iPhone model'")).firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 20), "setup offers the selected on-device model")
+        use.tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella is ready on the system model")
+        waitIdle(120)
+        step("Stella ready on Apple Foundation Models")
+    }
+
+    /// First-run model selection through Set up Stella persists (regression: the sheet's empty Stella prompt
+    /// made applySettings throw, silently discarding the choice), and the selected on-device system model
+    /// produces a LIVE local reply. Answer QUALITY is not asserted: under NetRunner's Gemma-tuned prompt the
+    /// ~3B system model mis-routes general questions to network search (logged, known limitation).
+    func testFirstRunSelectsSystemModelAndReplies() throws {
+        // Start from first run: override any saved model choice for this launch (argument domain).
+        launch(["-NRAutoUnlock", "YES", "-ENABLE_FOUNDATION_MODELS_INFERENCE_SERVICE", "YES", "-NRNewConversation", "YES",
+                "-PhoneClaw.selectedModelID", "none"])
+        selectSystemModelThroughSetup()
+        let (reply, first, _) = ask("Which planet is known as the Red Planet?")
+        XCTAssertGreaterThan(first, 0, "the on-device system model produced a live reply")
+        XCTAssertFalse(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "the reply is not empty")
+        log.append("system-model reply (quality not asserted): \(reply.prefix(160))")
+    }
+
     // MARK: Biometric modality (correction 2026-12-18: the Duo is Touch ID; never assume Face ID)
     //
     // These run the REAL LocalAuthentication path. There is no test unlock and no -NRTestBiometricConfirm.

@@ -1654,6 +1654,12 @@ struct ConfigurationsView: View {
         selectedModelID = resolvedInitialModelID()
         preferredBackend = engine.config.preferredBackend
         enableSpeculativeDecoding = engine.config.enableSpeculativeDecoding
+        // First-run setup opens this sheet before engine.setup() has loaded the Stella prompt. An
+        // empty prompt makes applySettings' save throw, silently discarding the model choice on close
+        // (seen selecting the system model from Set up Stella). Load it here when not yet loaded.
+        if engine.config.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            engine.loadSystemPrompt()
+        }
         systemPrompt = engine.config.systemPrompt
         modelSelectionMessage = nil
         refreshPermissionStatuses()
