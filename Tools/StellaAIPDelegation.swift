@@ -64,10 +64,15 @@ enum StellaAIPDelegation {
                     startCondition = s
                 }
 
+                // confirm: true is the operator's INTENT to attempt a consequential/destructive objective;
+                // it is NOT the authorization. Each consequential action Arc proposes is authorized only by
+                // a genuine owner biometric gesture at approval time (ArcBridge.delegateObjective). This gate
+                // just stops an agent from launching such an objective without the operator having asked.
                 let confirmed = (args["confirm"] as? Bool) == true
                 if effect >= .consequential && !confirmed {
-                    return failurePayload(error: "This objective authorizes \(effect.rawValue) actions. " +
-                        "Re-issue with confirm: true to authorize approvals at that effect. Nothing was sent to Arc.")
+                    return failurePayload(error: "This objective would authorize \(effect.rawValue) actions. " +
+                        "Re-issue with confirm: true to attempt it; each such action still needs your Face ID / Touch ID " +
+                        "approval before it runs. Nothing was sent to Arc.")
                 }
 
                 let spec = NetRunnerAIP.ObjectiveSpec(title: title, intent: intent, acceptance: acceptance,
@@ -76,9 +81,7 @@ enum StellaAIPDelegation {
                 guard case .success = NetRunnerAIP.build(spec) else {
                     return failurePayload(error: "Objective is not well-formed (check ids, title length, acceptance). Nothing was sent to Arc.")
                 }
-                // Approvals at/under the authorized effect are auto-answered; the confirm gate above
-                // is what authorizes a consequential/destructive authority in the first place.
-                return try await ArcBridge.delegateObjective(spec, approveWithinAuthority: true)
+                return try await ArcBridge.delegateObjective(spec)
             }))
     }
 }

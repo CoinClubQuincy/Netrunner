@@ -45,9 +45,12 @@ enum StellaSurfaceDelegation {
                     built = NetRunnerAIPObjectives.fromAgentPlanning(mode: mode, objective: objective, acceptance: acceptance)
                 case "cli":
                     guard let command = args["command"] as? String else { throw StellaDeviceError.invalid }
+                    // confirm: true is intent to attempt, not authorization: the command is consequential,
+                    // so running it still needs a genuine owner biometric approval at execution time.
                     guard (args["confirm"] as? Bool) == true else {
                         return failurePayload(error: "Running a command on Arc is a consequential action. "
-                            + "Re-issue with confirm: true to authorize it. Nothing was sent to Arc.")
+                            + "Re-issue with confirm: true to attempt it; it still needs your Face ID / Touch ID "
+                            + "approval before it runs. Nothing was sent to Arc.")
                     }
                     built = NetRunnerAIPObjectives.fromAuthorizedCLI(command: command, acceptance: acceptance)
                 default:
@@ -58,10 +61,10 @@ enum StellaSurfaceDelegation {
                     return failurePayload(error: "Objective is not well-formed for this surface "
                         + "(check inputs, acceptance ids, mode). Nothing was sent to Arc.")
                 }
-                // The effect ceiling is fixed by the surface; approvals at/under it are auto-answered
-                // with the exact action hash. The cli confirm gate above is what authorizes the
-                // consequential effect in the first place.
-                return try await ArcBridge.delegateObjective(spec, approveWithinAuthority: true)
+                // The effect ceiling is fixed by the surface. Any consequential action Arc proposes is
+                // authorized only by a genuine owner biometric gesture inside delegateObjective — never
+                // by the agent-supplied confirm flag, which is only intent to attempt.
+                return try await ArcBridge.delegateObjective(spec)
             }))
     }
 }

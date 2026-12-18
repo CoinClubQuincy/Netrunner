@@ -112,7 +112,14 @@ public struct NetRunnerAIPClient: Sendable {
     /// Drive an objective to a terminal state, answering any approval request with the exact request
     /// hash under R4 governance (an action above `maxEffect` is denied, never approved above authority).
     /// Returns the final objective. `pollLimit` bounds polling so a stuck runtime cannot hang forever.
-    public func runToTerminal(_ request: NetRunnerAIP.ObjectiveRequest, approve: Bool,
+    /// Owner authorization for a pending approval. Called ONLY when the runtime requests approval for a
+    /// consequential/destructive action, and handed the EXACT action (capability, effect, summary and
+    /// request hash). Returning true authorizes that specific action; R4 (decideApproval) still refuses
+    /// anything above the objective's max effect regardless. This is the injection point for a genuine
+    /// owner gesture — the client never decides an approval from a stored flag or an agent-supplied Boolean.
+    public typealias OwnerApproval = @Sendable (NetRunnerAIP.ApprovalAction) async -> Bool
+
+    public func runToTerminal(_ request: NetRunnerAIP.ObjectiveRequest, authorize: @escaping OwnerApproval,
                               to manifest: AIPManifest, pollLimit: Int = 400) async throws -> [String: Any] {
         let terminal: Set<String> = ["verified", "failed", "cancelled", "outcome_unknown"]
         let (_, submitted) = try await submit(request, to: manifest)
@@ -131,7 +138,9 @@ public struct NetRunnerAIPClient: Sendable {
                let summary = action["summary"] as? String,
                let hash = action["request_hash"] as? String {
                 let act = NetRunnerAIP.ApprovalAction(capability: cap, effect: effect, summary: summary, requestHash: hash)
-                switch NetRunnerAIP.decideApproval(act, maxEffect: request.maxEffect, choice: approve ? .approve : .deny) {
+                // The decision is driven by the owner authorizer, handed this exact action — not a flag.
+                let granted = await authorize(act)
+                switch NetRunnerAIP.decideApproval(act, maxEffect: request.maxEffect, choice: granted ? .approve : .deny) {
                 case .success(let decision): _ = try await decide(id, approval: approvalID, decision, manifest)
                 case .failure: throw AIPClientError.approvalRefused
                 }
@@ -140,5 +149,13 @@ public struct NetRunnerAIPClient: Sendable {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         throw AIPClientError.timedOut
+    }
+
+    /// Deterministic convenience for tests and for non-consequential flows (where the runtime never
+    /// requests an approval). NOT an owner-authorization path: a consequential/destructive action in
+    /// the app must use `authorize:` with a genuine owner gesture, never a constant Boolean.
+    public func runToTerminal(_ request: NetRunnerAIP.ObjectiveRequest, approve: Bool,
+                              to manifest: AIPManifest, pollLimit: Int = 400) async throws -> [String: Any] {
+        try await runToTerminal(request, authorize: { _ in approve }, to: manifest, pollLimit: pollLimit)
     }
 }

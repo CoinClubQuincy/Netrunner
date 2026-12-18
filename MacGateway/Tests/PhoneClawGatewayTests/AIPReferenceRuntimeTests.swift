@@ -215,4 +215,60 @@ final class AIPReferenceRuntimeTests: XCTestCase {
         let final = try await runSurface(built, expectEffect: .consequential, approve: false, client, manifest)
         XCTAssertEqual(final["state"] as? String, "failed", "a denied CLI approval ends the objective as failed")
     }
+
+    // MARK: - Owner authorization (consequential approval comes from the authorizer, not a flag)
+
+    /// Records what the owner authorizer was handed, to prove the decision is bound to the exact action.
+    private actor CapturedAction {
+        private(set) var action: NetRunnerAIP.ApprovalAction?
+        private(set) var count = 0
+        func record(_ a: NetRunnerAIP.ApprovalAction) { action = a; count += 1 }
+    }
+
+    func testConsequentialApprovalIsDrivenByTheOwnerAuthorizerWithExactAction() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let req = NetRunnerAIP.ObjectiveRequest(clientRequestID: rid(), title: "Publish report",
+            intent: "Produce and publish.", acceptance: [report(), publish()], maxEffect: .consequential)
+        let captured = CapturedAction()
+        // A genuine authorizer would run a biometric here; the test records the action and grants it.
+        let final = try await client.runToTerminal(req, authorize: { action in
+            await captured.record(action); return true
+        }, to: manifest)
+        XCTAssertEqual(final["state"] as? String, "verified", "authorizer-granted consequential action reaches verified")
+        let seen = await captured.action
+        let consultations = await captured.count
+        XCTAssertEqual(consultations, 1, "the authorizer is consulted for the consequential action")
+        XCTAssertEqual(seen?.capability, "files.publish", "authorizer is handed the exact capability")
+        XCTAssertEqual(seen?.effect, .consequential, "authorizer is handed the exact effect")
+        XCTAssertEqual(seen.map { NetRunnerAIP.isHash($0.requestHash) }, true, "authorizer is handed a valid request hash")
+    }
+
+    func testOwnerAuthorizerDenialLeavesTheConsequentialActionUnexecuted() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let req = NetRunnerAIP.ObjectiveRequest(clientRequestID: rid(), title: "Publish report",
+            intent: "Produce and publish.", acceptance: [report(), publish()], maxEffect: .consequential)
+        // The owner declines (as a failed biometric would): the publish must not happen.
+        let final = try await client.runToTerminal(req, authorize: { _ in false }, to: manifest)
+        XCTAssertEqual(final["state"] as? String, "failed", "owner denial ends the objective as failed; nothing is published")
+    }
+
+    /// A non-consequential objective never calls the authorizer at all (nothing to approve).
+    func testNonConsequentialObjectiveNeverConsultsTheAuthorizer() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let req = NetRunnerAIP.ObjectiveRequest(clientRequestID: rid(), title: "Weekly report",
+            intent: "Produce a weekly report.", acceptance: [report()], maxEffect: .record)
+        let captured = CapturedAction()
+        let final = try await client.runToTerminal(req, authorize: { action in
+            await captured.record(action); return true
+        }, to: manifest)
+        XCTAssertEqual(final["state"] as? String, "verified")
+        let consultations = await captured.count
+        XCTAssertEqual(consultations, 0, "a record-effect objective requests no approval, so the owner is never prompted")
+    }
 }

@@ -181,10 +181,12 @@ enum ArcBridge {
     /// a conformant objective and hands it to ARC's AIP runtime via NetRunnerAIPClient, which answers
     /// approvals with the exact action hash and never approves above spec.maxEffect (R4). Same
     /// fail-closed gating as every other ARC call: unlocked session, network not isolated, ARC
-    /// enabled, HTTPS origin, redirects refused, token never leaving this type. `approveWithinAuthority`
-    /// auto-answers approvals at/under the authorized max effect; false denies every approval, used
-    /// when the operator has not confirmed a consequential action.
-    static func delegateObjective(_ spec: NetRunnerAIP.ObjectiveSpec, approveWithinAuthority: Bool) async throws -> String {
+    /// enabled, HTTPS origin, redirects refused, token never leaving this type. When the runtime
+    /// requests approval for a consequential/destructive action, it is authorized ONLY by a genuine
+    /// owner biometric gesture (Face ID / Touch ID), handed the exact action — never by an agent-supplied
+    /// flag. Fail-closed: if biometrics are unavailable or the owner declines, the action is denied and
+    /// the objective ends without it. R4 still refuses any action above the objective's max effect.
+    static func delegateObjective(_ spec: NetRunnerAIP.ObjectiveSpec) async throws -> String {
         try await StellaAppLock.requireUnlocked()
         let defaults = UserDefaults.standard
         guard !NetRunnerNetworkPolicy.isolated, defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
@@ -203,7 +205,13 @@ enum ArcBridge {
         let client = NetRunnerAIPClient(origin: origin, token: try credential())
         try await NetRunnerJournal.shared.record("arc:objective", outcome: "requested")
         let manifest = try await client.discover()
-        let final = try await client.runToTerminal(request, approve: approveWithinAuthority, to: manifest)
+        // A consequential/destructive approval is authorized only by a genuine owner biometric gesture,
+        // bound to the exact action. Fail-closed: no biometrics / owner declines -> the action is denied.
+        let authorize: NetRunnerAIPClient.OwnerApproval = { action in
+            await StellaAppLock.confirmWithBiometrics(
+                "Authorize \(action.effect.rawValue) action on Arc: \(action.summary)")
+        }
+        let final = try await client.runToTerminal(request, authorize: authorize, to: manifest)
         let state = final["state"] as? String ?? "unknown"
         let id = final["id"] as? String ?? ""
         try await NetRunnerJournal.shared.record("arc:objective", outcome: state, receipt: id)
