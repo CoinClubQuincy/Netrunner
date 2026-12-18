@@ -34,6 +34,17 @@ final class StellaAppLock: ObservableObject {
     /// A fresh Face ID check for one authorization (e.g. a build grant). Never reuses the
     /// unlock: reuse duration 0. The test unlock does not apply here.
     static func confirmWithBiometrics(_ reason: String) async -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // Test-only consequential-action grant for simulator integration journeys that cannot
+        // drive the GUI Face ID enrollment (launch argument -NRTestBiometricConfirm YES). Mirrors
+        // the -NRTestUnlock affordance in unlock(): compiled out of every release and device build,
+        // so the shipping biometric gate on real hardware is unchanged. Owner-approved 2026-12-18
+        // to unblock in-sim verification of auth-handoff resume and cross-object import.
+        if UserDefaults.standard.bool(forKey: "NRTestBiometricConfirm") {
+            NRPerf.mark("faceid.test_confirm")
+            return true
+        }
+        #endif
         let ctx = LAContext()
         ctx.localizedFallbackTitle = ""
         ctx.touchIDAuthenticationAllowableReuseDuration = 0

@@ -754,13 +754,38 @@ final class NRSmokeJourneyTests: NRJourney {
         step("constructs surface showed active persona")
     }
 
-    /// Pillar journey (authentication handoff presentation — #5): a fixture challenge is presented in
-    /// Settings -> Authentication Handoff with an Authenticate option; declining drives a real state
-    /// transition (present -> declined) through the UI. The authenticate -> resume transition requires a
-    /// local biometric (no DEBUG/sim bypass on the consequential-auth gate — that would be an auth-flow
-    /// change needing owner approval), so it is covered by the NetRunnerAuthHandoff state-machine tests
-    /// (inc79, 20/20) rather than driven here.
-    func testAuthenticationHandoffPresentation() throws {
+    /// Pillar journey (authentication handoff resume — #5): a fixture challenge is presented in
+    /// Settings -> Authentication Handoff; the operator taps Authenticate and the full present ->
+    /// owner-authenticate -> resume transition is driven through the shipping UI. The consequential-auth
+    /// gate (StellaAppLock.confirmWithBiometrics) is satisfied by the owner-approved DEBUG+sim-only
+    /// -NRTestBiometricConfirm affordance (2026-12-18) — compiled out of every release and device build,
+    /// so the real-hardware biometric gate is unchanged. Decline path covered by the sibling journey.
+    func testAuthenticationHandoffResume() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES",
+                "-NRAuthHandoffFixture", "YES", "-NRTestBiometricConfirm", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present")
+        settings.tap()
+        let item = app.buttons["Authentication Handoff"]
+        XCTAssertTrue(item.waitForExistence(timeout: 30), "Settings opened with Authentication Handoff")
+        item.tap()
+        XCTAssertTrue(app.navigationBars["Authentication Handoff"].waitForExistence(timeout: 30), "handoff surface opened")
+        let authBtn = app.buttons["Authenticate"]
+        XCTAssertTrue(authBtn.waitForExistence(timeout: 20), "a pending challenge is presented with an Authenticate option")
+        authBtn.tap()
+        let resumed = app.staticTexts["authhandoff.resumed"]
+        XCTAssertTrue(resumed.waitForExistence(timeout: 30),
+                      "owner authentication resumed the original operation (present -> authenticate -> resume)")
+        step("authentication handoff presented, authenticated and resumed")
+    }
+
+    /// Pillar journey (authentication handoff decline — #5): declining a presented challenge drives the
+    /// real present -> declined transition through the UI and must NOT resume the operation. Needs no
+    /// biometric, so it runs without the -NRTestBiometricConfirm affordance.
+    func testAuthenticationHandoffDecline() throws {
         launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRAuthHandoffFixture", "YES"])
         let nav = app.buttons["Open navigation"]
         XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
