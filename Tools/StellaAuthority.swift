@@ -49,7 +49,7 @@ enum AuthorityRuntime {
         do { try NetRunnerKeyService.shared.store(secret, in: slot(ref), actor: "authority") }
         catch NetRunnerKeyServiceError.storage(let status) {
             throw AuthorityError.storage(status == errSecNotAvailable || status == errSecAuthFailed
-                ? "Face ID and a passcode must be set up on this iPhone to store an account key"
+                ? "\(NetRunnerBiometricModality.currentName) and a passcode must be set up on this device to store an account key"
                 : "keychain write (\(status))")
         } catch {
             throw AuthorityError.storage("keychain write")
@@ -182,7 +182,7 @@ enum StellaAuthorityTools {
               !Task.isCancelled else { return failurePayload(error: "Not approved. Nothing was sent.") }
         try await StellaAppLock.requireUnlocked()
         guard let key = await AuthorityRuntime.credential(ref, reason: "Send as \(principal)") else {
-            return failurePayload(error: "Face ID was not confirmed. Nothing was sent.")
+            return failurePayload(error: "\(NetRunnerBiometricModality.currentName) was not confirmed. Nothing was sent.")
         }
         try await StellaAppLock.requireUnlocked()
         try gateway.approve(action, approver: "owner")
@@ -220,12 +220,13 @@ struct StellaAuthoritySettings: View {
                 let identities = (try? pair.store.all(AuthorityIdentity.self)) ?? []
                 let rules = (try? pair.store.all(AuthorityRule.self)) ?? []
                 let corrections = ((try? pair.store.all(AuthorityCorrection.self)) ?? []).filter { $0.status == .proposed }
+                let biometricName = NetRunnerBiometricModality.currentName
                 Text("Policy revision \(pair.store.policyRevision). Rules here are enforced on this device for every model and chat.").font(.caption)
                 ForEach(projects, id: \.id) { p in
                     VStack(alignment: .leading) {
                         Text(p.name).font(.subheadline.monospaced())
                         ForEach(identities.filter { p.identityIDs.contains($0.id) }, id: \.id) { i in
-                            Text("  \(i.principal) · \(i.kindOfAccount.rawValue) · \(i.verifiedAt == nil ? "UNVERIFIED" : "verified") · \(i.credentialRef.map(AuthorityRuntime.hasCredential) == true ? "key locked by Face ID" : "no key")")
+                            Text("  \(i.principal) · \(i.kindOfAccount.rawValue) · \(i.verifiedAt == nil ? "UNVERIFIED" : "verified") · \(i.credentialRef.map(AuthorityRuntime.hasCredential) == true ? "key locked by \(biometricName)" : "no key")")
                                 .font(.caption.monospaced())
                         }
                     }
@@ -265,7 +266,7 @@ struct StellaAuthoritySettings: View {
                 }
                 NRSpokenField("Company sending address", text: $principal, exact: true)
                 NetRunnerCredentialInput(title: "Account key (Google app password) for that address", value: $token)
-                Text("Google Account > Security > App passwords (needs 2-Step Verification). Paste the 16 characters once; NetRunner stores the key on this iPhone behind Face ID and asks for Face ID on every send. No Google sign-in.")
+                Text("Google Account > Security > App passwords (needs 2-Step Verification). Paste the 16 characters once; NetRunner stores the key on this device behind \(NetRunnerBiometricModality.currentName) and asks for \(NetRunnerBiometricModality.currentName) on every send. No Google sign-in.")
                     .font(.caption2).foregroundStyle(.secondary)
                 Button("Verify key and register as the project's required sender") {
                     Task { await registerCorporateSender(pair: pair) }
@@ -305,7 +306,7 @@ struct StellaAuthoritySettings: View {
                                              ruleKind: .requireIdentity, value: address, mandatory: true, provenance: "owner registration",
                                              approvedBy: "owner", activatedAt: Date(), revokedAt: nil), actor: "owner")
             token = ""
-            status = "Key verified for \(address), locked behind Face ID, and made the required sender for \(project.name)."
+            status = "Key verified for \(address), locked behind \(NetRunnerBiometricModality.currentName), and made the required sender for \(project.name)."
             refresh += 1
         } catch { status = "Verification failed: \(error)" }
     }

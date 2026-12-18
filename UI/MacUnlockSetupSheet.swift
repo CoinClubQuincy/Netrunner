@@ -78,7 +78,7 @@ struct MacUnlockSetupSheet: View {
         case .enrolling:
             progress("Enrolling…")
         case .done:
-            line("Unlock is set up. Ask Stella to unlock \(macName) and approve with Face ID / Touch ID.")
+            line("Unlock is set up. Ask Stella to unlock \(macName) and approve with \(NetRunnerBiometricModality.currentName).")
             primaryButton("Done") { dismiss() }
         case .failed(let message):
             line(message)

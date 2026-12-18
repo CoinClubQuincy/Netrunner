@@ -71,7 +71,7 @@ enum StellaAIPDelegation {
                 let confirmed = (args["confirm"] as? Bool) == true
                 if effect >= .consequential && !confirmed {
                     return failurePayload(error: "This objective would authorize \(effect.rawValue) actions. " +
-                        "Re-issue with confirm: true to attempt it; each such action still needs your Face ID / Touch ID " +
+                        "Re-issue with confirm: true to attempt it; each such action still needs your \(NetRunnerBiometricModality.currentName) " +
                         "approval before it runs. Nothing was sent to Arc.")
                 }
 

@@ -11,7 +11,8 @@ final class StellaAppLock: ObservableObject {
     @Published private(set) var unlocked = false
     @Published private(set) var authenticating = false
     @Published private(set) var message = ""
-    @Published private(set) var method = "Biometrics"
+    @Published private(set) var method = NetRunnerBiometricModality.currentName
+    @Published private(set) var symbol = NetRunnerBiometricModality.symbol(for: NetRunnerBiometricModality.current())
     private var context: LAContext?
     private var attempt: UUID?
     private var session: UUID?
@@ -22,16 +23,15 @@ final class StellaAppLock: ObservableObject {
         let ctx = LAContext()
         var error: NSError?
         let available = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-        switch ctx.biometryType {
-        case .faceID: method = "Face ID"
-        case .touchID: method = "Touch ID"
-        default: method = "Biometrics"
-        }
-        if !available { message = "Enable or restore Face ID or Touch ID in iOS Settings, then retry. NetRunner requires enrolled biometrics." }
+        // Detect the modality from the hardware; never assume Face ID (the Duo is Touch ID).
+        method = NetRunnerBiometricModality.name(for: ctx.biometryType)
+        symbol = NetRunnerBiometricModality.symbol(for: ctx.biometryType)
+        if !available { message = "Enable or restore \(method) in iOS Settings, then retry. NetRunner requires enrolled biometrics." }
         else if !authenticating { message = "" }
     }
 
-    /// A fresh Face ID check for one authorization (e.g. a build grant). Never reuses the
+    /// A fresh biometric check (Touch ID or Face ID, as the device has) for one authorization
+    /// (e.g. a build grant). Never reuses the
     /// unlock: reuse duration 0. The test unlock does not apply here.
     static func confirmWithBiometrics(_ reason: String) async -> Bool {
         #if DEBUG && targetEnvironment(simulator)
@@ -158,7 +158,7 @@ final class StellaAppLock: ObservableObject {
         guard shared.unlocked, UIApplication.shared.applicationState == .active,
               let ticket = shared.session else {
             throw NSError(domain: "StellaAuthentication", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Unlock NetRunner with Face ID or Touch ID before using tools."])
+                          userInfo: [NSLocalizedDescriptionKey: "Unlock NetRunner with \(NetRunnerBiometricModality.currentName) before using tools."])
         }
         return ticket
     }
@@ -174,7 +174,7 @@ final class StellaAppLock: ObservableObject {
         let allowed = (try? sessionTicket()) != nil
         guard allowed else {
             throw NSError(domain: "StellaAuthentication", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Unlock NetRunner with Face ID or Touch ID before using tools."])
+                          userInfo: [NSLocalizedDescriptionKey: "Unlock NetRunner with \(NetRunnerBiometricModality.currentName) before using tools."])
         }
     }
 }

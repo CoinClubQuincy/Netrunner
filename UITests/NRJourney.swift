@@ -39,7 +39,7 @@ class NRJourney: XCTestCase {
 
     /// Unlock: the runner script approves simulated Face ID while the test waits.
     func unlock() {
-        let auth = app.buttons["Authenticate with Face ID"]
+        let auth = app.buttons["lock.authenticate"]
         // A tap during the launch transition can be lost (run 26, J3b stayed locked): retry
         // while the lock screen is still up.
         for _ in 0..<4 {

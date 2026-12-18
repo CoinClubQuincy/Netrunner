@@ -168,7 +168,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// than the chat mic, which only exists once a model is configured.
     func testTapUnlockReachesSetup() throws {
         launch()   // -NRTestUnlock YES, no auto-unlock: stays on the lock terminal until tapped
-        let auth = app.buttons["Authenticate with Face ID"]
+        let auth = app.buttons["lock.authenticate"]
         XCTAssertTrue(auth.waitForExistence(timeout: 45), "the lock terminal is present")
         auth.tap()
         XCTAssertTrue(app.buttons["Connect ARC"].waitForExistence(timeout: 50),
@@ -182,7 +182,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// returns in seconds rather than holding the simulator booted under automation load.
     func testLaunchRendersLockTerminal() throws {
         launch()
-        XCTAssertTrue(app.buttons["Authenticate with Face ID"].waitForExistence(timeout: 45),
+        XCTAssertTrue(app.buttons["lock.authenticate"].waitForExistence(timeout: 45),
                       "the NETRUNNER lock terminal rendered with its Authenticate control")
         step("lock terminal rendered")
     }
@@ -857,5 +857,72 @@ final class NRSmokeJourneyTests: NRJourney {
                       "the navigation drawer opened with Settings")
         XCTAssertTrue(app.buttons["drawer.Lock"].exists, "the drawer exposes Lock")
         step("navigation drawer opened")
+    }
+
+    // MARK: Biometric modality (correction 2026-12-18: the Duo is Touch ID; never assume Face ID)
+    //
+    // These run the REAL LocalAuthentication path. There is no test unlock and no -NRTestBiometricConfirm.
+    // The runner sets simulator enrollment and posts BiometricKit_Sim events (pearl.* for Face ID,
+    // fingerTouch.* for Touch ID) from the host. It passes the expected modality as
+    // TEST_RUNNER_NR_EXPECT_BIOMETRIC ("Touch ID" / "Face ID"); unset accepts any detected modality.
+
+    private var expectedBiometric: String? {
+        ProcessInfo.processInfo.environment["NR_EXPECT_BIOMETRIC"].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The lock control names this device's detected modality and is addressable by a stable id.
+    func testLockReflectsDeviceBiometricModality() throws {
+        launch(realFaceID: true)
+        let auth = app.buttons["lock.authenticate"]
+        XCTAssertTrue(auth.waitForExistence(timeout: 45), "lock control present by stable identifier")
+        let label = auth.label
+        if let expected = expectedBiometric {
+            XCTAssertEqual(label, "Authenticate with \(expected)", "lock label names this device's modality")
+        } else {
+            XCTAssertTrue(["Touch ID", "Face ID", "Optic ID", "Biometrics"].contains { label == "Authenticate with \($0)" },
+                          "label is a detected modality: \(label)")
+        }
+        step("lock shows \(label)")
+    }
+
+    /// A matching (simulated) biometric unlocks NetRunner through the real policy evaluation.
+    func testRealBiometricMatchUnlocks() throws {
+        launch(realFaceID: true)
+        let auth = app.buttons["lock.authenticate"]
+        XCTAssertTrue(auth.waitForExistence(timeout: 45), "lock control present")
+        for _ in 0..<3 {
+            if auth.exists { auth.tap() }
+            if auth.waitForNonExistence(timeout: 20) { break }
+        }
+        XCTAssertFalse(auth.exists, "a matching biometric unlocked NetRunner")
+        step("real biometric match unlocked")
+    }
+
+    /// A non-matching (simulated) biometric must NOT unlock NetRunner (fail-closed).
+    func testRealBiometricMismatchStaysLocked() throws {
+        launch(realFaceID: true)
+        let auth = app.buttons["lock.authenticate"]
+        XCTAssertTrue(auth.waitForExistence(timeout: 45), "lock control present")
+        auth.tap()
+        sleep(12)
+        XCTAssertTrue(app.buttons["lock.authenticate"].exists, "a non-matching biometric did not unlock NetRunner")
+        step("real biometric mismatch stayed locked")
+    }
+
+    /// No enrolled biometrics: the lock fail-closes with guidance naming this device's modality.
+    func testUnavailableBiometricsFailClosed() throws {
+        launch(realFaceID: true)
+        XCTAssertTrue(app.buttons["lock.authenticate"].waitForExistence(timeout: 45), "lock control present")
+        let guidance = app.staticTexts
+            .containing(NSPredicate(format: "label CONTAINS 'NetRunner requires enrolled biometrics'")).firstMatch
+        XCTAssertTrue(guidance.waitForExistence(timeout: 20), "an unenrolled device shows fail-closed guidance")
+        if let expected = expectedBiometric {
+            XCTAssertTrue(guidance.label.contains("Enable or restore \(expected)"),
+                          "guidance names this device's modality: \(guidance.label)")
+            if expected == "Touch ID" {
+                XCTAssertFalse(guidance.label.contains("Face ID"), "a Touch ID device is never told to use Face ID")
+            }
+        }
+        step("unavailable biometrics fail-closed")
     }
 }

@@ -49,7 +49,7 @@ enum StellaSurfaceDelegation {
                     // so running it still needs a genuine owner biometric approval at execution time.
                     guard (args["confirm"] as? Bool) == true else {
                         return failurePayload(error: "Running a command on Arc is a consequential action. "
-                            + "Re-issue with confirm: true to attempt it; it still needs your Face ID / Touch ID "
+                            + "Re-issue with confirm: true to attempt it; it still needs your \(NetRunnerBiometricModality.currentName) "
                             + "approval before it runs. Nothing was sent to Arc.")
                     }
                     built = NetRunnerAIPObjectives.fromAuthorizedCLI(command: command, acceptance: acceptance)

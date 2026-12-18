@@ -128,7 +128,7 @@ enum StellaIntelligenceObjects {
                     let approved = await StellaAppLock.confirmWithBiometrics(
                         "Import \(recordIDs.count) record(s) from \(src.name) into \(tgt.name) — cross-object retrieval")
                     guard approved else {
-                        return failurePayload(error: "Cross-object import was not authorized (Face ID / Touch ID not confirmed). Nothing was copied.")
+                        return failurePayload(error: "Cross-object import was not authorized (\(NetRunnerBiometricModality.currentName) not confirmed). Nothing was copied.")
                     }
                     let root = try NRIntelligenceObjectStores.defaultRoot()
                     let merged = try await NRIntelligenceObjectStores.authorizedImport(

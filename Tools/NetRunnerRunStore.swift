@@ -176,7 +176,7 @@ final class NetRunnerRunStore: ObservableObject {
                 + "\n\nCards in this exact plan may then edit code and run these commands in that workspace, including evaluation and fix-ups, without asking each time. Any change to the plan ends this permission. Sending, merging, deploying or paying always needs its own approval. The Mac gateway must also list the workspace as build:.") else { return false }
         // Authorization is Face ID, not just a tap (spec: authorize with Face ID).
         guard await StellaAppLock.confirmWithBiometrics("Authorize Claude Code to build “\(graph.title)”.") else {
-            notice[graph.id] = "Build not allowed: Face ID was not confirmed."; return false
+            notice[graph.id] = "Build not allowed: \(NetRunnerBiometricModality.currentName) was not confirmed."; return false
         }
         do { try authority.store.put(grant, actor: "owner") } catch { notice[graph.id] = "Grant not saved: \(error)"; return false }
         notice[graph.id] = nil

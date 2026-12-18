@@ -2426,7 +2426,7 @@ struct NRSettingsView: View {
         let ctx = LAContext()
         var err: NSError?
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
-            authMessage = "Quickhack needs Face ID or a passcode on this iPhone."
+            authMessage = "Quickhack needs \(NetRunnerBiometricModality.currentName) or a passcode on this device."
             return
         }
         ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Enable Quickhack Mode") { ok, _ in

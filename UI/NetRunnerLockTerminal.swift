@@ -410,7 +410,7 @@ struct NetRunnerLockTerminal: View {
                 Task { await lock.unlock() }
             } label: {
                 HStack {
-                    Image(systemName: lock.method == "Touch ID" ? "touchid" : "faceid")
+                    Image(systemName: lock.symbol)
                         .font(.system(size: 17, weight: .regular))
                     if textSize.isAccessibilitySize {
                         Text("UNLOCK").font(.system(.caption, design: .monospaced).weight(.semibold))
@@ -434,6 +434,7 @@ struct NetRunnerLockTerminal: View {
             .disabled(lock.authenticating || !interactive)
             .opacity(lock.authenticating ? 0.5 : 1)
             .accessibilityLabel("Authenticate with \(lock.method)")
+            .accessibilityIdentifier("lock.authenticate")
 
             NetRunnerAttributionFooter()
                 .padding(.top, 14)
