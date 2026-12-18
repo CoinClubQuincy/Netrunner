@@ -339,6 +339,19 @@ final class NRSmokeJourneyTests: NRJourney {
         step("multiple intelligence objects passed")
     }
 
+    /// Pillar journey (Personality constructs): the real persona catalog seeds Stella (active) + Ghost,
+    /// separates voice/object/reasoning from the shared engine, switches constructs durably, and holds the
+    /// two structural invariants — every construct refuses unauthorized external action, and Ghost discloses
+    /// as an AI representative rather than impersonating the owner; voice collisions and built-in archival
+    /// are rejected; a corrupt catalog is fail-closed.
+    func testPersonaConstructs() throws {
+        launch(["-NRPersonaSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "PERSONA PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Personality constructs: Stella/Ghost separation + switch, external-authority and disclosure invariants, fail-closed")
+        step("persona constructs passed")
+    }
+
     /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
     /// sealed store delivers the exact secret through the broker only under a valid, strongly-
     /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.
