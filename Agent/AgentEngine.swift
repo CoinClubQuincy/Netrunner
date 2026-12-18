@@ -603,9 +603,8 @@ class AgentEngine {
 
     /// 把所有已绑定 Mac 的远程模型刷进 catalog (UI 配对后 / 启动后调用)。
     func refreshRemoteModels() async {
-        guard NetRunnerNetworkPolicy.remoteInferenceAllowed else { return }
         var all: [ModelDescriptor] = []
-        for binding in lan.bindings.all() {
+        for binding in lan.bindings.all() where NetRunnerNetworkPolicy.gatewayModelsListable(macID: binding.macID) {
             all += await lan.remoteModels(for: binding)
         }
         catalog.setRemoteModels(all)

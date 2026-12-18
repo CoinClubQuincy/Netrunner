@@ -30,6 +30,8 @@ struct RemoteMacSettingsView: View {
     @State private var addressCode: String?
     @State private var addressError: String?
     @State private var bindingsRevision = 0   // BindingStore isn't observable; bump to redraw
+    @State private var consentModel: ModelDescriptor?
+    @AppStorage(NetRunnerNetworkPolicy.remoteInferenceKey) private var allowProviderInference = false
 
     /// A paired Mac the owner chose to set up secure unlock for (sealed pairing + enrollment).
     private struct UnlockTarget: Identifiable { let id: String; let name: String }
@@ -75,7 +77,7 @@ struct RemoteMacSettingsView: View {
                             macSection
                             if !addressBoundMacs.isEmpty { addressBoundSection }
                             addressSection
-                            if NetRunnerNetworkPolicy.remoteInferenceAllowed, !remoteModels.isEmpty { remoteModelsSection }
+                            if !remoteModels.isEmpty { remoteModelsSection }
                         }
                     }
                     .padding(.horizontal, 24)
@@ -90,9 +92,21 @@ struct RemoteMacSettingsView: View {
             guard !NetRunnerNetworkPolicy.isolated else { return }
             engine.lan.startDiscovery()
             Task { await verifyBindings() }
-            if NetRunnerNetworkPolicy.remoteInferenceAllowed { Task { await engine.refreshRemoteModels() } }
+            Task { await engine.refreshRemoteModels() }
         }
         .onDisappear { engine.lan.stopDiscovery() }
+        .confirmationDialog("Use a model on your Mac?", isPresented: Binding(
+            get: { consentModel != nil }, set: { if !$0 { consentModel = nil } }),
+            titleVisibility: .visible, presenting: consentModel) { model in
+            Button("Use this model") {
+                guard !NetRunnerNetworkPolicy.isolated else { return }
+                allowProviderInference = true
+                select(model)
+            }
+            .accessibilityIdentifier("mac.model.consent")
+        } message: { _ in
+            Text("Stella will send text from the conversation and relevant tool results to your paired Mac over the paired, end-to-end sealed channel when you use this model.")
+        }
         .sheet(item: $unlockTarget) { target in
             MacUnlockSetupSheet(engine: engine, macID: target.id, macName: target.name)
         }
@@ -395,7 +409,7 @@ struct RemoteMacSettingsView: View {
                 addressText = ""
                 status = "Paired. Claude Code sessions and Board cards can use this Mac."
                 statusOK = true
-                if NetRunnerNetworkPolicy.remoteInferenceAllowed { await engine.refreshRemoteModels() }
+                await engine.refreshRemoteModels()
             } catch {
                 addressCode = nil
                 status = "Pairing failed: \(error.localizedDescription)"
@@ -427,8 +441,9 @@ struct RemoteMacSettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader(tr("Mac 上的模型", "Models on the Mac", "Mac上のモデル"))
             ForEach(Array(remoteModels.enumerated()), id: \.element.id) { idx, model in
-                Button { select(model) } label: { modelRow(model) }
+                Button { requestSelect(model) } label: { modelRow(model) }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("mac.model")
                 if idx < remoteModels.count - 1 { separator }
             }
         }
@@ -573,6 +588,11 @@ struct RemoteMacSettingsView: View {
             status = tr("已解除配对", "Unpaired", "ペアリングを解除しました")
             statusOK = false
         }
+    }
+
+    /// Using a Mac model sends conversation text off the phone: the owner's consent comes first.
+    private func requestSelect(_ model: ModelDescriptor) {
+        if NetRunnerNetworkPolicy.configuredInferenceAllowed { select(model) } else { consentModel = model }
     }
 
     private func select(_ model: ModelDescriptor) {

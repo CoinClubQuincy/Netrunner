@@ -37,6 +37,13 @@ enum NetRunnerNetworkPolicy {
     // Stella inference is strictly on-device; Arc remains an execution-only backend.
     static var remoteInferenceAllowed: Bool { false }
     static var configuredInferenceAllowed: Bool { !isolated && UserDefaults.standard.bool(forKey: remoteInferenceKey) }
+    /// Paired-Mac models may be LISTED (an authenticated GET of /v1/models) for a Mac that holds
+    /// sealed HPKE credentials. Using one still needs configuredInferenceAllowed (the owner's consent),
+    /// and RemoteInferenceService runs such a model only over the sealed channel (no plaintext path).
+    /// The legacy plaintext executor stays gated by remoteInferenceAllowed above, which remains false.
+    static func gatewayModelsListable(macID: String) -> Bool {
+        !isolated && GatewayCredentialVault.load(macID: macID) != nil
+    }
 }
 
 enum ArcBridge {

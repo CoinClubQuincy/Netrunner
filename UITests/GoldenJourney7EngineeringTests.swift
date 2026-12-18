@@ -972,6 +972,35 @@ final class NRSmokeJourneyTests: NRJourney {
         step("pairing by address verified")
     }
 
+    /// LIVE: Stella answers on the paired Mac's model (Claude Code on the owner's own login, $0), carried over the
+    /// end-to-end sealed channel. Needs a prior pairing by address (sealed credentials). Choosing the model asks
+    /// for consent first, because conversation text then leaves the phone.
+    func testStellaRepliesViaPairedMacLive() throws {
+        openMacRemote()
+        let model = app.buttons["mac.model"].firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 45), "the paired Mac's models are listed (sealed credentials present)")
+        step("Mac models listed")
+        model.tap()
+        let consent = app.buttons["Use this model"].firstMatch
+        if consent.waitForExistence(timeout: 5) { step("consent requested before conversation text leaves the phone"); consent.tap() }
+        XCTAssertTrue(app.staticTexts["Switched — ready in chat"].waitForExistence(timeout: 20), "the Mac model is selected")
+        step("Mac model selected")
+        for _ in 0..<3 {   // Mac Remote sheet, then the model sheet
+            let close = app.buttons.matching(NSPredicate(format: "label == 'Close' OR identifier == 'Close'")).firstMatch
+            if close.waitForExistence(timeout: 5) { close.tap(); sleep(2) }
+        }
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use ' OR label BEGINSWITH 'Continue with'")).firstMatch
+        if use.waitForExistence(timeout: 15) { log.append("setup button: \(use.label)"); use.tap() }
+        XCTAssertTrue(mic.waitForExistence(timeout: 90), "Stella is ready on the Mac model")
+        waitIdle(120)
+        step("Stella ready on the Mac model")
+        let (reply, first, _) = ask("In one short sentence, which planet is known as the Red Planet?", timeout: 240)
+        XCTAssertGreaterThan(first, 0, "the paired Mac produced a live reply")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("mars"), "the reply answers the question: \(reply.prefix(160))")
+        log.append("Mac-model reply: \(reply.prefix(200))")
+        step("Stella answered via the paired Mac")
+    }
+
     // MARK: Biometric modality (correction 2026-12-18: the Duo is Touch ID; never assume Face ID)
     //
     // These run the REAL LocalAuthentication path. There is no test unlock and no -NRTestBiometricConfirm.
