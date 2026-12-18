@@ -25,6 +25,11 @@ struct RemoteMacSettingsView: View {
     @State private var checks: [String: LANConnectionManager.PairCheck] = [:]
     @State private var statusOK = false
     @State private var unlockTarget: UnlockTarget?
+    /// Pair by address (fallback when discovery can't see the Mac: other subnet, Tailscale).
+    @State private var addressText = ""
+    @State private var addressCode: String?
+    @State private var addressError: String?
+    @State private var bindingsRevision = 0   // BindingStore isn't observable; bump to redraw
 
     /// A paired Mac the owner chose to set up secure unlock for (sealed pairing + enrollment).
     private struct UnlockTarget: Identifiable { let id: String; let name: String }
@@ -68,6 +73,8 @@ struct RemoteMacSettingsView: View {
                             Text("Network isolation is on. Turn it off to pair a Mac for Claude Code sessions.").font(.caption)
                         } else {
                             macSection
+                            if !addressBoundMacs.isEmpty { addressBoundSection }
+                            addressSection
                             if NetRunnerNetworkPolicy.remoteInferenceAllowed, !remoteModels.isEmpty { remoteModelsSection }
                         }
                     }
@@ -247,6 +254,173 @@ struct RemoteMacSettingsView: View {
         .padding(.vertical, 14)
     }
 
+    // MARK: Pair by address
+    //
+    // Step 1 is the sealed HPKE handshake: this phone and the Mac each show a 6-digit code derived
+    // from both keys, and the owner approves on the Mac only when they match. That proves which Mac
+    // answers at the typed address. Step 2 asks that same, now-verified Mac for the session token
+    // (the Mac asks the owner again). Nothing is stored unless both steps succeed.
+
+    /// Saved pairings the current Bonjour results don't show (paired by address, or offline).
+    private var addressBoundMacs: [MacBinding] {
+        _ = bindingsRevision
+        let seen = Set(discoveredMacs.map(key))
+        return engine.lan.bindings.all().filter { !seen.contains($0.macID) }
+    }
+
+    private var addressBoundSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("Paired by address")
+            ForEach(Array(addressBoundMacs.enumerated()), id: \.element.macID) { idx, binding in
+                HStack(spacing: 12) {
+                    Image(systemName: "network")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textSecondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(binding.name)
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                        Text(binding.endpoint ?? "")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Text(pairLabel(macID: binding.macID))
+                        .font(.system(size: 12))
+                        .foregroundStyle(checks[binding.macID] == .verified ? Theme.cyan : Theme.textTertiary)
+                    Spacer(minLength: 12)
+                    Button { unpair(macID: binding.macID, root: binding.endpoint.flatMap(URL.init(string:))) } label: {
+                        Text("Unpair")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.vertical, 5)
+                            .padding(.horizontal, 10)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(pairingKey != nil)
+                }
+                .padding(.vertical, 14)
+                if idx < addressBoundMacs.count - 1 { separator }
+            }
+        }
+    }
+
+    private var addressSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("Pair by address")
+            HStack(spacing: 10) {
+                TextField("IP, host name or Tailscale name", text: $addressText)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textPrimary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .onSubmit { pairByAddress() }
+                    .accessibilityIdentifier("mac.address")
+                Button { pairByAddress() } label: {
+                    Text("Pair")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(pairingKey != nil || addressText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityIdentifier("mac.address.pair")
+            }
+            .padding(.vertical, 12)
+            if let addressCode {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Pairing code")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                    Text(addressCode)
+                        .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityIdentifier("mac.address.code")
+                    Text("Approve on the Mac only if it shows this same code.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .padding(.bottom, 8)
+            }
+            if let addressError {
+                Text(addressError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("mac.address.error")
+            } else {
+                Text("For a Mac discovery can't see, such as one on another network over Tailscale. Port 18080 is assumed.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private func pairByAddress() {
+        guard pairingKey == nil else { return }
+        let address: GatewayAddress
+        do { address = try GatewayAddress.parse(addressText) } catch {
+            addressError = error.localizedDescription
+            return
+        }
+        addressError = nil
+        pairingKey = address.root.absoluteString
+        status = "Connecting to \(address.host)…"
+        statusOK = false
+        Task {
+            defer { pairingKey = nil }
+            do {
+                let root = try await address.forTransport().root
+                let sealed = try await GatewayPairingCoordinator.begin(root: root, deviceName: deviceName)
+                addressCode = sealed.code
+                status = "Compare the code below with the one on your Mac, then approve there."
+                let credentials = try await GatewayPairingCoordinator.complete(sealed)
+                addressCode = nil
+                status = "Code confirmed. Approve the second request on your Mac to allow Claude Code sessions."
+                guard credentials.macID == sealed.macID,
+                      let binding = await engine.lan.pair(address: root, verifiedMacID: credentials.macID,
+                                                          name: address.displayName, deviceName: deviceName) else {
+                    let reason = engine.lan.lastPairError ?? "no response"
+                    status = "Pairing failed: \(reason)"
+                    return
+                }
+                checks[binding.macID] = .verified
+                bindingsRevision += 1
+                addressText = ""
+                status = "Paired. Claude Code sessions and Board cards can use this Mac."
+                statusOK = true
+                if NetRunnerNetworkPolicy.remoteInferenceAllowed { await engine.refreshRemoteModels() }
+            } catch {
+                addressCode = nil
+                status = "Pairing failed: \(error.localizedDescription)"
+                statusOK = false
+            }
+        }
+    }
+
+    private func unpair(macID: String, root: URL?) {
+        let wasActive = engine.config.selectedModelID.hasPrefix("remote::\(macID)::")
+        engine.lan.bindings.remove(macID: macID)
+        checks[macID] = nil
+        bindingsRevision += 1
+        Task {
+            if let root { await GatewayPairingCoordinator.unpair(macID: macID, root: root) }
+            await engine.refreshRemoteModels()
+            if wasActive {
+                engine.config.selectedModelID = engine.installedModelID(preferredIDs: []) ?? ModelDescriptor.gemma4E2B.id
+                engine.reloadModel()
+            }
+            status = "Unpaired"
+            statusOK = false
+        }
+    }
+
     // MARK: Mac 上的模型(剥机器名前缀,选中=accentMuted 勾,跟 ModelSwitcherSheet 一致)
 
     private var remoteModelsSection: some View {
@@ -320,8 +494,10 @@ struct RemoteMacSettingsView: View {
 
     // MARK: 逻辑(走 engine 现有路径,未改)
 
-    private func pairLabel(_ mac: DiscoveredMac) -> String {
-        switch checks[key(mac)] {
+    private func pairLabel(_ mac: DiscoveredMac) -> String { pairLabel(macID: key(mac)) }
+
+    private func pairLabel(macID: String) -> String {
+        switch checks[macID] {
         case .verified: return "Paired · verified"
         case .unreachable: return "Paired · Mac not reachable"
         case .rejected: return "Not paired"

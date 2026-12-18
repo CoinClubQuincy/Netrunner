@@ -383,6 +383,20 @@ final class LANConnectionManager {
             lastPairError = "解析 Mac 地址失败(resolve 不到 host)"
             return nil
         }
+        return await pairToken(root: root, macID: key, name: mac.name, deviceName: deviceName)
+    }
+
+    /// Pair by address, step 2. `macID` must come from a completed sealed comparison-code
+    /// pairing at this same `root` (GatewayPairingCoordinator), so the token is bound to an
+    /// identity the owner confirmed, never to whatever answered at a typed address.
+    @discardableResult
+    func pair(address root: URL, verifiedMacID macID: String, name: String,
+              deviceName: String = LANConnectionManager.defaultDeviceName) async -> MacBinding? {
+        guard !macID.isEmpty else { lastPairError = "the Mac's identity was not verified"; return nil }
+        return await pairToken(root: root, macID: macID, name: name, deviceName: deviceName)
+    }
+
+    private func pairToken(root: URL, macID key: String, name: String, deviceName: String) async -> MacBinding? {
         guard let token = await requestPairToken(root, deviceName: deviceName) else {
             lastPairError = "握手失败:\(root.absoluteString)/pair 没返回 token(Mac 没弹窗/未允许/连不上)"
             return nil
@@ -396,7 +410,7 @@ final class LANConnectionManager {
             return nil
         }
         lastPairError = nil
-        let binding = MacBinding(macID: key, name: mac.name, secret: token, boundAt: Date(), endpoint: root.absoluteString)
+        let binding = MacBinding(macID: key, name: name, secret: token, boundAt: Date(), endpoint: root.absoluteString)
         bindings.save(binding)
         return binding
     }
@@ -404,7 +418,9 @@ final class LANConnectionManager {
     private func requestPairToken(_ root: URL, deviceName: String) async -> String? {
         var req = URLRequest(url: root.appendingPathComponent("pair"))
         req.httpMethod = "POST"
-        req.timeoutInterval = 60   // 给 Mac 端点「允许」留足时间
+        // Same window as the Mac's sealed pairing TTL (150 s). 60 s was too short to notice the
+        // dialog and walk to the Mac, and a late Allow then minted a token the phone never received.
+        req.timeoutInterval = 150
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["name": deviceName])
         do {

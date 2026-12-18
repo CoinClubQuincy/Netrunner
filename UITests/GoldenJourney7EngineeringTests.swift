@@ -904,10 +904,8 @@ final class NRSmokeJourneyTests: NRJourney {
 
     // MARK: Mac gateway pairing (LIVE: the owner approves the request on the Mac)
 
-    /// Pairs the simulated Duo with the running NetRunner Gateway over the LAN and picks a model on the Mac.
-    /// Needs the gateway running on this Mac and the OWNER to approve the pairing request there; the wait for
-    /// approval is long on purpose. Never automate the Mac-side approval (it is the MITM defense).
-    func testPairMacGatewayLive() throws {
+    /// Setup → allow network → Settings → Mac Remote (shared by the live pairing journeys).
+    private func openMacRemote() {
         launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none"])
         let network = app.switches["Allow network connections"]
         XCTAssertTrue(network.waitForExistence(timeout: 50), "setup shows the network toggle")
@@ -922,8 +920,15 @@ final class NRSmokeJourneyTests: NRJourney {
         let macRemote = app.buttons["settings.macRemote"]
         XCTAssertTrue(macRemote.waitForExistence(timeout: 30), "model settings offer Mac pairing")
         macRemote.tap()
+    }
+
+    /// Pairs the simulated Duo with the running NetRunner Gateway over the LAN.
+    /// Needs the gateway running on this Mac and the OWNER to approve the pairing request there; the wait for
+    /// approval is long on purpose. Never automate the Mac-side approval (it is the MITM defense).
+    func testPairMacGatewayLive() throws {
+        openMacRemote()
         let mac = app.buttons["mac.unpaired"].firstMatch
-        let paired = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Paired'")).firstMatch
+        let paired = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Paired ·' OR label BEGINSWITH 'Paired.'")).firstMatch
         if !paired.waitForExistence(timeout: 8) {
             XCTAssertTrue(mac.waitForExistence(timeout: 60), "the gateway is discovered on the LAN")
             step("gateway discovered")
@@ -932,9 +937,39 @@ final class NRSmokeJourneyTests: NRJourney {
             XCTAssertTrue(paired.waitForExistence(timeout: 300), "the owner approved the pairing on the Mac")
         }
         step("paired with the Mac gateway")
-        let models = app.staticTexts["Models on the Mac"]
-        XCTAssertTrue(models.waitForExistence(timeout: 60), "the Mac's models are listed")
-        step("models on the Mac listed")
+        // An authenticated request with the new token must succeed before the row says verified.
+        // (The "Models on the Mac" section is gated by remoteInferenceAllowed, which is off.)
+        let verified = app.staticTexts["Paired · verified"]
+        XCTAssertTrue(verified.waitForExistence(timeout: 60), "the pairing is verified by an authenticated request")
+        step("pairing verified by an authenticated request")
+    }
+
+    /// LIVE pair by address (fallback for when discovery can't see the Mac, e.g. over Tailscale).
+    /// Address from TEST_RUNNER_NR_GATEWAY_ADDRESS (default 127.0.0.1:18080: the simulator shares the
+    /// Mac's loopback). The owner approves twice on the Mac: first the request carrying the 6-digit
+    /// code (only if it matches the code shown here), then the session-token request. Never automated.
+    func testPairMacGatewayByAddressLive() throws {
+        let address = ProcessInfo.processInfo.environment["NR_GATEWAY_ADDRESS"].flatMap { $0.isEmpty ? nil : $0 } ?? "127.0.0.1:18080"
+        openMacRemote()
+        // Fail-closed parsing first: a public host over plain http is refused before any request.
+        let field = app.textFields["mac.address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "Pair by address field present")
+        field.tap(); field.typeText("8.8.8.8")
+        app.buttons["mac.address.pair"].tap()
+        XCTAssertTrue(app.staticTexts["mac.address.error"].waitForExistence(timeout: 5), "public plain-http host refused")
+        step("public host over http refused")
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + address)
+        app.buttons["mac.address.pair"].tap()
+        let code = app.staticTexts["mac.address.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 30), "a 6-digit comparison code is shown")
+        XCTAssertEqual(code.label.count, 6, "comparison code has 6 digits")
+        step("comparison code \(code.label) shown - approve on the Mac only if it matches")
+        let paired = app.staticTexts["Paired. Claude Code sessions and Board cards can use this Mac."]
+        XCTAssertTrue(paired.waitForExistence(timeout: 600), "the owner approved both requests on the Mac")
+        step("paired by address")
+        XCTAssertTrue(app.staticTexts["Paired · verified"].waitForExistence(timeout: 30), "pairing verified by an authenticated request")
+        step("pairing by address verified")
     }
 
     // MARK: Biometric modality (correction 2026-12-18: the Duo is Touch ID; never assume Face ID)
