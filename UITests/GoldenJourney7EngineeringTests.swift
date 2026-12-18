@@ -352,6 +352,19 @@ final class NRSmokeJourneyTests: NRJourney {
         step("persona constructs passed")
     }
 
+    /// Pillar journey (Unified event & attention): Stella interprets an injected mixed event batch rather
+    /// than forwarding it — deduplicating a repeated deploy alert, classifying each by the founder's
+    /// event->behavior table, prioritizing by urgency, and fail-closing so a financial commitment requests
+    /// authorization (never auto-acts), a security incident escalates, an auth challenge requests
+    /// authentication, and an unclassifiable event is surfaced.
+    func testAttentionInterpretation() throws {
+        launch(["-NRAttentionSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "ATTENTION PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Unified attention: interpret + dedupe + prioritize + fail-closed consequential/security/auth/unknown")
+        step("attention interpretation passed")
+    }
+
     /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
     /// sealed store delivers the exact secret through the broker only under a valid, strongly-
     /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.

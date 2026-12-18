@@ -363,6 +363,8 @@
 		1177E1DA5D4B59BC72166955 /* NetRunnerPersonaConstruct.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F1FD2D916037FA9F838A43F /* NetRunnerPersonaConstruct.swift */; };
 		83062870EDCF65AC44D9926D /* NetRunnerPersonaSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9D12D993378694B308FC32 /* NetRunnerPersonaSelfTest.swift */; };
 		E4E7E073DB56A7365FB2AFEA /* StellaPersona.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EE2FF7B67637A9890F91B74 /* StellaPersona.swift */; };
+		52AA2699BA0BFED2EF0076C7 /* NetRunnerAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC6D4A6E920060ABDD9E57A /* NetRunnerAttention.swift */; };
+		0D30B3B52D9BA3C4920FC98B /* NetRunnerAttentionSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45FB47390DF26E885ABFD8A4 /* NetRunnerAttentionSelfTest.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -730,6 +732,8 @@
 		1F1FD2D916037FA9F838A43F /* NetRunnerPersonaConstruct.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerPersonaConstruct.swift; path = Tools/NetRunnerPersonaConstruct.swift; sourceTree = SOURCE_ROOT; };
 		4A9D12D993378694B308FC32 /* NetRunnerPersonaSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerPersonaSelfTest.swift; path = Tools/NetRunnerPersonaSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		4EE2FF7B67637A9890F91B74 /* StellaPersona.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaPersona.swift; path = Tools/StellaPersona.swift; sourceTree = SOURCE_ROOT; };
+		FAC6D4A6E920060ABDD9E57A /* NetRunnerAttention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAttention.swift; path = Tools/NetRunnerAttention.swift; sourceTree = SOURCE_ROOT; };
+		45FB47390DF26E885ABFD8A4 /* NetRunnerAttentionSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAttentionSelfTest.swift; path = Tools/NetRunnerAttentionSelfTest.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1355,6 +1359,8 @@
 				1F1FD2D916037FA9F838A43F /* NetRunnerPersonaConstruct.swift */,
 				4A9D12D993378694B308FC32 /* NetRunnerPersonaSelfTest.swift */,
 				4EE2FF7B67637A9890F91B74 /* StellaPersona.swift */,
+				FAC6D4A6E920060ABDD9E57A /* NetRunnerAttention.swift */,
+				45FB47390DF26E885ABFD8A4 /* NetRunnerAttentionSelfTest.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1918,6 +1924,8 @@
 				1177E1DA5D4B59BC72166955 /* NetRunnerPersonaConstruct.swift in Sources */,
 				83062870EDCF65AC44D9926D /* NetRunnerPersonaSelfTest.swift in Sources */,
 				E4E7E073DB56A7365FB2AFEA /* StellaPersona.swift in Sources */,
+				52AA2699BA0BFED2EF0076C7 /* NetRunnerAttention.swift in Sources */,
+				0D30B3B52D9BA3C4920FC98B /* NetRunnerAttentionSelfTest.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,
