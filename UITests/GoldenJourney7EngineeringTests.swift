@@ -377,6 +377,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("authentication handoff passed")
     }
 
+    /// Pillar journey (Persistent operational intelligence): Stella recovers existing operations rather than
+    /// duplicating them, reclaims interrupted/expired work for reconciliation instead of silently reissuing,
+    /// and treats an objective complete only when a verified attempt exists (verify-before-complete).
+    func testOperationalIntelligence() throws {
+        launch(["-NROperationalIntelligenceSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "OPS PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Operational intelligence: recover-not-duplicate, reclaim-stale, verify-before-complete")
+        step("operational intelligence passed")
+    }
+
     /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
     /// sealed store delivers the exact secret through the broker only under a valid, strongly-
     /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.
