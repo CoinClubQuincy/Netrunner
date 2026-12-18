@@ -35,6 +35,26 @@ final class AgentSessionTests: XCTestCase {
         var text: String { lock.lock(); defer { lock.unlock() }; return parts.joined() }
     }
 
+    /// Stella's brain (owner decision 2026-12-18): a turn that names no mode, or an unknown one, is
+    /// reasoning-only — Claude Code runs with no built-in tools and no MCP servers, and no workspace.
+    func testUnnamedOrUnknownModeIsToolLessChat() throws {
+        let plain = try XCTUnwrap(AgentSessionPolicy.parseRequest(body("hi")))
+        XCTAssertEqual(plain.mode, .chat)
+        let odd = try XCTUnwrap(AgentSessionPolicy.parseRequest(body("hi", mode: "sudo")))
+        XCTAssertEqual(odd.mode, .chat, "an unknown mode never widens to a tool-capable one")
+        let grant = try AgentSessionPolicy(allowedRoots: ["/tmp"]).authorize(
+            AgentSessionRequest(prompt: "hi", workdir: "/tmp", mode: .chat, operations: ["swift build"]))
+        XCTAssertNil(grant.cwd); XCTAssertTrue(grant.operations.isEmpty)
+        let args = ClaudeCodeDialect.arguments(for: plain, resume: false)
+        let tools = try XCTUnwrap(args.firstIndex(of: "--tools"))
+        XCTAssertEqual(args[tools + 1], "", "no built-in tools")
+        XCTAssertTrue(args.contains("--strict-mcp-config"), "no MCP servers, including the owner's connectors")
+        XCTAssertFalse(args.contains("--mcp-config")); XCTAssertFalse(args.contains("--settings"))
+        XCTAssertFalse(args.contains("plan"), "not plan mode (plan may read files)")
+        XCTAssertEqual(Array(args.suffix(2)), ["--", "hi"], "the prompt is never a flag")
+        XCTAssertFalse(CodexAgentDialect().enforceableModes.contains(.chat), "Codex is not offered for tool-less chat")
+    }
+
     func testOnePolicyGovernsEveryAgentTheSameWay() {
         let root = tempDir("policy"); defer { try? FileManager.default.removeItem(atPath: root) }
         let policy = AgentSessionPolicy(allowedRoots: [root])
@@ -63,7 +83,7 @@ final class AgentSessionTests: XCTestCase {
     func testCapabilitiesAreAdvertisedByRoleNotBrand() async {
         let claude = ClaudeCodeSessionProvider(id: "a", command: "x")
         let codex = CodexSessionProvider(id: "b", command: "x", dialect: CodexAgentDialect())
-        XCTAssertEqual(claude.capability, GatewayAgentCapability(modes: ["plan", "build", "evaluate"], roles: ["planner", "executor", "evaluator"], sessions: true))
+        XCTAssertEqual(claude.capability, GatewayAgentCapability(modes: ["chat", "plan", "build", "evaluate"], roles: ["reasoner", "planner", "executor", "evaluator"], sessions: true))
         XCTAssertEqual(codex.capability, GatewayAgentCapability(modes: ["plan"], roles: ["planner"], sessions: false))
         let info = await codex.listModelInfo()
         XCTAssertEqual(info.first?.agent?.json["roles"] as? [String], ["planner"])
@@ -94,7 +114,7 @@ final class AgentSessionTests: XCTestCase {
         let fake = try fakeAgent(root, output: #"{"type":"item.completed","item":{"type":"agent_message","text":"Here is the plan."}}"#)
         let provider = CodexSessionProvider(id: "codex", command: fake.path, policy: AgentSessionPolicy(allowedRoots: [root]), dialect: CodexAgentDialect())
         let box = Box()
-        try await provider.chat(model: "codex-agent", body: body("Plan the fix", session: UUID().uuidString, workdir: root + "/repo")) { box.append($0) }
+        try await provider.chat(model: "codex-agent", body: body("Plan the fix", mode: "plan", session: UUID().uuidString, workdir: root + "/repo")) { box.append($0) }
         XCTAssertTrue(box.text.contains("Here is the plan.") && box.text.hasSuffix("data: [DONE]\n\n"))
         let args = try String(contentsOfFile: fake.argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
         XCTAssertEqual(args[args.firstIndex(of: "--cd")! + 1], root + "/repo")
@@ -120,7 +140,7 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertTrue(models.contains { $0.id == "codex-agent" && $0.agent != nil })
         XCTAssertTrue(models.contains { $0.id != "codex-agent" && $0.agent == nil }, "plain chat models are still listed")
         let agent = Box(), plain = Box()
-        try await p.chat(model: "codex-agent", body: body("hi")) { agent.append($0) }
+        try await p.chat(model: "codex-agent", body: body("hi", mode: "plan")) { agent.append($0) }
         XCTAssertTrue(agent.text.contains(#""content":"agent"#))
         let plainModel = try XCTUnwrap(models.first { $0.agent == nil }?.id)
         try await p.chat(model: plainModel, body: body("hi")) { plain.append($0) }

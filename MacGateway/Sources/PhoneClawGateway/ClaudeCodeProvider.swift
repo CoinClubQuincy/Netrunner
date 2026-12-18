@@ -16,7 +16,7 @@ struct ClaudeCodeDialect: AgentDialect {
     var modelID: String { "claude-code" }
     /// Plan: Claude Code's plan permission mode. Evaluate: read-only tools plus the build worker,
     /// edits disallowed. Build: edits accepted, other tools disallowed, Bash in its OS sandbox.
-    var enforceableModes: Set<AgentWorkMode> { [.plan, .evaluate, .build] }
+    var enforceableModes: Set<AgentWorkMode> { [.chat, .plan, .evaluate, .build] }
     var callerChosenSessions: Bool { true }
     var sessionsFile: String { "claude-sessions.json" }
 
@@ -32,9 +32,12 @@ struct ClaudeCodeDialect: AgentDialect {
         var args = ["-p", "--output-format", "stream-json", "--verbose"]
         let readOnly = ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"]
         // Granted commands never run in the agent's shell: they go through the isolated build worker.
-        let worker = operations.isEmpty || request.mode == .plan ? [] : ["mcp__\(AgentBuildWorker.serverName)__\(AgentBuildWorker.toolName)"]
+        let worker = operations.isEmpty || request.mode == .plan || request.mode == .chat ? [] : ["mcp__\(AgentBuildWorker.serverName)__\(AgentBuildWorker.toolName)"]
         let neverHere = ["WebFetch", "WebSearch", "Bash(git push:*)"]
         switch request.mode {
+        case .chat:
+            // No built-in tools and no MCP servers (not the owner's connectors either): text in, text out.
+            args += ["--tools", "", "--strict-mcp-config", "--permission-mode", "dontAsk"]
         case .plan:
             args += ["--permission-mode", "plan"]
         case .evaluate:
@@ -44,7 +47,7 @@ struct ClaudeCodeDialect: AgentDialect {
             args += ["--permission-mode", "acceptEdits", "--allowedTools"] + readOnly + ["Edit", "Write"] + worker
             args += ["--disallowedTools", "NotebookEdit"] + neverHere
         }
-        if request.mode != .plan {
+        if request.mode == .evaluate || request.mode == .build {
             args += ["--settings", toolchainSandboxSettings()]
             if !worker.isEmpty, let cwd = workdir ?? request.workdir {
                 args += ["--strict-mcp-config", "--mcp-config", buildWorkerMCPConfig(workspace: cwd, granted: operations,

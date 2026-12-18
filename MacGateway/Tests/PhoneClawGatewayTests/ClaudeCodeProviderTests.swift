@@ -23,7 +23,12 @@ final class ClaudeCodeProviderTests: XCTestCase {
         XCTAssertTrue(first.contains("--session-id") && !first.contains("--resume"))
         XCTAssertEqual(Array(first.suffix(2)), ["--", "--help me"], "prompt can never be parsed as a flag")
         XCTAssertTrue(p.arguments(for: r, resume: true).contains("--resume"))
-        XCTAssertEqual(first[first.firstIndex(of: "--permission-mode")! + 1], "plan", "read-only by default")
+        // No mode named: tool-less chat (Stella's brain). Plan (read-only) only when asked for.
+        XCTAssertEqual(first[first.firstIndex(of: "--tools")! + 1], "", "no tools by default")
+        XCTAssertTrue(first.contains("--strict-mcp-config"))
+        let plan = ClaudeCodeSessionProvider.Request(prompt: "x", session: nil, workdir: nil, mode: .plan)
+        let planArgs = p.arguments(for: plan, resume: false)
+        XCTAssertEqual(planArgs[planArgs.firstIndex(of: "--permission-mode")! + 1], "plan", "explicit plan stays read-only")
     }
 
     func testUnsupportedPermissionModeFallsBackToPlan() {

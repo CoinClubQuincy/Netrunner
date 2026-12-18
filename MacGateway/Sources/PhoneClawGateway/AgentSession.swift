@@ -16,11 +16,14 @@ import Foundation
 
 /// Work modes (owner-governed).
 enum AgentWorkMode: String, Sendable, CaseIterable {
-    case plan, build, evaluate
+    /// chat: reasoning only. No tools, no MCP servers, no files: Stella's brain on this Mac. Anything
+    /// that touches the Mac goes through an explicit plan/evaluate/build session (owner, 2026-12-18).
+    case chat, plan, build, evaluate
 
     /// The doctrine role each mode fills.
     var role: String {
         switch self {
+        case .chat: return "reasoner"
         case .plan: return "planner"
         case .build: return "executor"
         case .evaluate: return "evaluator"
@@ -32,7 +35,7 @@ struct AgentSessionRequest: Equatable {
     var prompt: String
     var session: String?
     var workdir: String?
-    var mode: AgentWorkMode = .plan
+    var mode: AgentWorkMode = .chat
     var operations: [String] = []
 }
 
@@ -96,7 +99,9 @@ struct AgentSessionPolicy: Equatable, Sendable {
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let prompt = GatewayBody.lastUserContent(body), !prompt.isEmpty else { return nil }
         let session = (json["netrunner_session"] as? String).flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
-        let mode = (json["netrunner_mode"] as? String).flatMap(AgentWorkMode.init(rawValue:)) ?? .plan
+        // No mode, or one this gateway does not know: least privilege (chat, no tools). Governed
+        // sessions always name their mode; only those may read, evaluate or build.
+        let mode = (json["netrunner_mode"] as? String).flatMap(AgentWorkMode.init(rawValue:)) ?? .chat
         let ops = (json["netrunner_operations"] as? [String]) ?? []
         return AgentSessionRequest(prompt: prompt, session: session, workdir: json["netrunner_workdir"] as? String, mode: mode, operations: ops)
     }
@@ -119,6 +124,8 @@ struct AgentSessionPolicy: Equatable, Sendable {
         let cwd = workingDirectory(request.workdir)
         let ops = request.operations.filter { permittedCommands.contains($0) }
         switch request.mode {
+        case .chat:
+            return AgentGrant(cwd: nil, operations: [])
         case .plan:
             return AgentGrant(cwd: cwd, operations: [])
         case .evaluate:
