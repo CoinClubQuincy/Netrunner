@@ -78,6 +78,19 @@ final class AIPReferenceRuntimeTests: XCTestCase {
                       "verified objective must carry pass evidence for each criterion")
     }
 
+    func testStellaBuiltObjectiveReachesVerified() async throws {
+        // The shared authoring path: a surface (Stella/Cyberdeck/agent/CLI) describes work as an
+        // ObjectiveSpec, NetRunnerAIP.build validates it, and it drives to verified through the runtime.
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let spec = NetRunnerAIP.ObjectiveSpec(title: "Weekly report", intent: "Produce a weekly report.",
+                                              acceptance: [report()], maxEffect: .record)
+        guard case .success(let req) = NetRunnerAIP.build(spec) else { return XCTFail("spec did not build") }
+        let final = try await client.runToTerminal(req, approve: true, to: manifest)
+        XCTAssertEqual(final["state"] as? String, "verified", "a Stella-built objective reaches verified")
+    }
+
     func testApprovalPathReachesVerifiedWithExactHash() async throws {
         let rt = try Runtime(); defer { rt.stop() }
         let client = NetRunnerAIPClient(origin: rt.origin, token: nil)

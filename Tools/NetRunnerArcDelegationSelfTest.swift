@@ -77,7 +77,17 @@ enum NetRunnerArcDelegationSelfTest {
                                             acceptance: [report], maxEffect: .observe, maxIterations: 0)
         guard !badIters.isWellFormed else { return fail("out-of-range iterations accepted") }
 
-        return Outcome(ok: true, summary: "AIP PASS canon+digest+R4")
+        // Objective authoring: a valid spec builds (digest a pure function of acceptance), an
+        // ill-formed one is refused before anything is submitted.
+        let spec = AIP.ObjectiveSpec(title: "Weekly report", intent: "Produce a report.",
+                                     acceptance: [report], maxEffect: .record)
+        guard case .success(let built) = AIP.build(spec), built.acceptanceDigest == req.acceptanceDigest else {
+            return fail("spec build / digest parity")
+        }
+        let badSpec = AIP.ObjectiveSpec(title: "", intent: "i", acceptance: [report], maxEffect: .record)
+        guard case .failure(.malformed) = AIP.build(badSpec) else { return fail("malformed spec must be refused") }
+
+        return Outcome(ok: true, summary: "AIP PASS canon+digest+R4+build")
         #else
         return Outcome(ok: false, summary: "AIP simulator only")
         #endif

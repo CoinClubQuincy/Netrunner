@@ -177,6 +177,41 @@ enum ArcBridge {
         return successPayload(result: "Advertised observations (\(route)); Arc checks permission on each request: " + ids.joined(separator: ", "))
     }
 
+    /// Governed objective delegation (AIP 0.1) — the Stella->ARC execution path. Builds the spec into
+    /// a conformant objective and hands it to ARC's AIP runtime via NetRunnerAIPClient, which answers
+    /// approvals with the exact action hash and never approves above spec.maxEffect (R4). Same
+    /// fail-closed gating as every other ARC call: unlocked session, network not isolated, ARC
+    /// enabled, HTTPS origin, redirects refused, token never leaving this type. `approveWithinAuthority`
+    /// auto-answers approvals at/under the authorized max effect; false denies every approval, used
+    /// when the operator has not confirmed a consequential action.
+    static func delegateObjective(_ spec: NetRunnerAIP.ObjectiveSpec, approveWithinAuthority: Bool) async throws -> String {
+        try await StellaAppLock.requireUnlocked()
+        let defaults = UserDefaults.standard
+        guard !NetRunnerNetworkPolicy.isolated, defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
+        let mode = defaults.string(forKey: routeKey) ?? "lan"
+        let lan = defaults.string(forKey: endpointKey) ?? ""
+        let tail = defaults.string(forKey: tailnetKey) ?? ""
+        let endpoint: String
+        switch mode {
+        case "lan": endpoint = lan
+        case "tailnet": endpoint = tail
+        case "auto": endpoint = lan.isEmpty ? tail : lan
+        default: throw ArcBridgeError.disabled
+        }
+        let origin = try statusURL(endpoint, path: "")                  // HTTPS, host-only, validated
+        guard case .success(let request) = NetRunnerAIP.build(spec) else { throw ArcBridgeError.invalidResponse }
+        let client = NetRunnerAIPClient(origin: origin, token: try credential())
+        try await NetRunnerJournal.shared.record("arc:objective", outcome: "requested")
+        let manifest = try await client.discover()
+        let final = try await client.runToTerminal(request, approve: approveWithinAuthority, to: manifest)
+        let state = final["state"] as? String ?? "unknown"
+        let id = final["id"] as? String ?? ""
+        try await NetRunnerJournal.shared.record("arc:objective", outcome: state, receipt: id)
+        let data = try JSONSerialization.data(withJSONObject: final, options: [.prettyPrinted, .sortedKeys])
+        let preview = String(String(decoding: data, as: UTF8.self).prefix(8000))
+        return successPayload(result: "Arc governed objective \(id) -> \(state) (AIP 0.1)\n" + preview)
+    }
+
     // A submission is never automatically retried or sent to a second origin.
     // Its durable client ID is recorded before the request.
     private static func jobWrite(_ path: String, body: [String: String]) async throws -> [String: Any] {

@@ -31,7 +31,19 @@ public struct NetRunnerAIPClient: Sendable {
     public let token: String?
     private let session: URLSession
 
-    public init(origin: URL, token: String? = nil, session: URLSession = .shared) {
+    // Fail-closed transport: ephemeral, no cookies/cache, and redirects refused so a 30x can never
+    // bounce a credentialed request to a host that was never allowlisted.
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+    public static let hardenedSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpShouldSetCookies = false; cfg.urlCache = nil; cfg.waitsForConnectivity = false
+        return URLSession(configuration: cfg, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+
+    public init(origin: URL, token: String? = nil, session: URLSession = NetRunnerAIPClient.hardenedSession) {
         self.origin = origin; self.token = token; self.session = session
     }
 
@@ -53,8 +65,6 @@ public struct NetRunnerAIPClient: Sendable {
         if let body { req.httpBody = body; req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.httpShouldSetCookies = false; cfg.urlCache = nil
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw AIPClientError.malformedResponse }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]

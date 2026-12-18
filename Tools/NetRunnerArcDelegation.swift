@@ -185,4 +185,37 @@ public enum NetRunnerAIP {
             return .success(ApprovalDecision(decision: "approve", requestHash: action.requestHash))
         }
     }
+
+    // MARK: Objective authoring (the one validated path every caller uses)
+
+    /// A caller-neutral description of an objective. Stella, a Cyberdeck plan, agent planning and
+    /// authorized CLI execution all describe work as an ObjectiveSpec and hand it to `build`, so the
+    /// governed AIP path has a single entry point rather than one per surface.
+    public struct ObjectiveSpec: Equatable, Sendable {
+        public let title: String
+        public let intent: String
+        public let acceptance: [AcceptanceCriterion]
+        public let maxEffect: Effect
+        public let startCondition: String?
+        public let maxIterations: Int?
+        public init(title: String, intent: String, acceptance: [AcceptanceCriterion], maxEffect: Effect,
+                    startCondition: String? = nil, maxIterations: Int? = nil) {
+            self.title = title; self.intent = intent; self.acceptance = acceptance
+            self.maxEffect = maxEffect; self.startCondition = startCondition; self.maxIterations = maxIterations
+        }
+    }
+
+    public enum BuildError: Error, Equatable { case malformed }
+
+    /// Turn a spec into a well-formed objective request with a fresh idempotency key. The key is a
+    /// hyphen-free UUID so it satisfies the request-id grammar. Returns .malformed if the spec would
+    /// not pass the objective-request schema, so an ill-formed objective is never submitted.
+    public static func build(_ spec: ObjectiveSpec,
+                             clientRequestID: String = "req-" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: ""))
+        -> Result<ObjectiveRequest, BuildError> {
+        let request = ObjectiveRequest(clientRequestID: clientRequestID, title: spec.title, intent: spec.intent,
+                                       startCondition: spec.startCondition, acceptance: spec.acceptance,
+                                       maxEffect: spec.maxEffect, maxIterations: spec.maxIterations)
+        return request.isWellFormed ? .success(request) : .failure(.malformed)
+    }
 }
