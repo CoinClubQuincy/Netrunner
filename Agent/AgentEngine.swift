@@ -601,22 +601,61 @@ class AgentEngine {
         loadSkillEntries()
     }
 
+    /// Models on paired Macs ("remote::<macID>::<model>"), kept apart from provider connections so
+    /// refreshing one source never erases the other (both publish into the catalog's remote list).
+    private(set) var gatewayModels: [ModelDescriptor] = []
+
+    /// Catalog remote list = provider connections (consent-gated) + paired-Mac models (listable only
+    /// while not isolated and the Mac holds sealed credentials). Running either still needs consent.
+    private func publishRemoteModels() {
+        let listable = gatewayModels.filter { model in
+            RemoteInferenceService.sealedMacID(for: model.id).map(NetRunnerNetworkPolicy.gatewayModelsListable(macID:)) ?? false
+        }
+        catalog.setRemoteModels(NetRunnerModelConnections.models + listable)
+    }
+
     /// 把所有已绑定 Mac 的远程模型刷进 catalog (UI 配对后 / 启动后调用)。
     func refreshRemoteModels() async {
         var all: [ModelDescriptor] = []
+        var reached = Set<String>()
         for binding in lan.bindings.all() where NetRunnerNetworkPolicy.gatewayModelsListable(macID: binding.macID) {
-            all += await lan.remoteModels(for: binding)
+            let listed = await lan.remoteModels(for: binding)
+            if listed.isEmpty {
+                // Unreachable right now (sleep, gateway restart, network change): keep its last known
+                // models so the owner's choice survives the transition. Using one fails honestly until
+                // the Mac answers again; nothing falls back to another path.
+                all += gatewayModels.filter { RemoteInferenceService.sealedMacID(for: $0.id) == binding.macID }
+            } else {
+                reached.insert(binding.macID)
+                all += listed
+            }
         }
-        catalog.setRemoteModels(all)
-        if config.selectedModelID.hasPrefix("remote::"),
+        gatewayModels = all
+        publishRemoteModels()
+        // A Mac that answered no longer offers the selected model: move to another model on that Mac.
+        if let macID = RemoteInferenceService.sealedMacID(for: config.selectedModelID), reached.contains(macID),
            !all.contains(where: { $0.id == config.selectedModelID }),
-           let replacement = all.first {
+           let replacement = all.first(where: { RemoteInferenceService.sealedMacID(for: $0.id) == macID }) {
             config.selectedModelID = replacement.id
             reloadModel()
         }
     }
 
+    /// At launch, before the Mac has been asked: re-create the selected paired-Mac model from the
+    /// persisted pairing so Stella reconnects without re-pairing. Only for a Mac that is still bound and
+    /// holds sealed credentials; refreshRemoteModels then replaces it with the live list.
+    func restoreSelectedGatewayModel() {
+        let id = config.selectedModelID
+        guard let macID = RemoteInferenceService.sealedMacID(for: id),
+              !gatewayModels.contains(where: { $0.id == id }),
+              NetRunnerNetworkPolicy.gatewayModelsListable(macID: macID),
+              let binding = lan.bindings.all().first(where: { $0.macID == macID }) else { return }
+        let modelName = id.components(separatedBy: "::")[2]
+        gatewayModels.append(LANConnectionManager.remoteModelDescriptor(macID: macID, macName: binding.name, modelName: modelName))
+        publishRemoteModels()
+    }
+
     func refreshConfiguredModels() {
-        catalog.setRemoteModels(NetRunnerModelConnections.models)
+        publishRemoteModels()
     }
 }

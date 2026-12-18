@@ -49,7 +49,7 @@ struct RemoteMacSettingsView: View {
     }
 
     private var remoteModels: [ModelDescriptor] {
-        engine.availableModels.filter { $0.id.hasPrefix("remote::") }
+        engine.availableModels.filter { RemoteInferenceService.sealedMacID(for: $0.id) != nil }
     }
 
     /// 绑定/配对统一用的 key:优先 TXT 稳定 macID,读不到就用 Bonjour 服务名(始终有)。
@@ -601,6 +601,12 @@ struct RemoteMacSettingsView: View {
         // 真正切换:reloadModel 会持久化 + reconcile + coordinator.load(选中模型)。
         // 光 applyModelSelection 只设选择不加载 → 运行中的模型不会变 (之前的 bug)。
         engine.reloadModel()
+        // reloadModel reverts a selection that cannot run; never report a switch that did not happen.
+        guard engine.config.selectedModelID == model.id else {
+            status = "This Mac's model can't be used right now. Check the pairing and that network connections are allowed."
+            statusOK = false
+            return
+        }
         // 选中哪个模型由行尾的勾表示;状态条只确认「切好了、回聊天用」。
         status = tr(
             "已切换,回聊天即可用",

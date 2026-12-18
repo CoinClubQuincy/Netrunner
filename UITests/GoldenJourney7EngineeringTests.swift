@@ -985,12 +985,23 @@ final class NRSmokeJourneyTests: NRJourney {
         if consent.waitForExistence(timeout: 5) { step("consent requested before conversation text leaves the phone"); consent.tap() }
         XCTAssertTrue(app.staticTexts["Switched — ready in chat"].waitForExistence(timeout: 20), "the Mac model is selected")
         step("Mac model selected")
-        for _ in 0..<3 {   // Mac Remote sheet, then the model sheet
-            let close = app.buttons.matching(NSPredicate(format: "label == 'Close' OR identifier == 'Close'")).firstMatch
-            if close.waitForExistence(timeout: 5) { close.tap(); sleep(2) }
+        // Close the topmost sheet first (Mac Remote, then model downloads): the last Close button in
+        // the hierarchy belongs to the sheet on top; earlier ones are covered and swallow nothing.
+        for _ in 0..<3 {
+            let closes = app.buttons.matching(NSPredicate(format: "label == 'Close'")).allElementsBoundByIndex
+            guard let top = closes.last(where: { $0.isHittable }) else { break }
+            top.tap(); sleep(2)
         }
-        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use ' OR label BEGINSWITH 'Continue with'")).firstMatch
-        if use.waitForExistence(timeout: 15) { log.append("setup button: \(use.label)"); use.tap() }
+        XCTAssertTrue(app.navigationBars["Set up Stella"].waitForExistence(timeout: 10), "back on setup")
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue with' AND label CONTAINS '·'")).firstMatch
+        if !use.waitForExistence(timeout: 10) { app.swipeUp(); _ = use.waitForExistence(timeout: 5) }
+        if use.exists {
+            log.append("setup button: \(use.label)")
+            XCTAssertTrue(use.label.contains("·"), "setup offers the paired Mac's model: \(use.label)")
+            use.tap()
+            let confirm = app.buttons["Use this model"].firstMatch
+            if confirm.waitForExistence(timeout: 5) { step("setup asked for consent"); confirm.tap() }
+        }
         XCTAssertTrue(mic.waitForExistence(timeout: 90), "Stella is ready on the Mac model")
         waitIdle(120)
         step("Stella ready on the Mac model")
@@ -999,6 +1010,22 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(reply.localizedCaseInsensitiveContains("mars"), "the reply answers the question: \(reply.prefix(160))")
         log.append("Mac-model reply: \(reply.prefix(200))")
         step("Stella answered via the paired Mac")
+    }
+
+    /// LIVE persistence: after testStellaRepliesViaPairedMacLive, a plain relaunch (no setup flags, no
+    /// re-pairing, no approval) must come straight back to Stella on the paired Mac's model and answer.
+    func testStellaRepliesViaPairedMacRelaunchLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        step("relaunched without setup flags")
+        XCTAssertFalse(app.staticTexts["Set up Stella"].waitForExistence(timeout: 8), "setup is not shown again")
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella opens on the persisted Mac model")
+        waitIdle(120)
+        step("Stella ready after relaunch")
+        let (reply, first, _) = ask("In one short sentence, what is the largest planet in our solar system?", timeout: 240)
+        XCTAssertGreaterThan(first, 0, "the paired Mac answered after relaunch")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("jupiter"), "the reply answers the question: \(reply.prefix(160))")
+        log.append("relaunch reply: \(reply.prefix(200))")
+        step("Stella answered via the paired Mac after relaunch")
     }
 
     // MARK: Biometric modality (correction 2026-12-18: the Duo is Touch ID; never assume Face ID)

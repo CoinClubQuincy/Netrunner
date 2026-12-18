@@ -341,7 +341,8 @@ extension AgentEngine {
 
     @discardableResult
     func applyModelSelection() -> Bool {
-        if config.selectedModelID.hasPrefix("remote::"), NetRunnerModelConnections.resolve(config.selectedModelID) == nil {
+        if config.selectedModelID.hasPrefix("remote::"), NetRunnerModelConnections.resolve(config.selectedModelID) == nil,
+           !NetRunnerNetworkPolicy.gatewayModelRunnable(config.selectedModelID) {
             config.selectedModelID = installedModelID(preferredIDs: []) ?? ModelDescriptor.gemma4E2B.id
         }
         UserDefaults.standard.set(
@@ -383,7 +384,9 @@ extension AgentEngine {
     }
 
     private func modelHasRunnableArtifact(_ model: ModelDescriptor) -> Bool {
-        if model.id.hasPrefix("remote::") { return NetRunnerModelConnections.resolve(model.id) != nil }
+        if model.id.hasPrefix("remote::") {
+            return NetRunnerModelConnections.resolve(model.id) != nil || NetRunnerNetworkPolicy.gatewayModelRunnable(model.id)
+        }
         if !model.requiresLocalArtifact {
             return true
         }

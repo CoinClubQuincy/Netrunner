@@ -269,6 +269,19 @@ struct NetRunnerSetupView: View {
                 }
             } header: { Text("On this iPhone") }
 
+            // Ready-to-use connected models (providers and paired Macs) sit near the top, where the
+            // choice is visible without scrolling past setup rows.
+            if !isolated && !connectedModels.isEmpty {
+                Section("Connected models") {
+                    ForEach(connectedModels, id: \.id) { model in
+                        Button((finish == nil ? "Use " : "Continue with ") + model.displayName) {
+                            requestedRemoteModel = model
+                            confirmRemoteModel = true
+                        }
+                    }
+                }
+            }
+
             Section {
                 Toggle("Allow network connections", isOn: Binding(get: { !isolated }, set: { isolated = !$0 }))
                 ForEach(NetRunnerSetupProvider.allCases) { provider in
@@ -296,16 +309,6 @@ struct NetRunnerSetupView: View {
                 Text("ARC setup checks the gateway. Stella also needs a model to answer.")
             }
 
-            if !isolated && !connectedModels.isEmpty {
-                Section("Connected models") {
-                    ForEach(connectedModels, id: \.id) { model in
-                        Button((finish == nil ? "Use " : "Continue with ") + model.displayName) {
-                            requestedRemoteModel = model
-                            confirmRemoteModel = true
-                        }
-                    }
-                }
-            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
@@ -321,8 +324,17 @@ struct NetRunnerSetupView: View {
                 select(model.id)
             }
         } message: { model in
-            let host = NetRunnerModelConnections.verifiedConnection(model.id)?.baseURL.host ?? model.displayName
-            Text("Stella will send text from the conversation and relevant tool results to \(host) when you use this model.")
+            if RemoteInferenceService.sealedMacID(for: model.id) != nil {
+                Text("Stella will send text from the conversation and relevant tool results to your paired Mac over the paired, end-to-end sealed channel when you use this model.")
+            } else {
+                let host = NetRunnerModelConnections.verifiedConnection(model.id)?.baseURL.host ?? model.displayName
+                Text("Stella will send text from the conversation and relevant tool results to \(host) when you use this model.")
+            }
+        }
+        .task(id: isolated) {
+            guard !isolated else { return }
+            await engine.refreshRemoteModels()
+            refresh()
         }
         .fullScreenCover(isPresented: $showDownloads, onDismiss: refresh) {
             ConfigurationsView(engine: engine, modelDownloadsOnly: true)
@@ -333,7 +345,9 @@ struct NetRunnerSetupView: View {
         engine.refreshConfiguredModels()
         engine.installer.refreshInstallStates()
         installedModel = engine.installedModelID(preferredIDs: [engine.config.selectedModelID])
-        connectedModels = isolated ? [] : NetRunnerModelConnections.verifiedModels
+        connectedModels = isolated ? [] : NetRunnerModelConnections.verifiedModels + engine.gatewayModels.filter { model in
+            RemoteInferenceService.sealedMacID(for: model.id).map(NetRunnerNetworkPolicy.gatewayModelsListable(macID:)) ?? false
+        }
     }
 
     private func select(_ modelID: String) {
@@ -412,8 +426,12 @@ struct NetRunnerUnlockedContent: View {
             }
             #endif
             engine.refreshConfiguredModels()
+            // Persistent pairing: the selected paired-Mac model comes back from the stored pairing
+            // (no network needed), then the live list is fetched over the authenticated channel.
+            engine.restoreSelectedGatewayModel()
             _ = engine.reconcileSelectedModelIfUnavailable(refreshInstallStates: true)
             finished = engine.selectedModelCanLoad()
+            Task { await engine.refreshRemoteModels() }
         }
         .onDisappear {
             // Locking removes this view and its engine; end the turn cleanly so the

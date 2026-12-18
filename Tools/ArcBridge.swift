@@ -44,6 +44,12 @@ enum NetRunnerNetworkPolicy {
     static func gatewayModelsListable(macID: String) -> Bool {
         !isolated && GatewayCredentialVault.load(macID: macID) != nil
     }
+    /// A paired-Mac model ("remote::<macID>::<model>") may RUN only with the owner's consent
+    /// (configuredInferenceAllowed) and sealed credentials for that Mac. Provider (setup-*) ids never match.
+    static func gatewayModelRunnable(_ modelID: String) -> Bool {
+        guard configuredInferenceAllowed, let macID = RemoteInferenceService.sealedMacID(for: modelID) else { return false }
+        return GatewayCredentialVault.load(macID: macID) != nil
+    }
 }
 
 enum ArcBridge {
