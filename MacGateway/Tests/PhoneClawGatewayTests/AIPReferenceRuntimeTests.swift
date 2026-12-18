@@ -137,4 +137,82 @@ final class AIPReferenceRuntimeTests: XCTestCase {
         XCTAssertTrue(blockers.contains { $0["kind"] as? String == "authority" },
                       "publishing above max_effect must be refused as a blocker, never offered for approval")
     }
+
+    // MARK: - Surface adapters (Cyberdeck, agent planning, authorized CLI) over the one path
+
+    /// Build an ObjectiveRequest from a surface-produced spec and drive it to a terminal state,
+    /// asserting the spec carried the effect the surface must pin.
+    private func runSurface(_ built: Result<NetRunnerAIP.ObjectiveSpec, NetRunnerAIPObjectives.Failure>,
+                            expectEffect: NetRunnerAIP.Effect, approve: Bool,
+                            _ client: NetRunnerAIPClient, _ manifest: AIPManifest) async throws -> [String: Any] {
+        guard case .success(let spec) = built else {
+            XCTFail("surface spec did not build: \(built)"); return [:]
+        }
+        XCTAssertEqual(spec.maxEffect, expectEffect, "surface must pin its effect ceiling")
+        guard case .success(let req) = NetRunnerAIP.build(spec) else { XCTFail("request did not build"); return [:] }
+        let (_, submitted) = try await client.submit(req, to: manifest)
+        XCTAssertEqual(submitted["acceptance_digest"] as? String, req.acceptanceDigest, "digest parity (R1)")
+        return try await client.runToTerminal(req, approve: approve, to: manifest)
+    }
+
+    func testCyberdeckObservationPlanIsObserveAndReachesVerified() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let built = NetRunnerAIPObjectives.fromCyberdeckPlan(
+            name: "Evening sweep", remoteOperations: ["arc.status", "arc.storage"], acceptance: [report()])
+        let final = try await runSurface(built, expectEffect: .observe, approve: true, client, manifest)
+        XCTAssertEqual(final["state"] as? String, "verified", "a read-only Cyberdeck sweep reaches verified")
+    }
+
+    func testCyberdeckPlanWithNoRemoteOperationsFails() {
+        let built = NetRunnerAIPObjectives.fromCyberdeckPlan(
+            name: "Evening sweep", remoteOperations: [], acceptance: [report()])
+        XCTAssertEqual(built, .failure(.emptyInput), "a Cyberdeck objective needs at least one remote operation")
+    }
+
+    func testAgentBuildObjectiveIsMutateAndReachesVerified() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let built = NetRunnerAIPObjectives.fromAgentPlanning(
+            mode: "build", objective: "Produce the weekly report from current data.", acceptance: [report()])
+        let final = try await runSurface(built, expectEffect: .mutate, approve: true, client, manifest)
+        XCTAssertEqual(final["state"] as? String, "verified", "an agent build objective reaches verified")
+    }
+
+    func testAgentPlanModeIsObserveCeiling() {
+        let built = NetRunnerAIPObjectives.fromAgentPlanning(
+            mode: "plan", objective: "Outline the work.", acceptance: [report()])
+        guard case .success(let spec) = built else { return XCTFail("plan spec did not build") }
+        XCTAssertEqual(spec.maxEffect, .observe, "plan mode authorizes observation only")
+    }
+
+    func testAgentUnknownModeIsRefused() {
+        let built = NetRunnerAIPObjectives.fromAgentPlanning(
+            mode: "deploy", objective: "Ship it.", acceptance: [report()])
+        XCTAssertEqual(built, .failure(.unknownMode), "an unrecognized planning mode is refused, not defaulted")
+    }
+
+    func testAuthorizedCLIIsConsequentialAndExactApprovalReachesVerified() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        // A consequential CLI objective that must publish: the governed path answers the publish
+        // approval with the exact action hash (R4) and reaches verified.
+        let built = NetRunnerAIPObjectives.fromAuthorizedCLI(
+            command: "generate-report --week", acceptance: [report(), publish()])
+        let final = try await runSurface(built, expectEffect: .consequential, approve: true, client, manifest)
+        XCTAssertEqual(final["state"] as? String, "verified", "an approved consequential CLI objective reaches verified")
+    }
+
+    func testAuthorizedCLIDeniedApprovalFails() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let built = NetRunnerAIPObjectives.fromAuthorizedCLI(
+            command: "generate-report --week", acceptance: [report(), publish()])
+        let final = try await runSurface(built, expectEffect: .consequential, approve: false, client, manifest)
+        XCTAssertEqual(final["state"] as? String, "failed", "a denied CLI approval ends the objective as failed")
+    }
 }
