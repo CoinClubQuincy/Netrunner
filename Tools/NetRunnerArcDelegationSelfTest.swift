@@ -87,7 +87,31 @@ enum NetRunnerArcDelegationSelfTest {
         let badSpec = AIP.ObjectiveSpec(title: "", intent: "i", acceptance: [report], maxEffect: .record)
         guard case .failure(.malformed) = AIP.build(badSpec) else { return fail("malformed spec must be refused") }
 
-        return Outcome(ok: true, summary: "AIP PASS canon+digest+R4+build")
+        // inc67 — cross-surface delegation: each surface composes a conformant ObjectiveSpec through
+        // the one authoring path and pins the effect ceiling it is allowed to authorize.
+        typealias Surfaces = NetRunnerAIPObjectives
+        // Cyberdeck observation plan: read-only (.observe); at least one remote operation required.
+        guard case .success(let cyber) = Surfaces.fromCyberdeckPlan(
+                name: "Evening sweep", remoteOperations: ["arc.status"], acceptance: [report]),
+              cyber.maxEffect == .observe else { return fail("cyberdeck surface ceiling") }
+        guard Surfaces.fromCyberdeckPlan(name: "x", remoteOperations: [], acceptance: [report]) == .failure(.emptyInput) else {
+            return fail("cyberdeck empty operations must be refused")
+        }
+        // Agent planning: effect follows mode; an unrecognized mode is refused, not defaulted.
+        guard case .success(let plan) = Surfaces.fromAgentPlanning(mode: "plan", objective: "Outline.", acceptance: [report]),
+              plan.maxEffect == .observe,
+              case .success(let evalSpec) = Surfaces.fromAgentPlanning(mode: "evaluate", objective: "Check.", acceptance: [report]),
+              evalSpec.maxEffect == .record,
+              case .success(let buildSpec) = Surfaces.fromAgentPlanning(mode: "build", objective: "Build.", acceptance: [report]),
+              buildSpec.maxEffect == .mutate else { return fail("agent surface ceilings") }
+        guard Surfaces.fromAgentPlanning(mode: "deploy", objective: "Ship.", acceptance: [report]) == .failure(.unknownMode) else {
+            return fail("agent unknown mode must be refused")
+        }
+        // Authorized CLI: running a command is always consequential (requires exact-hash approval).
+        guard case .success(let cli) = Surfaces.fromAuthorizedCLI(command: "generate-report", acceptance: [report]),
+              cli.maxEffect == .consequential else { return fail("cli surface ceiling") }
+
+        return Outcome(ok: true, summary: "AIP PASS canon+digest+R4+build+surfaces")
         #else
         return Outcome(ok: false, summary: "AIP simulator only")
         #endif
