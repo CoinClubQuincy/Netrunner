@@ -744,6 +744,16 @@ final class NRSmokeJourneyTests: NRJourney {
         openSettingsPane("Accounts & Integrations", navBar: "Accounts & Integrations")
     }
 
+    /// Pillar journey (construct observation surface): Settings -> Stella Constructs. Verifies the read-only
+    /// observation surface integrating the Intelligence Object (#3) and personality (#7) catalogs renders in
+    /// the shipping app, and shows the active persona.
+    func testOpensStellaConstructs() throws {
+        openSettingsPane("Stella Constructs", navBar: "Stella Constructs")
+        let active = app.staticTexts["constructs.active.persona"]
+        XCTAssertTrue(active.waitForExistence(timeout: 20), "the active persona is shown on the constructs surface")
+        step("constructs surface showed active persona")
+    }
+
     /// Pillar journey (autonomy ledger — decisions & evidence): Settings -> Memory & Knowledge ->
     /// Decisions & evidence. Verifies the nested autonomy decision/evidence ledger renders.
     func testOpensDecisionsEvidence() throws {
