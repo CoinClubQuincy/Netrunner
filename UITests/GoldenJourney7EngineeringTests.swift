@@ -327,6 +327,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("intelligence object round-trip passed")
     }
 
+    /// Pillar journey (Multiple Intelligence Objects): the real catalog registry seeds Bureauify
+    /// (primary, active) + Ghost (secondary), durably creates/switches objects, enforces compartment
+    /// isolation, performs authorized provenance-stamped cross-object retrieval, and fail-closes on a
+    /// mismatched grant and on a corrupt catalog file.
+    func testMultipleIntelligenceObjects() throws {
+        launch(["-NRIntelligenceObjectsSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "IO OBJ PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Multiple Intelligence Objects: registry + isolation + authorized cross-object retrieval, fail-closed")
+        step("multiple intelligence objects passed")
+    }
+
     /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
     /// sealed store delivers the exact secret through the broker only under a valid, strongly-
     /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.

@@ -112,6 +112,17 @@ final class LockTerminalProbe: ObservableObject {
                                       value: outcome.summary)
             }
         }
+        if UserDefaults.standard.bool(forKey: "NRIntelligenceObjectsSelfTest") {
+            result.append(.init(id: "io-objects", level: .wait, label: "IO OBJ", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = await NetRunnerIntelligenceObjectsSelfTest.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "io-objects" }) else { return }
+                self.lines[i] = .init(id: "io-objects",
+                                      level: outcome.ok ? .ok : .fail,
+                                      label: "IO OBJ",
+                                      value: outcome.summary)
+            }
+        }
         if UserDefaults.standard.bool(forKey: "NRVaultBridgeSelfTest") {
             let outcome = NetRunnerVaultBridgeSelfTest.run()
             result.append(.init(id: "vault-bridge",
