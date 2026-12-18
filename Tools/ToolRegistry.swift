@@ -417,6 +417,7 @@ class ToolRegistry {
         StellaReachControlTools.register(into: self)
         StellaAIPDelegation.register(into: self)
         StellaSurfaceDelegation.register(into: self)
+        StellaIntelligenceObjects.register(into: self)
         StellaAgentTools.register(into: self)
         StellaDiscoveryTools.register(into: self)
         StellaMediaMotion.register(into: self)
