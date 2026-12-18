@@ -754,6 +754,32 @@ final class NRSmokeJourneyTests: NRJourney {
         step("constructs surface showed active persona")
     }
 
+    /// Pillar journey (authentication handoff presentation — #5): a fixture challenge is presented in
+    /// Settings -> Authentication Handoff with an Authenticate option; declining drives a real state
+    /// transition (present -> declined) through the UI. The authenticate -> resume transition requires a
+    /// local biometric (no DEBUG/sim bypass on the consequential-auth gate — that would be an auth-flow
+    /// change needing owner approval), so it is covered by the NetRunnerAuthHandoff state-machine tests
+    /// (inc79, 20/20) rather than driven here.
+    func testAuthenticationHandoffPresentation() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRAuthHandoffFixture", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "the main interface rendered")
+        nav.tap()
+        let settings = app.buttons["drawer.Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "drawer Settings present")
+        settings.tap()
+        let item = app.buttons["Authentication Handoff"]
+        XCTAssertTrue(item.waitForExistence(timeout: 30), "Settings opened with Authentication Handoff")
+        item.tap()
+        XCTAssertTrue(app.navigationBars["Authentication Handoff"].waitForExistence(timeout: 30), "handoff surface opened")
+        let authBtn = app.buttons["Authenticate"]
+        XCTAssertTrue(authBtn.waitForExistence(timeout: 20), "a pending challenge is presented with an Authenticate option")
+        app.buttons["Decline"].tap()
+        let declined = app.staticTexts["authhandoff.declined"]
+        XCTAssertTrue(declined.waitForExistence(timeout: 20), "declining the challenge does not resume the operation")
+        step("authentication handoff presented and declined")
+    }
+
     /// Pillar journey (autonomy ledger — decisions & evidence): Settings -> Memory & Knowledge ->
     /// Decisions & evidence. Verifies the nested autonomy decision/evidence ledger renders.
     func testOpensDecisionsEvidence() throws {

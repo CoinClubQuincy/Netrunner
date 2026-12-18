@@ -2386,6 +2386,7 @@ struct NRSettingsView: View {
                 Section {
                     NavigationLink("Intelligence Object") { NRIntelligenceView() }
                     NavigationLink("Stella Constructs") { NetRunnerConstructsView() }
+                    NavigationLink("Authentication Handoff") { NetRunnerAuthHandoffView() }
                     NavigationLink("Model & ARC Setup") { NetRunnerSetupView(engine: engine) }
                     NavigationLink("Accounts & Integrations") { SkillsManagerView(engine: engine, embedded: true) }
                     NavigationLink("Devices & Hardware") { NRDevicesSettings() }
