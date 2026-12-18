@@ -902,6 +902,41 @@ final class NRSmokeJourneyTests: NRJourney {
         log.append("system-model reply (quality not asserted): \(reply.prefix(160))")
     }
 
+    // MARK: Mac gateway pairing (LIVE: the owner approves the request on the Mac)
+
+    /// Pairs the simulated Duo with the running NetRunner Gateway over the LAN and picks a model on the Mac.
+    /// Needs the gateway running on this Mac and the OWNER to approve the pairing request there; the wait for
+    /// approval is long on purpose. Never automate the Mac-side approval (it is the MITM defense).
+    func testPairMacGatewayLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none"])
+        let network = app.switches["Allow network connections"]
+        XCTAssertTrue(network.waitForExistence(timeout: 50), "setup shows the network toggle")
+        // A Toggle row in a List ignores a tap at its centre: tap the switch knob area (right edge).
+        for _ in 0..<3 where (network.value as? String) != "1" {
+            network.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            sleep(1)
+        }
+        XCTAssertEqual(network.value as? String, "1", "network connections allowed (isolation off)")
+        step("network allowed")
+        app.buttons["Download a model for this iPhone"].tap()
+        let macRemote = app.buttons["settings.macRemote"]
+        XCTAssertTrue(macRemote.waitForExistence(timeout: 30), "model settings offer Mac pairing")
+        macRemote.tap()
+        let mac = app.buttons["mac.unpaired"].firstMatch
+        let paired = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Paired'")).firstMatch
+        if !paired.waitForExistence(timeout: 8) {
+            XCTAssertTrue(mac.waitForExistence(timeout: 60), "the gateway is discovered on the LAN")
+            step("gateway discovered")
+            mac.tap()
+            step("pairing requested - approve on the Mac")
+            XCTAssertTrue(paired.waitForExistence(timeout: 300), "the owner approved the pairing on the Mac")
+        }
+        step("paired with the Mac gateway")
+        let models = app.staticTexts["Models on the Mac"]
+        XCTAssertTrue(models.waitForExistence(timeout: 60), "the Mac's models are listed")
+        step("models on the Mac listed")
+    }
+
     // MARK: Biometric modality (correction 2026-12-18: the Duo is Touch ID; never assume Face ID)
     //
     // These run the REAL LocalAuthentication path. There is no test unlock and no -NRTestBiometricConfirm.
