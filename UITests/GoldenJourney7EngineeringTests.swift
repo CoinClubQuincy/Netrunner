@@ -388,6 +388,17 @@ final class NRSmokeJourneyTests: NRJourney {
         step("operational intelligence passed")
     }
 
+    /// Pillar journey (Epistemic discipline — the reducible core of Stella's critical reasoning): Stella
+    /// distinguishes verified facts from reports/inference (a reported deploy success is not a fact),
+    /// promotes to verified only with evidence, detects contradictions, and surfaces claims to challenge.
+    func testEpistemicDiscipline() throws {
+        launch(["-NREpistemicsSelfTest", "YES"])
+        let pass = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "EPISTEMIC PASS")).firstMatch
+        XCTAssertTrue(pass.waitForExistence(timeout: 30),
+                      "Epistemic discipline: verified-vs-inferred, verify-with-evidence, contradiction + challenge")
+        step("epistemic discipline passed")
+    }
+
     /// Pillar journey (Vault credential bridge): the production path — a NetRunnerKeyService-rooted
     /// sealed store delivers the exact secret through the broker only under a valid, strongly-
     /// authorized, scoped, unexpired grant; fail-closed otherwise; plaintext never at rest.

@@ -152,6 +152,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "OPS", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NREpistemicsSelfTest") {
+            let outcome = NetRunnerEpistemicsSelfTest.run()
+            result.append(.init(id: "epistemics",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "EPISTEMIC", value: outcome.summary))
+        }
         if UserDefaults.standard.bool(forKey: "NRVaultBridgeSelfTest") {
             let outcome = NetRunnerVaultBridgeSelfTest.run()
             result.append(.init(id: "vault-bridge",
