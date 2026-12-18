@@ -490,6 +490,19 @@ final class NRSmokeJourneyTests: NRJourney {
         step("stella voice session passed")
     }
 
+    /// Pillar journey (ARC governed execution — the Stella->ARC governed objective-delegation path,
+    /// AIP 0.1 conformant): byte-exact canonical JSON and acceptance digests (R1), the canonical
+    /// effect ordering, and exact-hash approvals that never raise authority (R4). The live objective
+    /// round-trip against the reference runtime is the Mac-package integration test; reaching a real
+    /// ARC runtime is endpoint acceptance.
+    func testAIPGovernedDelegation() throws {
+        launch(["-NRArcDelegationSelfTest", "YES"])
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "AIP ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "aip governance line did not appear")
+        XCTAssertTrue(line.label.localizedCaseInsensitiveContains("PASS"), "result: \(line.label)")
+        step("aip governed delegation passed")
+    }
+
     /// Pillar journey (navigation / integration): every established capability is now a first-class
     /// destination in the primary navigation, not buried under Settings. Opening the drawer and
     /// tapping a capability opens its native interface directly.

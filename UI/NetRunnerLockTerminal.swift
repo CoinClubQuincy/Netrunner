@@ -210,6 +210,12 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "VOICE", value: outcome.summary))
         }
+        if UserDefaults.standard.bool(forKey: "NRArcDelegationSelfTest") {
+            let outcome = NetRunnerArcDelegationSelfTest.run()
+            result.append(.init(id: "aip",
+                                level: outcome.ok ? .ok : .fail,
+                                label: "AIP", value: outcome.summary))
+        }
         #endif
 
         lines = result
