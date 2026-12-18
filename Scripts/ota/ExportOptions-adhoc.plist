@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ad Hoc export for private OTA distribution to the registered Duo.
+     Owner fills the provisioning-profile names (profiles must include the Duo's UDID,
+     00008160-00123D102250000A) and confirms the team id. The signing identity never leaves the
+     owner's Mac. On Xcode 15+ the method name `ad-hoc` is also spelled `release-testing`; use whichever
+     your Xcode accepts. Export with:
+       xcodebuild -exportArchive -archivePath build/NetRunner.xcarchive \
+         -exportOptionsPlist Scripts/ota/ExportOptions-adhoc.plist -exportPath build/ipa \
+         -allowProvisioningUpdates
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>ad-hoc</string>
+  <key>teamID</key>
+  <string>4LU2RYBLDG</string>
+  <key>signingStyle</key>
+  <string>manual</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>com.coinclubquincy.netrunner</key>
+    <string>REPLACE_WITH_ADHOC_PROFILE_NAME</string>
+    <key>com.coinclubquincy.netrunner.LiveActivityWidget</key>
+    <string>REPLACE_WITH_ADHOC_WIDGET_PROFILE_NAME</string>
+  </dict>
+  <key>compileBitcode</key>
+  <false/>
+  <key>stripSwiftSymbols</key>
+  <true/>
+  <key>thinning</key>
+  <string>&lt;none&gt;</string>
+  <key>destination</key>
+  <string>export</string>
+</dict>
+</plist>
