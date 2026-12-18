@@ -100,7 +100,46 @@ enum NetRunnerIntelligenceObjectsSelfTest {
             catch {}
             guard corruptThrew else { return .init(ok: false, summary: "IO OBJ corrupt not fail-closed") }
 
-            return .init(ok: true, summary: "IO OBJ PASS registry+isolation+cross-object")
+            // 8) Integrated per-object isolated stores + file-backed authorized cross-object import.
+            let snapRoot = FileManager.default.temporaryDirectory
+                .appendingPathComponent("io-snap-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: snapRoot, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: snapRoot) }
+            let srcRef = NRIntelligenceObjectRef(id: UUID(), name: "Src", role: .secondary,
+                                                 storeName: "src", credentialNamespace: "io.src")
+            let dstRef = NRIntelligenceObjectRef(id: UUID(), name: "Dst", role: .primary,
+                                                 storeName: "dst", credentialNamespace: "io.dst")
+            // Distinct isolated files.
+            let su = try NRIntelligenceObjectStores.snapshotURL(for: srcRef, root: snapRoot)
+            let du = try NRIntelligenceObjectStores.snapshotURL(for: dstRef, root: snapRoot)
+            guard su != du else { return .init(ok: false, summary: "IO OBJ store paths not isolated") }
+            // Contribute a record into the source object's own store.
+            let srcSource = try NRIntelligenceObjectStores.source(for: srcRef, root: snapRoot)
+            let base = try await srcSource.read()
+            let rec = NRIntelligenceRecord(id: UUID(), kind: .objective, revision: 1, title: "src note",
+                                           content: "ctx", related: [], provenance: "src")
+            try await srcSource.commit(try base.applying([rec], expectedRevision: base.revision), replacing: base)
+            // Authorized file-backed import src -> dst.
+            let mergedDst = try await NRIntelligenceObjectStores.authorizedImport(
+                from: srcRef, into: dstRef, recordIDs: [rec.id], approvedBy: "owner:selftest", root: snapRoot)
+            guard mergedDst.objectID == dstRef.id, mergedDst.records.count == 1,
+                  mergedDst.records[0].kind == .knowledge,
+                  mergedDst.records[0].provenance.contains("owner:selftest") else {
+                return .init(ok: false, summary: "IO OBJ file import wrong")
+            }
+            // Source untouched (isolation preserved across the commit).
+            let srcAfter = try await NRIntelligenceObjectStores.read(srcRef, root: snapRoot)
+            guard srcAfter.records.count == 1, srcAfter.records[0].id == rec.id else {
+                return .init(ok: false, summary: "IO OBJ source mutated by import")
+            }
+            // Cross-object file read is fail-closed (a src-keyed source over dst's file -> wrongObject).
+            var wrongObject = false
+            do { _ = try await NRLocalIntelligenceSource(url: du, objectID: srcRef.id).read() }
+            catch NRIntelligenceError.wrongObject { wrongObject = true }
+            catch {}
+            guard wrongObject else { return .init(ok: false, summary: "IO OBJ cross-file read not isolated") }
+
+            return .init(ok: true, summary: "IO OBJ PASS registry+isolation+cross-object+stores")
         } catch {
             return .init(ok: false, summary: "IO OBJ error \(error)")
         }

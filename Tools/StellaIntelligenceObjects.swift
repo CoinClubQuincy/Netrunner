@@ -10,7 +10,8 @@ import Foundation
 // the rest of NetRunner's posture. The consequential operation — authorized cross-object retrieval —
 // is deliberately NOT here; it is gated behind a genuine biometric gesture in a following increment.
 enum StellaIntelligenceObjects {
-    private static let allowedKeys: Set<String> = ["action", "object_id", "name", "store_name", "namespace"]
+    private static let allowedKeys: Set<String> =
+        ["action", "object_id", "name", "store_name", "namespace", "source_id", "target_id", "record_ids"]
 
     // A traversal-safe lowercase token (matches NRIntelligenceObjectRef.isSafeToken's rules).
     private static func slug(_ s: String, allowDot: Bool) -> String {
@@ -35,11 +36,13 @@ enum StellaIntelligenceObjects {
                 + "action=list returns every object (Bureauify is the primary; Ghost the secondary; plus any provisional) and which is active. "
                 + "action=select switches the active object (by object_id, or by name when unambiguous). "
                 + "action=create spawns a provisional, objective-specific object (give name; store_name/namespace are derived if omitted). "
-                + "Each object is isolated: separate knowledge, credential namespace and history. Requires an unlocked session. "
-                + "Cross-object retrieval is a separate, biometric-authorized operation and is not performed here.",
-            parameters: "action: list | select | create; "
+                + "action=import performs authorized cross-object retrieval: it copies named records from source_id into target_id "
+                + "as inert knowledge with stamped provenance. This is a consequential action and requires a genuine Face ID / Touch ID gesture; "
+                + "it never happens on the agent's say-so. Each object is isolated: separate knowledge, credential namespace and history. Requires an unlocked session.",
+            parameters: "action: list | select | create | import; "
                 + "object_id: string uuid (select); name: string (select by name, or the new object's name for create); "
-                + "store_name: string (optional, create — isolated store token); namespace: string (optional, create — isolated credential namespace)",
+                + "store_name: string (optional, create — isolated store token); namespace: string (optional, create — isolated credential namespace); "
+                + "source_id, target_id: string uuid (import — the objects to copy from/into); record_ids: array of string uuid (import — the exact records to copy)",
             requiredParameters: ["action"], skipFollowUp: true,
             execute: { args in
                 guard Set(args.keys).isSubset(of: allowedKeys),
@@ -105,6 +108,34 @@ enum StellaIntelligenceObjects {
                         return failurePayload(error: "An Intelligence Object already uses that store name or credential namespace. "
                             + "Choose a different name, or pass a unique store_name/namespace.")
                     }
+
+                case "import":
+                    let catalog = try await NRIntelligenceObjectCatalogStore.shared.load()
+                    guard let srcStr = args["source_id"] as? String, let sID = UUID(uuidString: srcStr),
+                          let src = catalog.object(sID),
+                          let tgtStr = args["target_id"] as? String, let tID = UUID(uuidString: tgtStr),
+                          let tgt = catalog.object(tID) else { throw StellaDeviceError.invalid }
+                    guard let rawIDs = args["record_ids"] as? [String] else { throw StellaDeviceError.invalid }
+                    let recordIDs = rawIDs.compactMap { UUID(uuidString: $0) }
+                    guard sID != tID else {
+                        return failurePayload(error: "Source and target must be different Intelligence Objects.")
+                    }
+                    guard !recordIDs.isEmpty, recordIDs.count == rawIDs.count, recordIDs.count <= 256 else {
+                        return failurePayload(error: "Provide 1–256 valid record ids to import.")
+                    }
+                    // Consequential: a genuine owner biometric gesture, bound to the exact cross-object
+                    // movement. Voice is never authorization; the agent-supplied call is only a request.
+                    let approved = await StellaAppLock.confirmWithBiometrics(
+                        "Import \(recordIDs.count) record(s) from \(src.name) into \(tgt.name) — cross-object retrieval")
+                    guard approved else {
+                        return failurePayload(error: "Cross-object import was not authorized (Face ID / Touch ID not confirmed). Nothing was copied.")
+                    }
+                    let root = try NRIntelligenceObjectStores.defaultRoot()
+                    let merged = try await NRIntelligenceObjectStores.authorizedImport(
+                        from: src, into: tgt, recordIDs: recordIDs, approvedBy: "owner:biometric", root: root)
+                    return successPayload(result: "Imported \(recordIDs.count) record(s) from \(src.name) into \(tgt.name).",
+                                          extras: ["target_id": tgt.id.uuidString, "target_revision": merged.revision,
+                                                   "target_record_count": merged.records.count])
 
                 default:
                     throw StellaDeviceError.invalid
