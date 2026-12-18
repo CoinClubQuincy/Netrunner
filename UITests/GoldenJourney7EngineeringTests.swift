@@ -1040,12 +1040,50 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(reply.localizedCaseInsensitiveContains("bureauify"), "Stella names the primary object: \(reply.prefix(200))")
     }
 
-    /// LIVE: an objective that needs planning and execution on the Mac (Cyberdeck plan on the Board,
-    /// run by Claude Code on the paired Mac). Evidence is in the journey log.
+    /// LIVE, end to end: Stella turns an objective into a Cyberdeck plan (her tool; it saves a draft and
+    /// runs nothing), the owner starts the run on the Board (the intervention point), each card goes to
+    /// Claude Code on the paired Mac in a governed session, and a separate evaluator session must PASS
+    /// the work before the run is Accepted. Typed objective standing in for speech.
     func testStellaCyberdeckObjectiveViaMacLive() throws {
         launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
-        let reply = sendObjective("Make a Cyberdeck plan on the Board that checks how much free disk space my Mac has, then run it.", timeout: 600)
-        XCTAssertFalse(reply.trimmingCharacters(in: .whitespaces).isEmpty, "Stella reported back")
+        let reply = sendObjective("Make a Cyberdeck plan on the Board that checks how much free disk space my Mac has.", timeout: 300)
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("saved plan"), "Stella used her plan tool: \(reply.prefix(200))")
+        // Scope every control to the new plan's own column: earlier plans are on the Board too.
+        guard let open = reply.range(of: "Saved plan '"),
+              let close = reply[open.upperBound...].firstIndex(of: "'") else {
+            return XCTFail("reply names the saved plan: \(reply.prefix(200))")
+        }
+        let title = String(reply[open.upperBound..<close])
+        log.append("plan title: \(title)")
+        let column = app.descendants(matching: .any).matching(identifier: "board.column." + title).firstMatch
+        XCTAssertTrue(column.waitForExistence(timeout: 30), "the new plan opens on the Board")
+        let startRun = column.buttons["Start run"].firstMatch
+        XCTAssertTrue(startRun.waitForExistence(timeout: 10), "the plan can be started")
+        for _ in 0..<6 where !startRun.isHittable { app.swipeLeft(); sleep(1) }
+        step("plan on the Board")
+        startRun.tap()
+        step("owner started the run")
+        let status = column.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Accepted' OR label BEGINSWITH 'Running' OR label BEGINSWITH 'Awaiting' OR label BEGINSWITH 'Blocked' OR label BEGINSWITH 'Out of budget'")).firstMatch
+        let send = column.buttons["Send to Claude Code"].firstMatch
+        let working = column.staticTexts["Claude Code working…"].firstMatch
+        let next = column.buttons["Next step"].firstMatch
+        let deadline = Date().addingTimeInterval(1500)
+        while Date() < deadline {
+            if status.exists, status.label.hasPrefix("Accepted") || status.label.hasPrefix("Blocked") || status.label.hasPrefix("Out of budget") { break }
+            if send.exists, send.isHittable {
+                send.tap(); log.append("card sent to Claude Code (\(status.exists ? status.label : "?"))"); sleep(3)
+                let cardDeadline = Date().addingTimeInterval(420)
+                while working.exists, Date() < cardDeadline { sleep(3) }
+                step("card result: \(status.exists ? status.label : "?")")
+            } else if next.exists, next.isHittable {
+                next.tap(); sleep(2)
+            } else {
+                sleep(3)
+            }
+        }
+        log.append("final run status: \(status.exists ? status.label : "none")")
+        XCTAssertTrue(status.exists && status.label.hasPrefix("Accepted"), "the run is Accepted after independent evaluation: \(status.exists ? status.label : "none")")
+        step("run accepted")
     }
 
     /// LIVE persistence: after testStellaRepliesViaPairedMacLive, a plain relaunch (no setup flags, no

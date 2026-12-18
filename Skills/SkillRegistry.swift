@@ -152,6 +152,12 @@ class SkillRegistry {
         registerBuiltIn(id: "netrunner-cyberdeck")
         registerBuiltIn(id: "netrunner-claude-code")
         registerBuiltIn(id: "netrunner-quickhack")
+        // Voice tools that were registered but unreachable from conversation (no skill routed to them).
+        registerBuiltIn(id: "netrunner-intelligence")
+        registerBuiltIn(id: "netrunner-persona")
+        registerBuiltIn(id: "netrunner-arc-delegation")
+        registerBuiltIn(id: "netrunner-attention")
+        registerBuiltIn(id: "netrunner-authority")
 
         validateRegisteredSkills()
     }
