@@ -208,8 +208,11 @@ enum ArcBridge {
         // A consequential/destructive approval is authorized only by a genuine owner biometric gesture,
         // bound to the exact action. Fail-closed: no biometrics / owner declines -> the action is denied.
         let authorize: NetRunnerAIPClient.OwnerApproval = { action in
+            // The prompt names the EXACT action — effect, capability and summary — so the owner's
+            // biometric authorizes that specific consequential/destructive act (e.g. correspondence,
+            // publish), not a blanket allowance. The decision binds to this action's request hash (R4).
             await StellaAppLock.confirmWithBiometrics(
-                "Authorize \(action.effect.rawValue) action on Arc: \(action.summary)")
+                "Authorize \(action.effect.rawValue) action on Arc — \(action.capability): \(action.summary)")
         }
         let final = try await client.runToTerminal(request, authorize: authorize, to: manifest)
         let state = final["state"] as? String ?? "unknown"
