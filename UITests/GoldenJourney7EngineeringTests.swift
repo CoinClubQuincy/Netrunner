@@ -1077,6 +1077,44 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(recall.localizedCaseInsensitiveContains(word), "she recalls the earlier turn: \(recall.prefix(200))")
     }
 
+    /// LIVE network transition: the paired Mac's Tailscale HTTPS route is withdrawn mid-conversation and
+    /// restored (a host script toggles `tailscale serve`, coordinated through handshake files). During the
+    /// outage Stella must fail honestly or reach the Mac another authenticated way; once the route is back
+    /// she answers again with no re-pairing.
+    func testStellaRecoversAfterRouteOutageViaMacLive() throws {
+        let dir = ProcessInfo.processInfo.environment["NR_NET_HANDSHAKE"] ?? "/private/tmp/claude-501/s/707738466367/scratchpad/nethandoff"
+        func mark(_ name: String) { FileManager.default.createFile(atPath: dir + "/" + name, contents: Data()) }
+        func wait(for name: String, _ seconds: TimeInterval = 120) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if FileManager.default.fileExists(atPath: dir + "/" + name) { return true }; sleep(1) }
+            return false
+        }
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let before = sendObjective("Reply with the single word READY.")
+        XCTAssertTrue(before.localizedCaseInsensitiveContains("ready"), "baseline reply: \(before.prefix(200))")
+        mark("phase1-done")
+        XCTAssertTrue(wait(for: "route-down"), "host withdrew the route")
+        step("route withdrawn")
+        let (during, _, total) = ask("Reply with the single word DURING.", timeout: 150)
+        log.append(String(format: "during outage (%.1fs): %@", total, String(during.prefix(240))))
+        let honest = during.localizedCaseInsensitiveContains("during")
+            || ["not reachable", "unreachable", "couldn", "could not", "offline", "connection", "failed", "error", "timed out"]
+                .contains { during.localizedCaseInsensitiveContains($0) }
+        XCTAssertTrue(honest, "during the outage the reply is real or an honest failure, never invented: \(during.prefix(240))")
+        mark("phase2-done")
+        XCTAssertTrue(wait(for: "route-up"), "host restored the route")
+        step("route restored")
+        var after = ""
+        for attempt in 1...3 {
+            after = ask("Reply with the single word BACK.", timeout: 150).0
+            log.append("after restore, attempt \(attempt): \(after.prefix(200))")
+            if after.localizedCaseInsensitiveContains("back") { break }
+            sleep(10)
+        }
+        XCTAssertTrue(after.localizedCaseInsensitiveContains("back"), "Stella answers again after the route returns, no re-pairing: \(after.prefix(200))")
+        XCTAssertFalse(app.staticTexts["Pair by Address"].exists && app.staticTexts["Pair by Address"].isHittable, "no pairing screen")
+    }
+
     /// LIVE: create a Quickhack by conversation (saves, runs nothing), then run it; each check's
     /// result is reported from the tool (on-device read-only checks).
     func testStellaQuickhackViaMacLive() throws {
