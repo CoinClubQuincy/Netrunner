@@ -109,6 +109,65 @@ public struct NetRunnerAIPClient: Sendable {
         try await send("POST", manifest.objectivesPath + "/" + id + "/cancel", body: Data("{}".utf8)).1
     }
 
+    public func artifacts(_ id: String, _ manifest: AIPManifest) async throws -> [[String: Any]] {
+        (try await send("GET", manifest.objectivesPath + "/" + id + "/artifacts").1["artifacts"] as? [[String: Any]]) ?? []
+    }
+
+    /// The text of one artifact, at most `limit` bytes; nil for a non-text media type. The href must be a
+    /// path on this same origin (an absolute URL elsewhere is refused, so the credential never leaves it).
+    public func artifactText(_ artifact: [String: Any], limit: Int = 16_384) async throws -> String? {
+        let textual = ["text/", "application/json", "application/yaml", "application/xml"]
+        guard let media = artifact["media_type"] as? String, textual.contains(where: { media.hasPrefix($0) }),
+              let href = artifact["href"] as? String, href.hasPrefix("/"), !href.hasPrefix("//") else { return nil }
+        var req = URLRequest(url: try url(href), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw AIPClientError.malformedResponse }
+        return String(decoding: data.prefix(limit), as: UTF8.self)
+    }
+
+    static let terminalStates: Set<String> = ["verified", "failed", "cancelled", "outcome_unknown"]
+
+    /// Follow an objective already submitted until it is terminal or `maxWait` seconds pass, answering a
+    /// pending approval exactly once through `authorize` under R4 (never above `maxEffect`). Returns the
+    /// latest objective either way: work on a runtime that keeps going without a client (the native
+    /// profile) is simply read again later. Polling backs off from 50 ms to 2 s.
+    public func follow(_ id: String, maxEffect: NetRunnerAIP.Effect, authorize: @escaping OwnerApproval,
+                       manifest: AIPManifest, maxWait: TimeInterval) async throws -> [String: Any] {
+        let deadline = Date().addingTimeInterval(maxWait)
+        var decided: Set<String> = []
+        var delay: UInt64 = 50_000_000
+        while true {
+            let o = try await objective(id, manifest)
+            guard let state = o["state"] as? String else { throw AIPClientError.malformedResponse }
+            if Self.terminalStates.contains(state) { return o }
+            if state == "awaiting_approval", let (approvalID, act) = Self.pendingApproval(o), !decided.contains(approvalID) {
+                decided.insert(approvalID)
+                let granted = await authorize(act)
+                switch NetRunnerAIP.decideApproval(act, maxEffect: maxEffect, choice: granted ? .approve : .deny) {
+                case .success(let decision): _ = try await decide(id, approval: approvalID, decision, manifest)
+                case .failure: throw AIPClientError.approvalRefused
+                }
+                continue
+            }
+            if Date() >= deadline { return o }
+            try await Task.sleep(nanoseconds: delay)
+            delay = min(delay * 2, 2_000_000_000)
+        }
+    }
+
+    static func pendingApproval(_ o: [String: Any]) -> (String, NetRunnerAIP.ApprovalAction)? {
+        guard let blockers = o["blockers"] as? [[String: Any]],
+              let blocker = blockers.first(where: { $0["kind"] as? String == "approval" }),
+              let approvalID = blocker["approval_id"] as? String,
+              let action = blocker["action"] as? [String: Any],
+              let cap = action["capability"] as? String,
+              let effectRaw = action["effect"] as? String, let effect = NetRunnerAIP.Effect(rawValue: effectRaw),
+              let summary = action["summary"] as? String,
+              let hash = action["request_hash"] as? String else { return nil }
+        return (approvalID, NetRunnerAIP.ApprovalAction(capability: cap, effect: effect, summary: summary, requestHash: hash))
+    }
+
     /// Drive an objective to a terminal state, answering any approval request with the exact request
     /// hash under R4 governance (an action above `maxEffect` is denied, never approved above authority).
     /// Returns the final objective. `pollLimit` bounds polling so a stuck runtime cannot hang forever.

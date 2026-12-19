@@ -256,6 +256,48 @@ final class AIPReferenceRuntimeTests: XCTestCase {
         XCTAssertEqual(final["state"] as? String, "failed", "owner denial ends the objective as failed; nothing is published")
     }
 
+    /// Submit, then follow: the approval is answered exactly once with the exact action, the objective is
+    /// followed to its terminal state, and its text artifact is read back from the same origin.
+    func testFollowAnswersApprovalOnceAndReadsArtifacts() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let req = NetRunnerAIP.ObjectiveRequest(clientRequestID: rid(), title: "Publish report",
+            intent: "Produce and publish.", acceptance: [report(), publish()], maxEffect: .consequential)
+        let (_, submitted) = try await client.submit(req, to: manifest)
+        let id = try XCTUnwrap(submitted["id"] as? String)
+        let captured = CapturedAction()
+        let final = try await client.follow(id, maxEffect: req.maxEffect, authorize: { action in
+            await captured.record(action); return true
+        }, manifest: manifest, maxWait: 20)
+        XCTAssertEqual(final["state"] as? String, "verified")
+        let consultations = await captured.count
+        XCTAssertEqual(consultations, 1, "one owner decision per approval")
+        let artifacts = try await client.artifacts(id, manifest)
+        let md = try XCTUnwrap(artifacts.last { ($0["media_type"] as? String) == "text/markdown" })
+        let text = try await client.artifactText(md)
+        XCTAssertTrue(text?.contains("Agency") == true, "the report artifact is read back")
+        var offOrigin = md
+        offOrigin["href"] = "https://elsewhere.example/steal"
+        let refused = try await client.artifactText(offOrigin)
+        XCTAssertNil(refused, "an artifact link to another origin is never fetched with the credential")
+    }
+
+    /// With no time to wait, follow returns the current (non-terminal) objective instead of failing.
+    func testFollowWithoutWaitingReturnsTheCurrentState() async throws {
+        let rt = try Runtime(); defer { rt.stop() }
+        let client = NetRunnerAIPClient(origin: rt.origin, token: nil)
+        let manifest = try await client.discover()
+        let req = NetRunnerAIP.ObjectiveRequest(clientRequestID: rid(), title: "Publish report",
+            intent: "Produce and publish.", acceptance: [report(), publish()], maxEffect: .consequential)
+        let (_, submitted) = try await client.submit(req, to: manifest)
+        let id = try XCTUnwrap(submitted["id"] as? String)
+        let latest = try await client.follow(id, maxEffect: req.maxEffect, authorize: { _ in false },
+                                             manifest: manifest, maxWait: 0)
+        XCTAssertNotNil(latest["state"] as? String)
+        XCTAssertEqual(latest["id"] as? String, id)
+    }
+
     /// A non-consequential objective never calls the authorizer at all (nothing to approve).
     func testNonConsequentialObjectiveNeverConsultsTheAuthorizer() async throws {
         let rt = try Runtime(); defer { rt.stop() }

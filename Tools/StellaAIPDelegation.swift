@@ -83,5 +83,19 @@ enum StellaAIPDelegation {
                 }
                 return try await ArcBridge.delegateObjective(spec)
             }))
+        registry.register(RegisteredTool(name: "stella-arc-objective-status",
+            description: "Check a governed objective on the paired Arc: its state, evidence and the artifacts it " +
+                "produced. Without an id, checks the most recent objective. A pending approval for an objective " +
+                "this device submitted is put to the owner's biometric; any other objective is only read.",
+            parameters: "id?: string (the objective id Arc returned)",
+            requiredParameters: [], skipFollowUp: true, execute: { args in
+                guard Set(args.keys).isSubset(of: ["id"]) else { throw StellaDeviceError.invalid }
+                var id: String?
+                if let raw = args["id"] {
+                    guard let value = raw as? String, ArcBridge.validObjectiveID(value) else { throw StellaDeviceError.invalid }
+                    id = value
+                }
+                return try await ArcBridge.objectiveStatus(id)
+            }))
     }
 }

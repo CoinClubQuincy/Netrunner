@@ -57,6 +57,12 @@ enum ArcBridge {
     static let endpointKey = "netrunner.arc.endpoint"
     static let tailnetKey = "netrunner.arc.tailnetEndpoint"
     static let routeKey = "netrunner.arc.route"
+    /// Optional separate HTTPS origin of ARC's AIP runtime (governed execution). When set, objectives go
+    /// there with the execution credential; when empty, they go to the gateway origin as before.
+    static let aipEndpointKey = "netrunner.arc.aipEndpoint"
+    /// Recent objectives (id -> authorized max effect), so a later status check can answer an approval
+    /// under the same R4 ceiling. Ids and effects only; never a credential.
+    static let objectivesKey = "netrunner.arc.objectives"
     // IDs here are protocol capabilities, not Arc implementations.
     static let observations = [
         ("system.status", "Arc system status"),
@@ -74,6 +80,8 @@ enum ArcBridge {
     ]
     /// The ARC gateway token, held by the NetRunner Key Service.
     private static let keySlot = NetRunnerKeySlot(service: "NetRunner.ArcGateway", account: "gateway", access: .whenUnlocked)
+    /// The AIP runtime's operator credential, a separate slot: it is sent only to the AIP origin.
+    private static let aipKeySlot = NetRunnerKeySlot(service: "NetRunner.ArcAIP", account: "operator", access: .whenUnlocked)
 
     static func statusURL(_ input: String, path: String = "/v1/status") throws -> URL {
         guard var parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -95,6 +103,18 @@ enum ArcBridge {
 
     static func forgetCredential() throws {
         do { try NetRunnerKeyService.shared.forget(keySlot, actor: "arc.bridge") } catch { throw ArcBridgeError.storage }
+    }
+
+    static func storeAIPCredential(_ token: String) throws {
+        guard token.utf8.count >= 32, token.utf8.count <= 4096,
+              token.utf8.allSatisfy({ $0 >= 33 && $0 <= 126 }) else {
+            throw ArcBridgeError.invalidCredential
+        }
+        do { try NetRunnerKeyService.shared.store(token, in: aipKeySlot, actor: "arc.aip") } catch { throw ArcBridgeError.storage }
+    }
+
+    static func forgetAIPCredential() throws {
+        do { try NetRunnerKeyService.shared.forget(aipKeySlot, actor: "arc.aip") } catch { throw ArcBridgeError.storage }
     }
 
     private static func credential() throws -> String {
@@ -200,40 +220,114 @@ enum ArcBridge {
     /// flag. Fail-closed: if biometrics are unavailable or the owner declines, the action is denied and
     /// the objective ends without it. R4 still refuses any action above the objective's max effect.
     static func delegateObjective(_ spec: NetRunnerAIP.ObjectiveSpec) async throws -> String {
+        let (client, manifest) = try await aipConnection()
+        guard case .success(let request) = NetRunnerAIP.build(spec) else { throw ArcBridgeError.invalidResponse }
+        try await NetRunnerJournal.shared.record("arc:objective", outcome: "requested", receipt: request.clientRequestID)
+        let (_, submitted) = try await client.submit(request, to: manifest)
+        guard let id = submitted["id"] as? String, validObjectiveID(id) else { throw ArcBridgeError.invalidResponse }
+        remember(id, maxEffect: request.maxEffect)
+        try await NetRunnerJournal.shared.record("arc:objective", outcome: "submitted", receipt: id)
+        let latest = try await client.follow(id, maxEffect: request.maxEffect, authorize: ownerApproval,
+                                             manifest: manifest, maxWait: 90)
+        return try await report(latest, client: client, manifest: manifest)
+    }
+
+    /// Read an objective again (the most recent one when `id` is nil), answering a pending approval with
+    /// the owner's biometric under the ceiling it was submitted with. An objective this device did not
+    /// submit is only read: its approvals are never answered.
+    static func objectiveStatus(_ id: String?) async throws -> String {
+        let known = rememberedObjectives()
+        guard let target = id ?? UserDefaults.standard.string(forKey: objectivesKey + ".last"),
+              validObjectiveID(target) else { throw ArcBridgeError.invalidResponse }
+        let (client, manifest) = try await aipConnection()
+        let latest: [String: Any]
+        if let raw = known[target], let ceiling = NetRunnerAIP.Effect(rawValue: raw) {
+            latest = try await client.follow(target, maxEffect: ceiling, authorize: ownerApproval,
+                                             manifest: manifest, maxWait: 20)
+        } else {
+            latest = try await client.objective(target, manifest)
+        }
+        return try await report(latest, client: client, manifest: manifest)
+    }
+
+    /// Same fail-closed gating as every ARC call: unlocked session, network not isolated, ARC enabled,
+    /// an HTTPS host-only origin, redirects refused. A configured AIP origin uses only its own credential;
+    /// the gateway credential is never sent to it.
+    private static func aipConnection() async throws -> (NetRunnerAIPClient, AIPManifest) {
         try await StellaAppLock.requireUnlocked()
         let defaults = UserDefaults.standard
         guard !NetRunnerNetworkPolicy.isolated, defaults.bool(forKey: enabledKey) else { throw ArcBridgeError.disabled }
-        let mode = defaults.string(forKey: routeKey) ?? "lan"
-        let lan = defaults.string(forKey: endpointKey) ?? ""
-        let tail = defaults.string(forKey: tailnetKey) ?? ""
-        let endpoint: String
-        switch mode {
-        case "lan": endpoint = lan
-        case "tailnet": endpoint = tail
-        case "auto": endpoint = lan.isEmpty ? tail : lan
-        default: throw ArcBridgeError.disabled
+        let client: NetRunnerAIPClient
+        let aip = defaults.string(forKey: aipEndpointKey) ?? ""
+        if !aip.isEmpty {
+            guard let token = try? NetRunnerKeyService.shared.revealString(aipKeySlot, actor: "arc.aip") else {
+                throw ArcBridgeError.invalidCredential
+            }
+            client = NetRunnerAIPClient(origin: try statusURL(aip, path: ""), token: token)
+        } else {
+            let lan = defaults.string(forKey: endpointKey) ?? ""
+            let tail = defaults.string(forKey: tailnetKey) ?? ""
+            let endpoint: String
+            switch defaults.string(forKey: routeKey) ?? "lan" {
+            case "lan": endpoint = lan
+            case "tailnet": endpoint = tail
+            case "auto": endpoint = lan.isEmpty ? tail : lan
+            default: throw ArcBridgeError.disabled
+            }
+            client = NetRunnerAIPClient(origin: try statusURL(endpoint, path: ""), token: try credential())
         }
-        let origin = try statusURL(endpoint, path: "")                  // HTTPS, host-only, validated
-        guard case .success(let request) = NetRunnerAIP.build(spec) else { throw ArcBridgeError.invalidResponse }
-        let client = NetRunnerAIPClient(origin: origin, token: try credential())
-        try await NetRunnerJournal.shared.record("arc:objective", outcome: "requested")
-        let manifest = try await client.discover()
-        // A consequential/destructive approval is authorized only by a genuine owner biometric gesture,
-        // bound to the exact action. Fail-closed: no biometrics / owner declines -> the action is denied.
-        let authorize: NetRunnerAIPClient.OwnerApproval = { action in
-            // The prompt names the EXACT action — effect, capability and summary — so the owner's
-            // biometric authorizes that specific consequential/destructive act (e.g. correspondence,
-            // publish), not a blanket allowance. The decision binds to this action's request hash (R4).
-            await StellaAppLock.confirmWithBiometrics(
-                "Authorize \(action.effect.rawValue) action on Arc — \(action.capability): \(action.summary)")
+        return (client, try await client.discover())
+    }
+
+    // Every approval ARC requests is authorized only by a genuine owner biometric gesture, handed the exact
+    // action (effect, capability, summary) and bound to its request hash (R4). Fail-closed: no biometrics
+    // or the owner declines -> the action is denied.
+    private static let ownerApproval: NetRunnerAIPClient.OwnerApproval = { action in
+        await StellaAppLock.confirmWithBiometrics(
+            "Authorize \(action.effect.rawValue) action on Arc — \(action.capability): \(action.summary)")
+    }
+
+    static func validObjectiveID(_ id: String) -> Bool {
+        (1...80).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+
+    private static func rememberedObjectives() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: objectivesKey) as? [String: String] ?? [:]
+    }
+
+    private static func remember(_ id: String, maxEffect: NetRunnerAIP.Effect) {
+        var known = rememberedObjectives()
+        if known.count >= 50, let drop = known.keys.sorted().first { known.removeValue(forKey: drop) }
+        known[id] = maxEffect.rawValue
+        UserDefaults.standard.set(known, forKey: objectivesKey)
+        UserDefaults.standard.set(id, forKey: objectivesKey + ".last")
+    }
+
+    private static func report(_ o: [String: Any], client: NetRunnerAIPClient, manifest: AIPManifest) async throws -> String {
+        let state = o["state"] as? String ?? "unknown"
+        let id = o["id"] as? String ?? ""
+        var lines = ["Arc objective \(id): \(state) (AIP 0.1, \(manifest.profile) runtime)"]
+        if let title = o["title"] as? String { lines.append("Title: " + title) }
+        for blocker in (o["blockers"] as? [[String: Any]]) ?? [] {
+            lines.append("Blocked (\(blocker["kind"] as? String ?? "?")): " + String((blocker["detail"] as? String ?? "").prefix(1500)))
         }
-        let final = try await client.runToTerminal(request, authorize: authorize, to: manifest)
-        let state = final["state"] as? String ?? "unknown"
-        let id = final["id"] as? String ?? ""
-        try await NetRunnerJournal.shared.record("arc:objective", outcome: state, receipt: id)
-        let data = try JSONSerialization.data(withJSONObject: final, options: [.prettyPrinted, .sortedKeys])
-        let preview = String(String(decoding: data, as: UTF8.self).prefix(8000))
-        return successPayload(result: "Arc governed objective \(id) -> \(state) (AIP 0.1)\n" + preview)
+        if NetRunnerAIPClient.terminalStates.contains(state) {
+            try await NetRunnerJournal.shared.record("arc:objective", outcome: state, receipt: id)
+            for e in (try? await client.evidence(id, manifest)) ?? [] {
+                lines.append("Evidence \(e["acceptance_id"] as? String ?? "?"): \(e["result"] as? String ?? "?") (\(e["method"] as? String ?? "?"))")
+            }
+            var budget = 6000
+            for a in ((try? await client.artifacts(id, manifest)) ?? []).prefix(10) {
+                lines.append("Artifact \(a["name"] as? String ?? "?") (\(a["media_type"] as? String ?? "?"), \(a["bytes"] as? Int ?? 0) bytes, \(a["sha256"] as? String ?? ""))")
+                if budget > 0, let text = try? await client.artifactText(a, limit: budget) {
+                    lines.append(text)
+                    budget -= text.utf8.count
+                }
+            }
+        } else {
+            lines.append("Still in progress on Arc; it continues while this device is away. Ask to check Arc objective \(id) for the result.")
+        }
+        return successPayload(result: lines.joined(separator: "\n"))
     }
 
     // A submission is never automatically retried or sent to a second origin.
@@ -401,9 +495,12 @@ struct ArcBridgeSettings: View {
     @AppStorage(ArcBridge.endpointKey) private var savedEndpoint = ""
     @AppStorage(ArcBridge.tailnetKey) private var savedTailnet = ""
     @AppStorage(ArcBridge.routeKey) private var route = "lan"
+    @AppStorage(ArcBridge.aipEndpointKey) private var savedAIP = ""
     @State private var endpoint = ""
     @State private var tailnet = ""
     @State private var token = ""
+    @State private var aip = ""
+    @State private var aipToken = ""
     @State private var message = ""
     @State private var connectionCheck: Task<Void, Never>?
 
@@ -424,19 +521,30 @@ struct ArcBridgeSettings: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Text("Configure only trusted endpoints for the same Arc gateway. Auto may use either origin.").font(.caption)
             NetRunnerCredentialInput(title: "Gateway credential", value: $token)
+            NRSpokenField("Execution (AIP) HTTPS origin, optional", text: $aip, exact: true)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            NetRunnerCredentialInput(title: "Execution credential", value: $aipToken)
+            Text("Governed objectives go to the execution origin with its own credential; the gateway credential is never sent there.")
+                .font(.caption)
             Button("Save Arc connection") {
                 enabled = false
                 do {
                     if !endpoint.isEmpty { _ = try ArcBridge.statusURL(endpoint) }
                     if !tailnet.isEmpty { _ = try ArcBridge.statusURL(tailnet) }
+                    if !aip.isEmpty { _ = try ArcBridge.statusURL(aip) }
                     guard !endpoint.isEmpty || !tailnet.isEmpty else { throw ArcBridgeError.invalidEndpoint }
                     if (endpoint != savedEndpoint || tailnet != savedTailnet) && token.isEmpty {
                         throw ArcBridgeError.invalidCredential
                     }
+                    if !aip.isEmpty && aip != savedAIP && aipToken.isEmpty { throw ArcBridgeError.invalidCredential }
                     if !token.isEmpty { try ArcBridge.storeCredential(token) }
+                    if !aipToken.isEmpty { try ArcBridge.storeAIPCredential(aipToken) }
+                    if aip.isEmpty && !savedAIP.isEmpty { try ArcBridge.forgetAIPCredential() }
                     savedEndpoint = endpoint
                     savedTailnet = tailnet
+                    savedAIP = aip
                     token = ""
+                    aipToken = ""
                     message = "Saved. Enable Arc to allow read-only requests."
                 } catch {
                     message = error.localizedDescription
@@ -446,11 +554,15 @@ struct ArcBridgeSettings: View {
                 enabled = false
                 do {
                     try ArcBridge.forgetCredential()
+                    try ArcBridge.forgetAIPCredential()
                     savedEndpoint = ""
                     savedTailnet = ""
+                    savedAIP = ""
                     endpoint = ""
                     tailnet = ""
+                    aip = ""
                     token = ""
+                    aipToken = ""
                     message = "Connection forgotten."
                 } catch { message = error.localizedDescription }
             }
@@ -475,10 +587,11 @@ struct ArcBridgeSettings: View {
             }
             if !message.isEmpty { Text(message).font(.caption) }
         }
-        .onAppear { endpoint = savedEndpoint; tailnet = savedTailnet }
+        .onAppear { endpoint = savedEndpoint; tailnet = savedTailnet; aip = savedAIP }
         .onDisappear {
             connectionCheck?.cancel()
             token = ""
+            aipToken = ""
         }
     }
 }
