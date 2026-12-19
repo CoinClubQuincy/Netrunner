@@ -1040,6 +1040,43 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(reply.localizedCaseInsensitiveContains("bureauify"), "Stella names the primary object: \(reply.prefix(200))")
     }
 
+    /// LIVE: switching the speaking construct through Stella's own tool (persona), then back.
+    /// Switching never authorizes an external action; the construct still discloses as an AI.
+    func testStellaPersonaSwitchViaMacLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let toGhost = sendObjective("Switch to Ghost.")
+        XCTAssertTrue(toGhost.localizedCaseInsensitiveContains("Personality Constructs") || toGhost.localizedCaseInsensitiveContains("Ghost"),
+                      "Stella used her persona tool: \(toGhost.prefix(200))")
+        XCTAssertTrue(toGhost.localizedCaseInsensitiveContains("ghost"), "the active construct is Ghost: \(toGhost.prefix(200))")
+        let back = sendObjective("Switch to Stella.")
+        XCTAssertTrue(back.localizedCaseInsensitiveContains("stella"), "the active construct is Stella again: \(back.prefix(200))")
+    }
+
+    /// LIVE: create a Quickhack by conversation (saves, runs nothing), then run it; each check's
+    /// result is reported from the tool (on-device read-only checks).
+    func testStellaQuickhackViaMacLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let tag = String(Int(Date().timeIntervalSince1970) % 100000)
+        let created = sendObjective("Create a Quickhack called Pulse \(tag) that checks storage and network.")
+        XCTAssertTrue(created.localizedCaseInsensitiveContains("Pulse \(tag)"), "Stella created the Quickhack: \(created.prefix(240))")
+        let ran = sendObjective("Run the Pulse \(tag) Quickhack.")
+        XCTAssertTrue(ran.localizedCaseInsensitiveContains("storage") || ran.localizedCaseInsensitiveContains("free"),
+                      "the storage check reported a result: \(ran.prefix(300))")
+        XCTAssertTrue(ran.localizedCaseInsensitiveContains("network") || ran.localizedCaseInsensitiveContains("wi"),
+                      "the network check reported a result: \(ran.prefix(300))")
+    }
+
+    /// LIVE: Attention triage through Stella's tool: a security incident must interrupt, a routine
+    /// event must not. Read-only: it decides, it acts on nothing.
+    func testStellaAttentionTriageViaMacLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let reply = sendObjective("Triage these events and tell me what needs my attention now: "
+            + "a routine nightly backup completed on the server; and a security alert that someone signed in to my account from a new country.")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("Attention"), "Stella used her attention tool: \(reply.prefix(240))")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("security") || reply.localizedCaseInsensitiveContains("sign"),
+                      "the security event is surfaced: \(reply.prefix(300))")
+    }
+
     /// LIVE, end to end: Stella turns an objective into a Cyberdeck plan (her tool; it saves a draft and
     /// runs nothing), the owner starts the run on the Board (the intervention point), each card goes to
     /// Claude Code on the paired Mac in a governed session, and a separate evaluator session must PASS

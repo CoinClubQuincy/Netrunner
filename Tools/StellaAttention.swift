@@ -43,7 +43,9 @@ enum StellaAttention {
                 + "Read-only: it decides what should happen; consequential actions are carried out through their own gated tools. "
                 + "Requires an unlocked session.",
             parameters: "action: triage; "
-                + "events: array of {source, category, severity?(info|low|medium|high|critical), summary, dedupe_key}",
+                + "events: array of {source, category, severity?(info|low|medium|high|critical), summary, dedupe_key}; "
+                + "source is one of: " + NRAttentionSource.allCases.map(\.rawValue).joined(separator: "|") + "; "
+                + "category is one of: " + NRAttentionCategory.allCases.map(\.rawValue).joined(separator: "|"),
             requiredParameters: ["action", "events"], skipFollowUp: true,
             execute: { args in
                 guard Set(args.keys).isSubset(of: allowedKeys),
@@ -55,7 +57,9 @@ enum StellaAttention {
                 }
                 let events = rawEvents.compactMap(parseEvent)
                 guard events.count == rawEvents.count else {
-                    return failurePayload(error: "One or more events were malformed (check source, category, summary, dedupe_key).")
+                    return failurePayload(error: "One or more events were malformed. source must be one of "
+                        + NRAttentionSource.allCases.map(\.rawValue).joined(separator: ", ") + "; category one of "
+                        + NRAttentionCategory.allCases.map(\.rawValue).joined(separator: ", ") + "; summary and dedupe_key non-empty.")
                 }
                 let triaged = NetRunnerAttention.triage(events)
                 let items: [[String: Any]] = triaged.map {
@@ -65,7 +69,16 @@ enum StellaAttention {
                      "collapsed": $0.collapsed]
                 }
                 let interrupting = triaged.filter { $0.disposition.interrupts }.count
-                return successPayload(result: "\(triaged.count) distinct item(s); \(interrupting) need your attention now.",
+                // The tool skips Stella's follow-up turn, so the result line is what the owner hears:
+                // name what needs them now and what happens to it, not just a count.
+                let now = triaged.filter { $0.disposition.interrupts }
+                    .map { "\($0.event.summary) (\($0.disposition.rawValue))" }
+                let rest = triaged.filter { !$0.disposition.interrupts }
+                    .map { "\($0.event.summary) (\($0.disposition.rawValue))" }
+                var result = "\(triaged.count) distinct item(s); \(interrupting) need your attention now"
+                result += now.isEmpty ? "." : ": " + now.joined(separator: "; ") + "."
+                if !rest.isEmpty { result += " Can wait: " + rest.joined(separator: "; ") + "." }
+                return successPayload(result: result,
                                       extras: ["items": items, "interrupting": interrupting, "total": triaged.count])
             }))
     }

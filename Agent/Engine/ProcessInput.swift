@@ -188,6 +188,13 @@ extension AgentEngine {
            QuickDialogueAct.planRequestOwnsTurn(normalizedText) {
             matchedSkillIdsForTurn = ["netrunner-cyberdeck"]
         }
+        // An explicit triage request owns the turn: the events it lists ("a security alert", "remember
+        // to...") are its input, not separate requests (live 12-18: "security alert" also matched
+        // Reminders' "alert", the turn fell to the planner and failed).
+        if matchedSkillIdsForTurn.count > 1, matchedSkillIdsForTurn.contains("netrunner-attention"),
+           ["triage", "needs my attention", "need my attention"].contains(where: { normalizedText.lowercased().contains($0) }) {
+            matchedSkillIdsForTurn = ["netrunner-attention"]
+        }
         if !matchedSkillIdsForTurn.isEmpty {
             log("[SkillRouter] source=trigger action=useSkill selected=\(matchedSkillIdsForTurn.joined(separator: ",")) reason=trigger_match")
         }
