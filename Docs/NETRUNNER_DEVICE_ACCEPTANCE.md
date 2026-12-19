@@ -12,7 +12,9 @@ Legend: **[SIM ✓]** proven in simulator · **[HW]** needs the physical device 
 ## 0. Prerequisites
 - [ ] Ad Hoc provisioning profile for the registered Duo (UDID enrolled) + an Apple signing identity available to `xcodebuild archive`/`-exportArchive`.
 - [ ] Duo on the Tailnet; Mac gateway reachable over Tailscale HTTPS.
-- [ ] A reachable ARC instance that serves `/.well-known/aip.json` (AIP 0.1) for the live-endpoint items.
+- [x] A reachable ARC instance that serves `/.well-known/aip.json` (AIP 0.1) for the live-endpoint items.
+      ARC's native-profile AIP runtime (capability `agent.workspace`), tailnet-only HTTPS, bearer auth.
+      Live objectives also need ARC's agent CLI signed in (owner step); until then planning fails closed.
 
 ## 1. Stella voice (first-class, voice-first) — [SIM ✓] session state machine
 - [ ] [HW] Wake / activate with the real microphone; confirm on-device speech path (no network inference).
@@ -36,6 +38,9 @@ Legend: **[SIM ✓]** proven in simulator · **[HW]** needs the physical device 
       drive to `verified`; evidence returned. (Digest parity + R4 exact-hash approvals already proven against
       the reference runtime; this confirms a real ARC runtime conforms.)
 - [ ] [HW] Authority ceiling: an action above the authorized `max_effect` is **blocked, never offered** by the real ARC.
+      Live ARC, from the Mac over the tailnet (2026-12-18): an observe-only objective is `blocked`
+      ("The workspace agent records files, which exceeds the requested observe-only authority"); a wrong
+      credential gets 401. Remaining: the same from the Duo.
 - [ ] [HW] Consequential objective requires `confirm: true`; denial ends the objective as `failed`.
 
 ## 6. BLE / device sensors — [SIM ✓] gated config
