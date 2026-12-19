@@ -463,7 +463,11 @@ enum NetRunnerCardDispatch {
         guard marker.uppercased().hasPrefix("RESULT:") else { return nil }
         let verdict = marker.dropFirst(7).trimmingCharacters(in: .whitespaces)
         let summary = lines.dropLast().suffix(3).joined(separator: " ").prefix(240)
-        if verdict.uppercased() == "PASS" || verdict.uppercased().hasPrefix("PASS ") || verdict.uppercased().hasPrefix("PASS.") {
+        // PASS may carry a reason after a separator ("PASS: df shows 9.6 GiB", "PASS - ...") but not
+        // run into a word ("PASSWORD ..."): the character after PASS must not be a letter or digit.
+        let upper = verdict.uppercased()
+        let passBoundary = upper.dropFirst(4).first.map { !$0.isLetter && !$0.isNumber } ?? true
+        if upper.hasPrefix("PASS"), passBoundary {
             return .init(outcome: .success, evidence: "claude: pass. " + summary)
         }
         if verdict.uppercased().hasPrefix("FAIL") {

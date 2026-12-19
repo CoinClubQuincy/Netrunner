@@ -1046,7 +1046,8 @@ final class NRSmokeJourneyTests: NRJourney {
     /// the work before the run is Accepted. Typed objective standing in for speech.
     func testStellaCyberdeckObjectiveViaMacLive() throws {
         launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
-        let reply = sendObjective("Make a Cyberdeck plan on the Board that checks how much free disk space my Mac has.", timeout: 300)
+        let tag = String(Int(Date().timeIntervalSince1970) % 100000)
+        let reply = sendObjective("Make a Cyberdeck plan called Disk check \(tag) on the Board that checks how much free disk space my Mac has.", timeout: 300)
         XCTAssertTrue(reply.localizedCaseInsensitiveContains("saved plan"), "Stella used her plan tool: \(reply.prefix(200))")
         // Scope every control to the new plan's own column: earlier plans are on the Board too.
         guard let open = reply.range(of: "Saved plan '"),
@@ -1059,7 +1060,10 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(column.waitForExistence(timeout: 30), "the new plan opens on the Board")
         let startRun = column.buttons["Start run"].firstMatch
         XCTAssertTrue(startRun.waitForExistence(timeout: 10), "the plan can be started")
-        for _ in 0..<6 where !startRun.isHittable { app.swipeLeft(); sleep(1) }
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<8 where !window.contains(CGPoint(x: startRun.frame.midX, y: startRun.frame.midY)) {
+            app.swipeLeft(); sleep(1)
+        }
         step("plan on the Board")
         startRun.tap()
         step("owner started the run")
@@ -1071,7 +1075,15 @@ final class NRSmokeJourneyTests: NRJourney {
         while Date() < deadline {
             if status.exists, status.label.hasPrefix("Accepted") || status.label.hasPrefix("Blocked") || status.label.hasPrefix("Out of budget") { break }
             if send.exists, send.isHittable {
-                send.tap(); log.append("card sent to Claude Code (\(status.exists ? status.label : "?"))"); sleep(3)
+                send.tap()
+                // The owner's per-dispatch egress consent (simulated owner tap; the Mac-side gateway
+                // approval is never automated).
+                let allow = app.alerts.buttons["Allow"].firstMatch
+                if allow.waitForExistence(timeout: 10) {
+                    log.append("owner consent: \(app.alerts.firstMatch.label)")
+                    allow.tap()
+                }
+                log.append("card sent to Claude Code (\(status.exists ? status.label : "?"))"); sleep(3)
                 let cardDeadline = Date().addingTimeInterval(420)
                 while working.exists, Date() < cardDeadline { sleep(3) }
                 step("card result: \(status.exists ? status.label : "?")")

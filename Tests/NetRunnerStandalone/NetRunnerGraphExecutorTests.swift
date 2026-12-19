@@ -225,6 +225,14 @@ enum NetRunnerGraphExecutorTests {
         require(NetRunnerCardDispatch.prompt(graph: dg, node: dg.nodes[2], visit: 1, priorFailure: nil).contains("independent evaluator"),
                 "evaluator cards are told to verify independently")
         require(NetRunnerCardDispatch.result(from: "Built it.\nTests green.\n**RESULT: PASS**")?.outcome == .success, "explicit PASS passes")
+        // Live 12-18: an evaluator ended "RESULT: PASS: <evidence>" and the run waited for the owner forever.
+        require(NetRunnerCardDispatch.result(from: "Checked.\nRESULT: PASS: `df -h /` shows 9.6 GiB free")?.outcome == .success
+                && NetRunnerCardDispatch.result(from: "Checked.\nRESULT: PASS - matches")?.outcome == .success
+                && NetRunnerCardDispatch.result(from: "Checked.\nRESULT: PASS. Matches")?.outcome == .success,
+                "PASS with a reason after a separator passes")
+        require(NetRunnerCardDispatch.result(from: "Checked.\nRESULT: PASSWORD reset needed") == nil
+                && NetRunnerCardDispatch.result(from: "Checked.\nRESULT: PASSED2") == nil,
+                "PASS running into a word is not a verdict")
         let failR = NetRunnerCardDispatch.result(from: "Ran suite.\nRESULT: FAIL - 2 tests red in LoginTests")
         require(failR?.outcome == .failure && failR?.evidence.contains("2 tests red") == true, "explicit FAIL fails with its reason")
         require(NetRunnerCardDispatch.result(from: "Looks good to me, I think it passes.") == nil
