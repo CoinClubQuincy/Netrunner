@@ -15,7 +15,7 @@ triggers:
   - reminder
   - todo
   - to-do
-  - remember
+  - remember to
   - alert
   - リマインド
   - リマインダー
