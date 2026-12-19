@@ -1028,15 +1028,15 @@ private struct NRPlanBoard: View {
                     } else if st.status == .running {
                         Button("Next step") { runs.next(graph) }
                     } else {
-                        Button("New run") { runs.start(graph) }
+                        Button("New run") { runs.startOwnerRun(graph) }
                     }
                 }
                 .font(.footnote)
             } else {
-                Button("Start run") { runs.start(graph) }
+                Button("Start run") { runs.startOwnerRun(graph) }
                     .buttonStyle(.borderedProminent).tint(Theme.accent).font(.footnote)
                     .disabled((try? graph.validate()) == nil)
-                    .accessibilityHint("Walks the plan card by card; each step waits for your verdict")
+                    .accessibilityHint("Runs the plan's read-only cards on your Mac; build cards need your build permission and the end verdict is yours")
             }
             if runs.macAvailable {
                 if let grant = runs.activeGrant(for: graph) {

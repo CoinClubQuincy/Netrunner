@@ -184,6 +184,29 @@ final class NetRunnerRunStore: ObservableObject {
         return true
     }
 
+    // MARK: Read-only run authorization (owner decision 2026-12-18)
+    //
+    // Starting a run is the owner's authorization for that run's read-only sends (Claude Code
+    // plan mode: no edits, no build commands), bound to the exact plan by its review hash, so a
+    // changed plan needs a new start. Kept in memory only: after a relaunch each read-only send
+    // asks again. Build-mode cards still need a Face ID build grant; owner cards stay the owner's.
+    private var readOnlyRuns: [UUID: String] = [:]
+
+    func readOnlyRunAuthorized(_ graph: NetRunnerGoalGraph) -> Bool {
+        guard let hash = readOnlyRuns[graph.id], let current = Self.grantBinding(graph) else { return false }
+        return hash == current
+    }
+
+    /// The Board's Start run: starts the run, authorizes its read-only sends, and drives it.
+    func startOwnerRun(_ graph: NetRunnerGoalGraph) {
+        start(graph)
+        guard run(for: graph) != nil, let hash = Self.grantBinding(graph) else { return }
+        readOnlyRuns[graph.id] = hash
+        _ = try? AuthorityRuntime.shared()?.store.appendAudit(actor: "owner", subject: "run:" + graph.id.uuidString,
+                                                              decision: "authorized-read-only-run", detail: hash)
+        Task { await runAutomatically(graph) }
+    }
+
     func revokeGrant(_ graph: NetRunnerGoalGraph) {
         guard let authority = AuthorityRuntime.shared() else { return }
         for var g in (try? authority.store.all(AuthorityGrant.self)) ?? [] where g.subject == graph.id.uuidString && g.revokedAt == nil {
@@ -260,6 +283,10 @@ final class NetRunnerRunStore: ObservableObject {
                                                  operations: grant.operations, endHash: grant.endHash,
                                                  payloadHash: payloadHash, actor: "stella")) != nil {
             mode = wantedMode; workdir = grant.workspace; operations = grant.operations
+        } else if automatic, readOnlyRunAuthorized(graph) {
+            // Read-only plan mode under the owner's run start; audited against this exact text.
+            _ = try? authority.store.appendAudit(actor: "owner", subject: "dispatch:" + graph.id.uuidString,
+                                                 decision: "approved-plan-by-run-start", detail: payloadHash)
         } else if automatic {
             notice[graph.id] = "This card is not covered by the build permission (\(wantedMode)). Nothing was sent; send it yourself or renew the permission."
             reportOutcome(graph, .needsOwner, card: node.title, "the build permission does not cover this card (\(wantedMode)); approve the send on the Board or renew the permission.")
@@ -331,7 +358,7 @@ final class NetRunnerRunStore: ObservableObject {
     /// Every send still goes through the same checks, sent-marker and audit as a manual Send.
     func runAutomatically(_ graph: NetRunnerGoalGraph) async {
         guard !autoRunning.contains(graph.id) else { return }
-        guard activeGrant(for: graph) != nil else {
+        guard activeGrant(for: graph) != nil || readOnlyRunAuthorized(graph) else {
             notice[graph.id] = "Allow build first: an automatic run needs a build permission for this plan."; return
         }
         autoRunning.insert(graph.id)
@@ -347,7 +374,8 @@ final class NetRunnerRunStore: ObservableObject {
             guard let r = run(for: graph) else { return }
             let st = r.state
             let step = NetRunnerAutoStep.next(status: st.status, hasPending: st.pendingAttempt != nil,
-                                              pendingSent: st.pendingDispatched, grantActive: activeGrant(for: graph) != nil,
+                                              pendingSent: st.pendingDispatched,
+                                              grantActive: activeGrant(for: graph) != nil || readOnlyRunAuthorized(graph),
                                               sends: sends, maxSends: r.budget.maxVisits,
                                               stopRequested: autoStopRequested.contains(graph.id))
             switch step {
@@ -367,6 +395,12 @@ final class NetRunnerRunStore: ObservableObject {
                 reportLog(graph)
                 revision += 1
             case .send:
+                // Owner cards (the protected end conditions) are the owner's verdict, never a send.
+                if let pending = st.pendingAttempt, r.graph.nodes.first(where: { $0.id == pending })?.role == .owner {
+                    notice[graph.id] = "Waiting for your verdict on the end conditions."
+                    reportOutcome(graph, .needsOwner, "the end conditions are yours to decide: choose Passed or Failed on the Board.")
+                    return
+                }
                 let outcome = await dispatchToClaude(graph, automatic: true)
                 sends += 1
                 revision += 1

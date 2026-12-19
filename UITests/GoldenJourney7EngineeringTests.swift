@@ -1117,22 +1117,19 @@ final class NRSmokeJourneyTests: NRJourney {
         startRun.tap()
         step("owner started the run")
         let status = column.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Accepted' OR label BEGINSWITH 'Running' OR label BEGINSWITH 'Awaiting' OR label BEGINSWITH 'Blocked' OR label BEGINSWITH 'Out of budget'")).firstMatch
-        let send = column.buttons["Send to Claude Code"].firstMatch
         let working = column.staticTexts["Claude Code working…"].firstMatch
         let next = column.buttons["Next step"].firstMatch
         let deadline = Date().addingTimeInterval(1500)
+        var cardsSeen = 0
         while Date() < deadline {
             if status.exists, status.label.hasPrefix("Accepted") || status.label.hasPrefix("Blocked") || status.label.hasPrefix("Out of budget") { break }
-            if send.exists, send.isHittable {
-                send.tap()
-                // The owner's per-dispatch egress consent (simulated owner tap; the Mac-side gateway
-                // approval is never automated).
-                let allow = app.alerts.buttons["Allow"].firstMatch
-                if allow.waitForExistence(timeout: 10) {
-                    log.append("owner consent: \(app.alerts.firstMatch.label)")
-                    allow.tap()
-                }
-                log.append("card sent to Claude Code (\(status.exists ? status.label : "?"))"); sleep(3)
+            // Starting the run authorized its read-only sends: no per-card consent may appear.
+            if app.alerts.firstMatch.exists {
+                XCTFail("a per-card consent appeared for a read-only card: \(app.alerts.firstMatch.label)"); return
+            }
+            if working.exists {
+                cardsSeen += 1
+                log.append("card running on Claude Code without a per-card prompt (\(status.exists ? status.label : "?"))")
                 let cardDeadline = Date().addingTimeInterval(420)
                 while working.exists, Date() < cardDeadline { sleep(3) }
                 step("card result: \(status.exists ? status.label : "?")")
@@ -1151,7 +1148,7 @@ final class NRSmokeJourneyTests: NRJourney {
                 sleep(3)
             }
         }
-        log.append("final run status: \(status.exists ? status.label : "none")")
+        log.append("final run status: \(status.exists ? status.label : "none"); read-only cards run unprompted: \(cardsSeen)")
         XCTAssertTrue(status.exists && status.label.hasPrefix("Accepted"), "the run is Accepted after independent evaluation: \(status.exists ? status.label : "none")")
         step("run accepted")
         // Stella reports the verified outcome in her conversation (spoken too when the objective was
