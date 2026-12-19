@@ -1146,6 +1146,122 @@ final class NRSmokeJourneyTests: NRJourney {
         step("Stella ready on the connected provider")
     }
 
+    /// LIVE setup: Connect ARC › execution (AIP) origin + its own credential, enable Arc, then Check ARC
+    /// connection must report the execution runtime verified. Origin from TEST_RUNNER_NR_AIP_ORIGIN; the
+    /// credential is host-placed on the simulator pasteboard and read only by the masked system Paste control.
+    func testConfigureArcExecutionLive() throws {
+        guard let origin = ProcessInfo.processInfo.environment["NR_AIP_ORIGIN"], !origin.isEmpty else {
+            throw XCTSkip("NR_AIP_ORIGIN is required")
+        }
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none"])
+        guard let entry = setupEntry("Connect ARC") else { return XCTFail("setup offers Connect ARC") }
+        entry.tap()
+        let pastes = app.buttons.matching(NSPredicate(format: "label == 'Paste'"))
+        XCTAssertTrue(pastes.element(boundBy: 1).waitForExistence(timeout: 20), "the execution credential paste control")
+        var execPaste = pastes.element(boundBy: 1)
+        for _ in 0..<4 where !execPaste.isHittable { app.swipeUp(); execPaste = pastes.element(boundBy: 1) }
+        execPaste.tap()
+        XCTAssertTrue(app.staticTexts["Credential entered"].waitForExistence(timeout: 10), "execution credential pasted (masked)")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let field = app.buttons["Paste into Execution (AIP) HTTPS origin, optional"]
+        let value = app.staticTexts[origin]
+        for _ in 0..<3 where !value.exists {
+            UIPasteboard.general.string = origin
+            field.tap()
+            let allow = springboard.buttons["Allow Paste"]
+            if allow.waitForExistence(timeout: 3) { allow.tap() }
+            _ = value.waitForExistence(timeout: 5)
+        }
+        UIPasteboard.general.string = ""
+        XCTAssertTrue(value.exists, "execution origin filled")
+        step("execution origin and credential entered (credential masked)")
+        app.buttons["Save Arc connection"].tap()
+        XCTAssertTrue(app.staticTexts["Saved. Enable Arc to allow read-only requests."].waitForExistence(timeout: 10), "saved")
+        let toggle = app.switches["Allow read-only Arc requests"]
+        for _ in 0..<3 where (toggle.value as? String) != "1" {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); sleep(1)
+        }
+        XCTAssertEqual(toggle.value as? String, "1", "Arc enabled")
+        let check = app.buttons["Check ARC connection"]
+        for _ in 0..<4 where !check.isHittable { app.swipeUp() }
+        check.tap()
+        let verified = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'ARC execution verified'")).firstMatch
+        XCTAssertTrue(verified.waitForExistence(timeout: 60), "the execution runtime answered an authenticated read")
+        log.append("check: \(verified.exists ? verified.label : "none")")
+        step("ARC execution verified")
+    }
+
+    /// The system biometric sheet's text (SpringBoard), so the journey can show the exact action it asks about.
+    private func biometricSheetText(timeout: TimeInterval) -> String? {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let reason = springboard.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Authorize' OR label CONTAINS 'on Arc'")).firstMatch
+        guard reason.waitForExistence(timeout: timeout) else { return nil }
+        return reason.label
+    }
+
+    /// Delegates a harmless objective to ARC through Stella and returns the final reply, answering Stella's
+    /// confirmation question if she asks one. The plan approval is the REAL biometric path: the host runner
+    /// signals the simulated sensor (match or no-match); nothing in the app is bypassed.
+    private func delegateHarmlessObjective(_ tag: String) -> (reply: String, sheet: String?) {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella is ready")
+        waitIdle(120)
+        var sheet: String?
+        /// One turn, watching for the system biometric sheet while Stella works.
+        func turn(_ text: String) -> String {
+            log.append("objective (typed, standing in for speech): \(text)")
+            let before = lastResponseText
+            pasteMessage(text)
+            send()
+            // Watch the system sheet continuously while Stella works (a matching scan can clear it within
+            // seconds); read the conversation only once she is idle again.
+            let deadline = Date().addingTimeInterval(420)
+            sleep(2)
+            while Date() < deadline {
+                if sheet == nil, let s = biometricSheetText(timeout: 1) { sheet = s; step("exact action presented for approval") }
+                if mic.isEnabled, !mic.label.contains("Stop") {
+                    let now = lastResponseText
+                    if now != before, !now.isEmpty, !now.hasPrefix("…") { break }   // "…" = a tool still waiting on Arc
+                }
+            }
+            let reply = lastResponseText
+            log.append("reply: \(reply.prefix(1500))")
+            return reply
+        }
+        let objective = "Delegate to Arc: create a text file named receipt-\(tag).txt whose content is exactly NetRunner receipt \(tag). " +
+            "Title it Receipt \(tag). Acceptance: an artifact of media type text/plain that contains NetRunner receipt \(tag). " +
+            "Max effect record."
+        var reply = turn(objective)
+        if !reply.contains("Arc objective") { reply = turn("Yes, delegate it exactly as stated.") }
+        log.append("biometric sheet: \(sheet ?? "not observed")")
+        return (reply, sheet)
+    }
+
+    /// LIVE, ARC governed execution DECLINED: the host signals a NON-matching fingerprint (simulated Touch ID);
+    /// the plan approval fails closed, ARC never runs the plan, and Stella reports the objective failed.
+    func testArcExecutionDeclinedLive() throws {
+        let tag = "D" + String(Int(Date().timeIntervalSince1970) % 100000)
+        let (reply, sheet) = delegateHarmlessObjective(tag)
+        XCTAssertNotNil(sheet, "the exact action was presented for owner approval")
+        XCTAssertTrue(reply.contains("Arc objective"), "Stella delegated to ARC: \(reply.prefix(300))")
+        XCTAssertTrue(reply.contains(": failed"), "a declined approval ends the objective without execution: \(reply.prefix(400))")
+        XCTAssertFalse(reply.contains("NetRunner receipt \(tag)\n") || reply.contains("Artifact receipt-"), "no artifact was produced")
+        step("declined approval blocked execution")
+    }
+
+    /// LIVE, ARC governed execution APPROVED: the host signals a matching fingerprint (simulated Touch ID);
+    /// ARC runs the exact approved plan, verifies the acceptance, and the receipt returns to Stella.
+    func testArcExecutionApprovedLive() throws {
+        let tag = "A" + String(Int(Date().timeIntervalSince1970) % 100000)
+        let (reply, sheet) = delegateHarmlessObjective(tag)
+        XCTAssertNotNil(sheet, "the exact action was presented for owner approval")
+        XCTAssertTrue(reply.contains("Arc objective"), "Stella delegated to ARC: \(reply.prefix(300))")
+        XCTAssertTrue(reply.contains(": verified"), "ARC executed and verified the objective: \(reply.prefix(400))")
+        XCTAssertTrue(reply.contains("Evidence"), "evidence returned: \(reply.prefix(600))")
+        XCTAssertTrue(reply.contains("NetRunner receipt \(tag)"), "the artifact's content returned to Stella: \(reply.prefix(800))")
+        step("approved objective verified on ARC")
+    }
+
     func testStellaReasonsThroughARCWithMacStoppedLive() throws {
         launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
         let word = "Orbit" + String(Int(Date().timeIntervalSince1970) % 10000)
