@@ -55,6 +55,35 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertFalse(CodexAgentDialect().enforceableModes.contains(.chat), "Codex is not offered for tool-less chat")
     }
 
+    /// Stella stays Stella on any brain (founder invariant 2026-12-18): chat carries her system
+    /// message as Claude Code's system prompt and the earlier turns ahead of the new message.
+    func testChatCarriesPersonalityAndEarlierTurns() throws {
+        let messages: [[String: Any]] = [
+            ["role": "system", "content": "You are Stella."],
+            ["role": "user", "content": "My dog is called Rex."],
+            ["role": "assistant", "content": "Noted."],
+            ["role": "user", "content": "What is my dog called?"]]
+        let data = try JSONSerialization.data(withJSONObject: ["model": "claude-code", "messages": messages])
+        let r = try XCTUnwrap(AgentSessionPolicy.parseRequest(data))
+        XCTAssertEqual(r.mode, .chat)
+        XCTAssertEqual(r.system, "You are Stella.")
+        XCTAssertTrue(r.prompt.contains("Owner: My dog is called Rex.") && r.prompt.contains("You: Noted."))
+        XCTAssertTrue(r.prompt.hasSuffix("The owner's new message:\nWhat is my dog called?"))
+        let args = ClaudeCodeDialect.arguments(for: r, resume: false)
+        let sp = try XCTUnwrap(args.firstIndex(of: "--system-prompt"))
+        XCTAssertEqual(args[sp + 1], "You are Stella.")
+        XCTAssertTrue(args.contains("--no-session-persistence"), "chat is not written to disk on the Mac")
+        XCTAssertEqual(args[try XCTUnwrap(args.firstIndex(of: "--tools")) + 1], "", "still no tools")
+        XCTAssertEqual(args.last, r.prompt)
+        // A single-turn chat is just the message; governed modes never take a caller system prompt.
+        let single = try XCTUnwrap(AgentSessionPolicy.parseRequest(body("hi")))
+        XCTAssertEqual(single.prompt, "hi"); XCTAssertNil(single.system)
+        let plan = try XCTUnwrap(AgentSessionPolicy.parseRequest(try JSONSerialization.data(withJSONObject:
+            ["messages": messages, "netrunner_mode": "plan"])))
+        XCTAssertNil(plan.system); XCTAssertEqual(plan.prompt, "What is my dog called?")
+        XCTAssertFalse(ClaudeCodeDialect.arguments(for: plan, resume: false).contains("--system-prompt"))
+    }
+
     func testOnePolicyGovernsEveryAgentTheSameWay() {
         let root = tempDir("policy"); defer { try? FileManager.default.removeItem(atPath: root) }
         let policy = AgentSessionPolicy(allowedRoots: [root])

@@ -37,6 +37,9 @@ struct AgentSessionRequest: Equatable {
     var workdir: String?
     var mode: AgentWorkMode = .chat
     var operations: [String] = []
+    /// Chat mode only: the caller's system message(s), e.g. Stella's personality and rules, given
+    /// to the agent as its system prompt so the personality holds whichever brain answers.
+    var system: String? = nil
 }
 
 /// What a request was resolved to: the only directory and commands it may use.
@@ -103,7 +106,38 @@ struct AgentSessionPolicy: Equatable, Sendable {
         // sessions always name their mode; only those may read, evaluate or build.
         let mode = (json["netrunner_mode"] as? String).flatMap(AgentWorkMode.init(rawValue:)) ?? .chat
         let ops = (json["netrunner_operations"] as? [String]) ?? []
-        return AgentSessionRequest(prompt: prompt, session: session, workdir: json["netrunner_workdir"] as? String, mode: mode, operations: ops)
+        guard mode == .chat else {
+            return AgentSessionRequest(prompt: prompt, session: session, workdir: json["netrunner_workdir"] as? String, mode: mode, operations: ops)
+        }
+        // Chat is stateless per request: carry the caller's system message and earlier turns, so
+        // the reply continues the same conversation with the same personality (2026-12-18).
+        let (system, transcript) = chatContext(json["messages"] as? [[String: Any]] ?? [])
+        return AgentSessionRequest(prompt: transcript ?? prompt, session: session, workdir: json["netrunner_workdir"] as? String,
+                                   mode: mode, operations: ops, system: system)
+    }
+
+    /// (system prompt, prompt with earlier turns) from chat-completion messages. The transcript is nil
+    /// when there are no earlier turns (the last user message is the whole prompt).
+    static func chatContext(_ messages: [[String: Any]], maxCharacters: Int = 120_000) -> (String?, String?) {
+        func text(_ m: [String: Any]) -> String { (m["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        let system = messages.filter { ["system", "developer"].contains($0["role"] as? String ?? "") }.map(text)
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let turns = messages.filter { ["user", "assistant"].contains($0["role"] as? String ?? "") }
+        guard let lastUser = turns.lastIndex(where: { ($0["role"] as? String) == "user" }) else {
+            return (system.isEmpty ? nil : String(system.prefix(maxCharacters)), nil)
+        }
+        let earlier = turns[..<lastUser].map { m -> String in
+            ((m["role"] as? String) == "user" ? "Owner: " : "You: ") + text(m)
+        }
+        var transcript: String? = nil
+        if !earlier.isEmpty {
+            // Oldest turns are dropped first when the history is too long.
+            var lines = earlier
+            while lines.count > 1, lines.joined(separator: "\n\n").count > maxCharacters { lines.removeFirst() }
+            transcript = "Earlier in this conversation:\n\n" + lines.joined(separator: "\n\n")
+                + "\n\nThe owner's new message:\n" + text(turns[lastUser])
+        }
+        return (system.isEmpty ? nil : String(system.prefix(maxCharacters)), transcript)
     }
 
     private static func inside(_ path: String, _ roots: [String]) -> Bool {

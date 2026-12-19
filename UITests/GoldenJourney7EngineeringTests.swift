@@ -1064,6 +1064,19 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(back.localizedCaseInsensitiveContains("stella"), "the active construct is Stella again: \(back.prefix(200))")
     }
 
+    /// LIVE: Stella stays Stella on a remote brain (founder invariant 2026-12-18). Her personality
+    /// reaches the Mac's Claude Code as its system prompt and earlier turns travel with each request,
+    /// so she names herself and recalls what the owner said two turns ago.
+    func testStellaContinuityOnMacBrainLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let word = "Lumen" + String(Int(Date().timeIntervalSince1970) % 10000)
+        let name = sendObjective("Who are you? Answer with your name in one short sentence.")
+        XCTAssertTrue(name.localizedCaseInsensitiveContains("Stella"), "she answers as Stella, not as a generic assistant: \(name.prefix(200))")
+        _ = sendObjective("Please remember this for later in our chat: my code word is \(word).")
+        let recall = sendObjective("What code word did I just give you? Reply with only the word.")
+        XCTAssertTrue(recall.localizedCaseInsensitiveContains(word), "she recalls the earlier turn: \(recall.prefix(200))")
+    }
+
     /// LIVE: create a Quickhack by conversation (saves, runs nothing), then run it; each check's
     /// result is reported from the tool (on-device read-only checks).
     func testStellaQuickhackViaMacLive() throws {

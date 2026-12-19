@@ -37,7 +37,9 @@ struct ClaudeCodeDialect: AgentDialect {
         switch request.mode {
         case .chat:
             // No built-in tools and no MCP servers (not the owner's connectors either): text in, text out.
-            args += ["--tools", "", "--strict-mcp-config", "--permission-mode", "dontAsk"]
+            args += ["--tools", "", "--strict-mcp-config", "--permission-mode", "dontAsk", "--no-session-persistence"]
+            // The caller's personality replaces Claude Code's coding-agent system prompt.
+            if let system = request.system, !system.isEmpty { args += ["--system-prompt", system] }
         case .plan:
             args += ["--permission-mode", "plan"]
         case .evaluate:
