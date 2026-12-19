@@ -582,17 +582,17 @@ enum RemoteInferenceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notConfigured:
-            return tr("未配置 Mac 推理地址，请在设置里填写。",
-                      "Mac inference endpoint not configured. Set it in Settings.",
-                      "Mac 推論のアドレスが未設定です。設定で入力してください。")
+            return tr("未配置模型服务器地址，请在设置里填写。",
+                      "No model server is configured. Set one up in Setup.",
+                      "モデルサーバーが未設定です。設定で入力してください。")
         case .unreachable:
-            return tr("连不上 Mac 推理服务，确认在同一局域网且服务已开启。",
-                      "Can't reach the Mac inference service — check you're on the same LAN and it's running.",
-                      "Mac 推論サービスに接続できません。同じLANにいて、サービスが起動しているか確認してください。")
+            return tr("连不上模型服务器，请检查网络连接和服务是否在运行。",
+                      "Can't reach the model server — check the connection and that the server is running.",
+                      "モデルサーバーに接続できません。接続とサーバーの稼働を確認してください。")
         case .httpStatus(let code):
-            return tr("Mac 推理返回错误 (HTTP \(code))。",
-                      "Mac inference returned an error (HTTP \(code)).",
-                      "Mac 推論がエラーを返しました (HTTP \(code))。")
+            return tr("模型服务器返回错误 (HTTP \(code))。",
+                      "The model server returned an error (HTTP \(code)).",
+                      "モデルサーバーがエラーを返しました (HTTP \(code))。")
         }
     }
 }
