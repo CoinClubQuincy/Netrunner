@@ -287,6 +287,17 @@ enum ArcBridge {
             "Authorize \(action.effect.rawValue) action on Arc — \(action.capability): \(action.summary)")
     }
 
+    /// "Check ARC connection" for the execution runtime: an authenticated read of its capabilities.
+    static func checkExecution() async throws -> String {
+        let (client, manifest) = try await aipConnection()
+        let caps = try await client.capabilities(manifest)
+        let ids = caps.compactMap { $0["id"] as? String }
+        guard !ids.isEmpty else { throw ArcBridgeError.invalidResponse }
+        return "ARC execution verified (\(manifest.profile) runtime): " + ids.joined(separator: ", ")
+    }
+
+    static var executionConfigured: Bool { !(UserDefaults.standard.string(forKey: aipEndpointKey) ?? "").isEmpty }
+
     static func validObjectiveID(_ id: String) -> Bool {
         (1...80).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
@@ -532,7 +543,7 @@ struct ArcBridgeSettings: View {
                     if !endpoint.isEmpty { _ = try ArcBridge.statusURL(endpoint) }
                     if !tailnet.isEmpty { _ = try ArcBridge.statusURL(tailnet) }
                     if !aip.isEmpty { _ = try ArcBridge.statusURL(aip) }
-                    guard !endpoint.isEmpty || !tailnet.isEmpty else { throw ArcBridgeError.invalidEndpoint }
+                    guard !endpoint.isEmpty || !tailnet.isEmpty || !aip.isEmpty else { throw ArcBridgeError.invalidEndpoint }
                     if (endpoint != savedEndpoint || tailnet != savedTailnet) && token.isEmpty {
                         throw ArcBridgeError.invalidCredential
                     }
@@ -572,10 +583,17 @@ struct ArcBridgeSettings: View {
                         defer { connectionCheck = nil }
                         do {
                             let ticket = try StellaAppLock.sessionTicket()
-                            _ = try await ArcBridge.capabilities()
+                            var verified: [String] = []
+                            if !savedEndpoint.isEmpty || !savedTailnet.isEmpty {
+                                _ = try await ArcBridge.capabilities()
+                                verified.append("ARC verified. The gateway answered a read-only request.")
+                            }
+                            if ArcBridge.executionConfigured {
+                                verified.append(try await ArcBridge.checkExecution())
+                            }
                             try Task.checkCancellation()
                             try StellaAppLock.validateTicket(ticket)
-                            message = "ARC verified. The gateway answered a read-only request."
+                            message = verified.joined(separator: "\n")
                         } catch is CancellationError {
                             return
                         } catch {

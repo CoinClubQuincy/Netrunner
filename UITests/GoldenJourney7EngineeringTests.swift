@@ -162,6 +162,18 @@ final class GoldenJourney7EngineeringTests: NRJourney {
 /// launch -> unlock -> shell journey in the simulator with per-step screenshot evidence (NRJourney
 /// attaches a screenshot at each step). This is simulated acceptance, not hardware Face ID.
 final class NRSmokeJourneyTests: NRJourney {
+    /// A "Set up Stella" entry by label. The setup list renders lazily, so on a short screen (iPhone SE)
+    /// an entry below the fold does not exist until scrolled to: wait for setup, then scroll to it.
+    private func setupEntry(_ label: String, timeout: TimeInterval = 50) -> XCUIElement? {
+        guard app.navigationBars["Set up Stella"].waitForExistence(timeout: timeout) else { return nil }
+        let entry = app.buttons[label]
+        for _ in 0..<6 {
+            if entry.waitForExistence(timeout: 2) && entry.isHittable { return entry }
+            app.swipeUp()
+        }
+        return entry.exists ? entry : nil
+    }
+
     /// Tap-unlock journey: the operator taps Authenticate (the real Face ID control; -NRTestUnlock
     /// lets it succeed without enrolled biometrics in the simulator) and the app unlocks to the
     /// integrated setup interface. Asserts the "Connect ARC" entry -- a present element -- rather
@@ -171,8 +183,7 @@ final class NRSmokeJourneyTests: NRJourney {
         let auth = app.buttons["lock.authenticate"]
         XCTAssertTrue(auth.waitForExistence(timeout: 45), "the lock terminal is present")
         auth.tap()
-        XCTAssertTrue(app.buttons["Connect ARC"].waitForExistence(timeout: 50),
-                      "tapping Authenticate unlocked to the integrated setup interface")
+        XCTAssertNotNil(setupEntry("Connect ARC"), "tapping Authenticate unlocked to the integrated setup interface")
         step("tap-unlocked to setup")
     }
 
@@ -195,8 +206,8 @@ final class NRSmokeJourneyTests: NRJourney {
     /// interaction. Exercises the lock -> unlocked -> integrated-setup journey.
     func testAutoUnlockReachesIntegratedSetup() throws {
         launch(["-NRAutoUnlock", "YES"])   // + default -NRTestUnlock YES
-        XCTAssertTrue(app.buttons["Connect ARC"].waitForExistence(timeout: 50),
-                      "the integrated Set up Stella interface rendered with its ARC/Intelligence/model entries")
+        XCTAssertNotNil(setupEntry("Connect ARC"),
+                        "the integrated Set up Stella interface rendered with its ARC/Intelligence/model entries")
         step("integrated setup interface reached")
     }
 
@@ -204,8 +215,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// ARC settings view (navigation bar "ARC", which hosts the gateway connection check) rendered.
     func testOpensARCConnectivity() throws {
         launch(["-NRAutoUnlock", "YES"])
-        let arc = app.buttons["Connect ARC"]
-        XCTAssertTrue(arc.waitForExistence(timeout: 50), "Connect ARC entry present")
+        let arc = try XCTUnwrap(setupEntry("Connect ARC"), "Connect ARC entry present")
         arc.tap()
         XCTAssertTrue(app.navigationBars["ARC"].waitForExistence(timeout: 30), "the ARC connectivity view opened")
         step("ARC connectivity opened")

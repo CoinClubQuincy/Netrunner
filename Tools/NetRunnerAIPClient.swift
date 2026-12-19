@@ -26,6 +26,20 @@ public enum AIPClientError: Error, Equatable {
     case timedOut
 }
 
+extension AIPClientError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .insecureOrigin: return "The ARC execution origin must use HTTPS."
+        case .badManifest: return "That origin is not an AIP 0.1 runtime."
+        case .http(401, _), .http(403, _): return "ARC rejected the execution credential."
+        case .http(let status, let code): return "ARC execution returned HTTP \(status) (\(code))."
+        case .malformedResponse: return "Unexpected response from ARC execution."
+        case .approvalRefused: return "The approval was refused: it exceeds the objective's authorized effect."
+        case .timedOut: return "ARC execution did not finish in time."
+        }
+    }
+}
+
 public struct NetRunnerAIPClient: Sendable {
     public let origin: URL
     public let token: String?
@@ -107,6 +121,10 @@ public struct NetRunnerAIPClient: Sendable {
 
     public func cancel(_ id: String, _ manifest: AIPManifest) async throws -> [String: Any] {
         try await send("POST", manifest.objectivesPath + "/" + id + "/cancel", body: Data("{}".utf8)).1
+    }
+
+    public func capabilities(_ manifest: AIPManifest) async throws -> [[String: Any]] {
+        (try await send("GET", manifest.capabilitiesPath).1["capabilities"] as? [[String: Any]]) ?? []
     }
 
     public func artifacts(_ id: String, _ manifest: AIPManifest) async throws -> [[String: Any]] {
