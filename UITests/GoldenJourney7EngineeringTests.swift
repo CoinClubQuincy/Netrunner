@@ -1087,6 +1087,76 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(recall.localizedCaseInsensitiveContains(word), "she recalls the earlier turn: \(recall.prefix(200))")
     }
 
+    /// LIVE, ARC brain: run with the Mac gateway STOPPED (host script) and the simulator's on-device model
+    /// unavailable, so a reply can only come from the ARC reasoning connection configured in Setup
+    /// ("Other AI provider"). Stella must keep her own identity and the conversation across turns.
+    /// LIVE setup: connects Stella's reasoning to an OpenAI-compatible endpoint through the real
+    /// "Other AI provider" screen. The URL and model come from TEST_RUNNER_NR_PROVIDER_URL / _MODEL;
+    /// the credential is never passed to the test: the host places it on the simulator pasteboard
+    /// beforehand and the in-app Paste control reads it. The pasteboard is overwritten right after.
+    func testConfigureCompatibleProviderLive() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["NR_PROVIDER_URL"], !url.isEmpty, let model = env["NR_PROVIDER_MODEL"], !model.isEmpty else {
+            throw XCTSkip("NR_PROVIDER_URL and NR_PROVIDER_MODEL are required")
+        }
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none"])
+        let network = app.switches["Allow network connections"]
+        XCTAssertTrue(network.waitForExistence(timeout: 50), "setup shows the network toggle")
+        for _ in 0..<3 where (network.value as? String) != "1" {
+            network.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            sleep(1)
+        }
+        guard let entry = setupEntry("Other AI provider") else { return XCTFail("setup offers Other AI provider") }
+        entry.tap()
+        // Credential first, while the pasteboard still holds what the host placed there.
+        let paste = app.buttons.matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 20), "the credential paste control is present")
+        paste.tap()
+        XCTAssertTrue(app.staticTexts["Credential entered"].waitForExistence(timeout: 10), "credential pasted (masked)")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for (text, field) in [(url, "HTTPS model server URL"), (model, "Model ID")] {
+            let button = app.buttons["Paste into \(field)"]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(field) paste control")
+            let value = app.staticTexts[text]
+            for _ in 0..<3 where !value.exists {
+                UIPasteboard.general.string = text
+                button.tap()
+                // Reading text another app placed on the pasteboard raises the system paste prompt.
+                let allow = springboard.buttons["Allow Paste"]
+                if allow.waitForExistence(timeout: 3) { allow.tap() }
+                _ = value.waitForExistence(timeout: 5)
+            }
+            XCTAssertTrue(value.exists, "\(field) filled")
+        }
+        UIPasteboard.general.string = ""
+        step("provider form filled (credential masked)")
+        app.buttons["Verify and save"].tap()
+        XCTAssertTrue(app.buttons["Forget connection"].waitForExistence(timeout: 180), "the provider verified and saved")
+        step("provider verified and saved")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Set up Stella"].waitForExistence(timeout: 10), "back on setup")
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue with' AND label CONTAINS %@", model)).firstMatch
+        if !use.waitForExistence(timeout: 10) { app.swipeDown(); _ = use.waitForExistence(timeout: 5) }
+        XCTAssertTrue(use.exists, "setup offers the connected provider model")
+        use.tap()
+        let consent = app.buttons["Use this model"].firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout: 10), "consent is asked before conversation text leaves the phone")
+        consent.tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella is ready on the connected provider")
+        step("Stella ready on the connected provider")
+    }
+
+    func testStellaReasonsThroughARCWithMacStoppedLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let word = "Orbit" + String(Int(Date().timeIntervalSince1970) % 10000)
+        let name = sendObjective("Who are you? Answer with your name in one short sentence.")
+        XCTAssertTrue(name.localizedCaseInsensitiveContains("Stella"), "she answers as Stella through ARC: \(name.prefix(200))")
+        XCTAssertFalse(name.localizedCaseInsensitiveContains("unreachable"), "ARC answered: \(name.prefix(200))")
+        _ = sendObjective("Please remember this for later in our chat: my code word is \(word).")
+        let recall = sendObjective("What code word did I just give you? Reply with only the word.")
+        XCTAssertTrue(recall.localizedCaseInsensitiveContains(word), "she recalls the earlier turn through ARC: \(recall.prefix(200))")
+    }
+
     /// LIVE network transition: the paired Mac's Tailscale HTTPS route is withdrawn mid-conversation and
     /// restored (a host script toggles `tailscale serve`, coordinated through handshake files). During the
     /// outage Stella must fail honestly or reach the Mac another authenticated way; once the route is back
