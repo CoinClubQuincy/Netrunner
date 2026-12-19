@@ -55,6 +55,30 @@ enum NRIntelligenceObjectStores {
         try await source(for: ref, root: root).read()
     }
 
+    /// Host-driven record of an operation this device ran (never an agent-proposed write): inserts the
+    /// record, or bumps its revision when the content changed, in THIS object's snapshot only. Returns
+    /// false when the stored record is already identical. A conflicting concurrent write is retried once
+    /// against the fresh snapshot; a second conflict throws.
+    @discardableResult
+    static func recordOperation(in ref: NRIntelligenceObjectRef, id: UUID, kind: NRIntelligenceKind,
+                                title: String, content: String, provenance: String, root: URL) async throws -> Bool {
+        let src = try source(for: ref, root: root)
+        for attempt in 0..<2 {
+            let current = try await src.read()
+            let old = current.records.first { $0.id == id }
+            if let old, old.kind == kind, old.title == title, old.content == content, old.provenance == provenance { return false }
+            let record = NRIntelligenceRecord(id: id, kind: old?.kind ?? kind, revision: (old?.revision ?? 0) + 1,
+                                              title: String(title.prefix(500)), content: String(content.prefix(100_000)),
+                                              related: [], provenance: String(provenance.prefix(2_000)))
+            do {
+                let next = try current.applying([record], expectedRevision: current.revision)
+                try await src.commit(next, replacing: current)
+                return true
+            } catch NRIntelligenceError.conflict where attempt == 0 { continue }
+        }
+        throw NRIntelligenceError.conflict
+    }
+
     // The integrated, authorized cross-object retrieval. Reads both isolated snapshots, performs the
     // grant-checked import (fail-closed; re-mints as inert knowledge; stamps provenance), and commits
     // the result into the TARGET via a conditional write. The source object is untouched. Returns the

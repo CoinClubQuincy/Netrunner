@@ -1246,6 +1246,7 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(reply.contains("Arc objective"), "Stella delegated to ARC: \(reply.prefix(300))")
         XCTAssertTrue(reply.contains(": failed"), "a declined approval ends the objective without execution: \(reply.prefix(400))")
         XCTAssertFalse(reply.contains("NetRunner receipt \(tag)\n") || reply.contains("Artifact receipt-"), "no artifact was produced")
+        XCTAssertTrue(reply.contains("Recorded in Intelligence Object"), "the failed operation was recorded in the active object: \(reply.suffix(300))")
         step("declined approval blocked execution")
     }
 
@@ -1259,6 +1260,7 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(reply.contains(": verified"), "ARC executed and verified the objective: \(reply.prefix(400))")
         XCTAssertTrue(reply.contains("Evidence"), "evidence returned: \(reply.prefix(600))")
         XCTAssertTrue(reply.contains("NetRunner receipt \(tag)"), "the artifact's content returned to Stella: \(reply.prefix(800))")
+        XCTAssertTrue(reply.contains("Recorded in Intelligence Object"), "the operation was recorded in the active object: \(reply.suffix(300))")
         step("approved objective verified on ARC")
     }
 

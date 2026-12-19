@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 import SwiftUI
@@ -63,6 +64,9 @@ enum ArcBridge {
     /// Recent objectives (id -> authorized max effect), so a later status check can answer an approval
     /// under the same R4 ceiling. Ids and effects only; never a credential.
     static let objectivesKey = "netrunner.arc.objectives"
+    /// Objective id -> the Intelligence Object that was active when this device submitted it; the
+    /// terminal result is recorded there (not wherever the owner happens to be when it finishes).
+    static let objectiveObjectsKey = "netrunner.arc.objectiveObjects"
     // IDs here are protocol capabilities, not Arc implementations.
     static let observations = [
         ("system.status", "Arc system status"),
@@ -222,10 +226,11 @@ enum ArcBridge {
     static func delegateObjective(_ spec: NetRunnerAIP.ObjectiveSpec) async throws -> String {
         let (client, manifest) = try await aipConnection()
         guard case .success(let request) = NetRunnerAIP.build(spec) else { throw ArcBridgeError.invalidResponse }
+        let object = try? await NRIntelligenceObjectCatalogStore.shared.load().activeID
         try await NetRunnerJournal.shared.record("arc:objective", outcome: "requested", receipt: request.clientRequestID)
         let (_, submitted) = try await client.submit(request, to: manifest)
         guard let id = submitted["id"] as? String, validObjectiveID(id) else { throw ArcBridgeError.invalidResponse }
-        remember(id, maxEffect: request.maxEffect)
+        remember(id, maxEffect: request.maxEffect, object: object)
         try await NetRunnerJournal.shared.record("arc:objective", outcome: "submitted", receipt: id)
         let latest = try await client.follow(id, maxEffect: request.maxEffect, authorize: ownerApproval,
                                              manifest: manifest, maxWait: 90)
@@ -306,12 +311,49 @@ enum ArcBridge {
         UserDefaults.standard.dictionary(forKey: objectivesKey) as? [String: String] ?? [:]
     }
 
-    private static func remember(_ id: String, maxEffect: NetRunnerAIP.Effect) {
+    private static func remember(_ id: String, maxEffect: NetRunnerAIP.Effect, object: UUID?) {
         var known = rememberedObjectives()
-        if known.count >= 50, let drop = known.keys.sorted().first { known.removeValue(forKey: drop) }
+        var objects = UserDefaults.standard.dictionary(forKey: objectiveObjectsKey) as? [String: String] ?? [:]
+        if known.count >= 50, let drop = known.keys.sorted().first {
+            known.removeValue(forKey: drop)
+            objects.removeValue(forKey: drop)
+        }
         known[id] = maxEffect.rawValue
+        if let object { objects[id] = object.uuidString } else { objects.removeValue(forKey: id) }
         UserDefaults.standard.set(known, forKey: objectivesKey)
+        UserDefaults.standard.set(objects, forKey: objectiveObjectsKey)
         UserDefaults.standard.set(id, forKey: objectivesKey + ".last")
+    }
+
+    /// Stable Intelligence Object record id for an Arc objective, so a re-read updates one record.
+    static func operationRecordID(_ objectiveID: String) -> UUID {
+        var b = Array(SHA256.hash(data: Data(("netrunner.arc.objective:" + objectiveID).utf8)).prefix(16))
+        b[6] = (b[6] & 0x0F) | 0x50   // version 5-style (name-based)
+        b[8] = (b[8] & 0x3F) | 0x80   // RFC 4122 variant
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
+    /// Records a terminal objective this device submitted in the Intelligence Object that was active at
+    /// submission. Objectives from elsewhere, or whose object is gone or archived, are not recorded
+    /// anywhere else; the report says so. Returns the line for Stella's report.
+    private static func recordInObject(_ id: String, state: String, title: String?, lines: [String]) async -> String {
+        let objects = UserDefaults.standard.dictionary(forKey: objectiveObjectsKey) as? [String: String] ?? [:]
+        guard let raw = objects[id], let objectID = UUID(uuidString: raw) else {
+            return "Not recorded in an Intelligence Object: this device did not submit objective \(id)."
+        }
+        do {
+            guard let ref = try await NRIntelligenceObjectCatalogStore.shared.load().object(objectID), !ref.archived else {
+                return "Not recorded: the Intelligence Object active when \(id) was submitted is no longer available."
+            }
+            try await NRIntelligenceObjectStores.recordOperation(
+                in: ref, id: operationRecordID(id), kind: .objective,
+                title: "Arc objective \(title ?? id): \(state)", content: lines.joined(separator: "\n"),
+                provenance: "arc-aip objective \(id); terminal state, evidence and artifacts read back by this device",
+                root: try NRIntelligenceObjectStores.defaultRoot())
+            return "Recorded in Intelligence Object \(ref.name)."
+        } catch {
+            return "Not recorded in an Intelligence Object (the local write failed)."
+        }
     }
 
     private static func report(_ o: [String: Any], client: NetRunnerAIPClient, manifest: AIPManifest) async throws -> String {
@@ -335,6 +377,7 @@ enum ArcBridge {
                     budget -= text.utf8.count
                 }
             }
+            lines.append(await recordInObject(id, state: state, title: o["title"] as? String, lines: lines))
         } else {
             lines.append("Still in progress on Arc; it continues while this device is away. Ask to check Arc objective \(id) for the result.")
         }
