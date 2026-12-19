@@ -31,23 +31,27 @@ PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NetRunner — private updates</title>
 <style>
+  /* NetRunner design tokens (UI/Theme.swift): bg #08090B, elevated #111216, border #292B31,
+     text #EEEEEF / #A0A2AB, brand accent #F34B65, cyan #2BD9E8, monospaced metadata. */
   :root {{ color-scheme: dark; }}
-  body {{ font: 16px/1.5 -apple-system, system-ui, sans-serif; margin: 0; background: #0b0f14; color: #e6edf3; }}
-  header {{ padding: 24px 20px 8px; }}
-  h1 {{ font-size: 20px; margin: 0 0 4px; }}
-  .sub {{ color: #8b98a5; font-size: 13px; }}
+  body {{ font: 16px/1.5 -apple-system, system-ui, sans-serif; margin: 0; background: #08090B; color: #EEEEEF; }}
+  header {{ padding: 24px 20px 8px; border-bottom: 1px solid #1C1E23; }}
+  h1 {{ font-size: 20px; margin: 0 0 4px; letter-spacing: 0.02em; }}
+  h1 .brand {{ color: #F34B65; }}
+  .sub {{ color: #A0A2AB; font-size: 13px; }}
   ul {{ list-style: none; margin: 0; padding: 12px; }}
-  li {{ background: #151b23; border: 1px solid #222c38; border-radius: 12px; padding: 16px; margin: 10px 0; }}
+  li {{ background: #111216; border: 1px solid #292B31; border-radius: 12px; padding: 16px; margin: 10px 0; }}
   .row {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; }}
   .ver {{ font-weight: 600; }}
-  .meta {{ color: #8b98a5; font-size: 12px; margin-top: 6px; word-break: break-all; }}
-  a.install {{ background: #2563eb; color: #fff; text-decoration: none; padding: 10px 16px; border-radius: 10px; white-space: nowrap; }}
-  footer {{ color: #5b6673; font-size: 12px; padding: 16px 20px 32px; }}
+  .meta {{ color: #A0A2AB; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 6px; word-break: break-all; }}
+  a.install {{ background: #F34B65; color: #08090B; font-weight: 600; text-decoration: none; padding: 10px 16px; border-radius: 10px; white-space: nowrap; }}
+  a.install:focus-visible {{ outline: 2px solid #2BD9E8; outline-offset: 2px; }}
+  footer {{ color: #A0A2AB; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 16px 20px 32px; }}
 </style>
 </head>
 <body>
 <header>
-  <h1>NetRunner — private updates</h1>
+  <h1><span class="brand">NetRunner</span> — private updates</h1>
   <div class="sub">Tailnet-only · tap Install, then approve the install on the Duo</div>
 </header>
 <ul>

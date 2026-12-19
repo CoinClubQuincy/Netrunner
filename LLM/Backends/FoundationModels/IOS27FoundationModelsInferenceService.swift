@@ -685,12 +685,12 @@ private struct PhoneClawFoundationModelsTool: Tool, @unchecked Sendable {
             "success": true,
             "tool": toolName,
             "phoneclaw_external_execution": true,
-            "summary": "Tool request captured. PhoneClaw will execute it through the app ToolChain."
+            "summary": "Tool request captured. NetRunner will execute it through the app ToolChain."
         ]
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else {
-            return "Tool request captured. PhoneClaw will execute it through the app ToolChain."
+            return "Tool request captured. NetRunner will execute it through the app ToolChain."
         }
         return json
     }

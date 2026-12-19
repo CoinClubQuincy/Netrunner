@@ -48,7 +48,7 @@ enum RemindersTools {
 
     private static func newReminderListTitle() -> String {
         let prefersChinese = LanguageService.shared.current.isChinese
-        return prefersChinese ? "PhoneClaw 提醒事项" : "PhoneClaw Reminders"
+        return prefersChinese ? "NetRunner 提醒事项" : "NetRunner Reminders"
     }
 
     private static func reminderCalendarCreationSources() -> [EKSource] {

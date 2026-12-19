@@ -14,8 +14,8 @@ struct PhoneClawLiveLandLauncherWidget: Widget {
             PhoneClawLiveLandLauncherView(entry: entry)
                 .widgetURL(phoneClawLiveLandLaunchURL)
         }
-        .configurationDisplayName("LiveLand")
-        .description("Open PhoneClaw and start LiveLand microphone listening.")
+        .configurationDisplayName("Stella LIVE")
+        .description("Open NetRunner and start a LIVE voice conversation with Stella.")
         .supportedFamilies([
             .systemSmall,
             .accessoryCircular,
@@ -160,8 +160,8 @@ private struct PhoneClawLiveLandLauncherView: View {
         launcherFill
             .containerBackground(.clear, for: .widget)
             .accessibilityElement()
-            .accessibilityLabel(Text("PhoneClaw LiveLand"))
-            .accessibilityHint(Text("点按监听"))
+            .accessibilityLabel(Text("Stella LIVE"))
+            .accessibilityHint(Text("Opens NetRunner and starts listening"))
     }
 
     @ViewBuilder
@@ -192,10 +192,10 @@ private struct PhoneClawLiveLandLauncherView: View {
                 .frame(width: 22)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("PhoneClaw LiveLand")
+                Text("Stella LIVE")
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
-                Text("点按监听")
+                Text("Tap to talk")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -206,7 +206,7 @@ private struct PhoneClawLiveLandLauncherView: View {
     }
 
     private var inlineLauncher: some View {
-        Label("LiveLand", systemImage: "waveform")
+        Label("Stella LIVE", systemImage: "waveform")
     }
 }
 
@@ -215,11 +215,11 @@ struct PhoneClawLiveLandControlWidget: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "PhoneClawLiveLandControlWidget") {
             ControlWidgetButton(action: OpenURLIntent(phoneClawLiveLandLaunchURL)) {
-                Label("LiveLand", systemImage: "waveform")
+                Label("Stella LIVE", systemImage: "waveform")
             }
             .tint(.orange)
         }
-        .displayName("LiveLand")
-        .description("Open PhoneClaw and start LiveLand microphone listening.")
+        .displayName("Stella LIVE")
+        .description("Open NetRunner and start a LIVE voice conversation with Stella.")
     }
 }

@@ -990,8 +990,8 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(widget.contains("PhoneClawLiveLandLauncherWidget()"))
         XCTAssertTrue(widget.contains("kind: \"PhoneClawLiveLandLauncherWidget\""))
         XCTAssertTrue(widget.contains(".widgetURL(phoneClawLiveLandLaunchURL)"))
-        XCTAssertTrue(widget.contains(".configurationDisplayName(\"LiveLand\")"))
-        XCTAssertTrue(widget.contains(".description(\"Open PhoneClaw and start LiveLand microphone listening.\")"))
+        XCTAssertTrue(widget.contains(".configurationDisplayName(\"Stella LIVE\")"))
+        XCTAssertTrue(widget.contains(".description(\"Open NetRunner and start a LIVE voice conversation with Stella.\")"))
         XCTAssertTrue(widget.contains(".supportedFamilies(["))
         XCTAssertTrue(widget.contains(".systemSmall"))
         XCTAssertTrue(widget.contains(".accessoryCircular"))
@@ -1014,13 +1014,13 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(widget.contains("private struct LiveLandListeningBars: View"))
         XCTAssertTrue(widget.contains("LiveLandLauncherMark(size: 26, style: .pill)"))
         XCTAssertTrue(widget.contains("LiveLandLauncherMark(size: 20, style: .barsOnly)"))
-        XCTAssertTrue(widget.contains("Text(\"LiveLand\")"))
-        XCTAssertTrue(widget.contains("Text(\"PhoneClaw LiveLand\")"))
-        XCTAssertTrue(widget.contains("Label(\"LiveLand\", systemImage: \"waveform\")"))
+        XCTAssertTrue(widget.contains("Text(\"Stella LIVE\")"))
+        XCTAssertFalse(widget.contains("Open PhoneClaw") || widget.contains("\"PhoneClaw LiveLand\""), "no obsolete branding on the widget")
+        XCTAssertTrue(widget.contains("Label(\"Stella LIVE\", systemImage: \"waveform\")"))
         XCTAssertFalse(widget.contains("systemImage: \"sparkles\""))
         XCTAssertFalse(widget.contains("Text(\"LIVE\")"))
         XCTAssertFalse(widget.contains("Label(\"PhoneClaw LIVE\", systemImage: \"waveform\")"))
-        XCTAssertTrue(infoPlist.contains("<string>LiveLand</string>"))
+        XCTAssertTrue(infoPlist.contains("<string>NetRunner</string>"))
     }
 
     func testLiveLandLauncherAndAppIconAssetsArePackagedForSystemSurfaces() throws {
@@ -1053,10 +1053,10 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(widget.contains("struct PhoneClawLiveLandControlWidget: ControlWidget"))
         XCTAssertTrue(widget.contains("StaticControlConfiguration(kind: \"PhoneClawLiveLandControlWidget\")"))
         XCTAssertTrue(widget.contains("ControlWidgetButton(action: OpenURLIntent(phoneClawLiveLandLaunchURL))"))
-        XCTAssertTrue(widget.contains("Label(\"LiveLand\", systemImage: \"waveform\")"))
+        XCTAssertTrue(widget.contains("Label(\"Stella LIVE\", systemImage: \"waveform\")"))
         XCTAssertFalse(widget.contains("systemImage: \"sparkles\""))
-        XCTAssertTrue(widget.contains(".displayName(\"LiveLand\")"))
-        XCTAssertTrue(widget.contains(".description(\"Open PhoneClaw and start LiveLand microphone listening.\")"))
+        XCTAssertTrue(widget.contains(".displayName(\"Stella LIVE\")"))
+        XCTAssertTrue(widget.contains(".description(\"Open NetRunner and start a LIVE voice conversation with Stella.\")"))
     }
 
     func testLiveDynamicIslandSeparatesVoiceAndThinkingGlyphs() throws {

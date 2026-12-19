@@ -319,7 +319,7 @@ private enum IOS27FoundationSkillRouterRuntime {
 
         let root = DynamicGenerationSchema(
             name: "PhoneClawSkillRoute",
-            description: "A PhoneClaw skill routing decision.",
+            description: "A NetRunner skill routing decision.",
             properties: [
                 DynamicGenerationSchema.Property(
                     name: "action",

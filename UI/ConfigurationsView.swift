@@ -1792,9 +1792,9 @@ private struct PrivacyPolicyView: View {
             (
                 tr("本地优先", "Local-first", "ローカル優先"),
                 tr(
-                    "PhoneClaw 的聊天、图片理解、语音和工具执行默认在设备本地处理。聊天内容、图片和个人数据不会上传到 PhoneClaw 服务器。",
-                    "PhoneClaw processes chat, image understanding, voice, and tool execution locally by default. Chat content, images, and personal data are not uploaded to PhoneClaw servers.",
-                    "PhoneClaw のチャット、画像理解、音声、ツール実行は既定で端末内で処理されます。チャット内容・画像・個人データが PhoneClaw のサーバーにアップロードされることはありません。"
+                    "NetRunner 的聊天、图片理解、语音和工具执行默认在设备本地处理。聊天内容、图片和个人数据不会上传到 NetRunner 服务器。",
+                    "NetRunner processes chat, image understanding, voice, and tool execution locally by default. Chat content, images, and personal data are not uploaded to NetRunner servers.",
+                    "NetRunner のチャット、画像理解、音声、ツール実行は既定で端末内で処理されます。チャット内容・画像・個人データが NetRunner のサーバーにアップロードされることはありません。"
                 )
             ),
             (
@@ -1816,9 +1816,9 @@ private struct PrivacyPolicyView: View {
             (
                 tr("跟踪", "Tracking", "トラッキング"),
                 tr(
-                    "PhoneClaw 不使用 App Tracking Transparency 跟踪你, 不将数据用于跨 App 或网站追踪。",
-                    "PhoneClaw does not use App Tracking Transparency tracking and does not use your data to track you across apps or websites.",
-                    "PhoneClaw は App Tracking Transparency によるトラッキングを使用せず、アプリやサイトをまたいであなたを追跡するためにデータを利用することはありません。"
+                    "NetRunner 不使用 App Tracking Transparency 跟踪你, 不将数据用于跨 App 或网站追踪。",
+                    "NetRunner does not use App Tracking Transparency tracking and does not use your data to track you across apps or websites.",
+                    "NetRunner は App Tracking Transparency によるトラッキングを使用せず、アプリやサイトをまたいであなたを追跡するためにデータを利用することはありません。"
                 )
             )
         ]
@@ -1873,9 +1873,9 @@ private struct PrivacyPolicyView: View {
                             .padding(.top, 30)
 
                         Text(tr(
-                            "这份说明概述 PhoneClaw 如何在设备本地处理数据, 以及何时访问系统权限。",
-                            "This summary explains how PhoneClaw handles data locally on device and when it accesses system permissions.",
-                            "この説明では、PhoneClaw が端末内でデータをどのように処理し、いつシステム権限にアクセスするかを概説します。"
+                            "这份说明概述 NetRunner 如何在设备本地处理数据, 以及何时访问系统权限。",
+                            "This summary explains how NetRunner handles data locally on device and when it accesses system permissions.",
+                            "この説明では、NetRunner が端末内でデータをどのように処理し、いつシステム権限にアクセスするかを概説します。"
                         ))
                         .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(SettingsStyle.secondary)

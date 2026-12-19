@@ -647,7 +647,7 @@ private struct LiveMinimalActivityCard: View {
                 HStack(alignment: .center, spacing: 12) {
                     LiveIslandCoreVisual(presentation: presentation, diameter: 34)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("LiveLand")
+                        Text("Stella")
                             .font(.system(size: 16, weight: .semibold, design: .default))
                             .foregroundStyle(LiveTheme.primaryText)
                             .lineLimit(1)
