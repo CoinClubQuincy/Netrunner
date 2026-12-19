@@ -396,17 +396,33 @@ final class MacGateway {
 
     // MARK: - Sealed (HPKE) transport — pillar 5
 
-    private func sealedService() -> SealedChannelService {
+    /// Serializes the identity load. Kept apart from `lock`: reading the key can wait on a macOS
+    /// Keychain prompt, and nothing else in the gateway may stall behind it.
+    private let identityLock = NSLock()
+
+    /// Throws while the Mac identity key cannot be read; nothing is cached, so the next request tries again.
+    private func sealedService() throws -> SealedChannelService {
+        lock.lock()
+        if let s = _sealed { lock.unlock(); return s }
+        lock.unlock()
+        identityLock.lock(); defer { identityLock.unlock() }
+        lock.lock()
+        if let s = _sealed { lock.unlock(); return s }
+        lock.unlock()
+        let macKey = try MacIdentityKey.load(macID: macID)
         lock.lock(); defer { lock.unlock() }
-        if let s = _sealed { return s }
         let cap = onPairRequest
         let approve: (@Sendable (String, String) async -> Bool)? = cap.map { cb in
             { @Sendable name, code in await cb("\(name) — pairing code \(code)") }
         }
         let s = SealedChannelService(macID: macID, providers: providers,
-                                     defaultProviderID: defaultProviderID, approve: approve)
+                                     defaultProviderID: defaultProviderID, macKey: macKey, approve: approve)
         _sealed = s
         return s
+    }
+
+    private func identityUnavailable(_ conn: NWConnection) {
+        sendStatus(conn, 503, "Mac identity key unavailable")
     }
 
     private func handlePairStart(_ req: GatewayHTTPRequest, _ conn: NWConnection) async {
@@ -416,7 +432,7 @@ final class MacGateway {
               let commitment = obj["commitment"] as? String, !commitment.isEmpty else {
             sendStatus(conn, 400, "Missing name or commitment"); return
         }
-        let svc = sealedService()
+        guard let svc = try? sealedService() else { identityUnavailable(conn); return }
         let (pairingID, macNonce) = svc.startPairing(name: name, commitment: commitment)
         sendJSON(conn, 200, gatewayJSONString([
             "pairing_id": pairingID, "mac_id": macID,
@@ -432,8 +448,9 @@ final class MacGateway {
               let deviceNonce = obj["device_nonce"] as? String else {
             sendStatus(conn, 400, "Missing pairing fields"); return
         }
+        guard let svc = try? sealedService() else { identityUnavailable(conn); return }
         do {
-            let (deviceID, expiresAt) = try await sealedService().finishPairing(
+            let (deviceID, expiresAt) = try await svc.finishPairing(
                 pairingID: pairingID, devicePublicKeyB64: deviceKey, deviceNonceB64: deviceNonce)
             onPairedChanged?()
             sendJSON(conn, 200, gatewayJSONString(["device_id": deviceID, "expires_at": expiresAt.timeIntervalSince1970]))
@@ -452,7 +469,7 @@ final class MacGateway {
         guard let deviceID = req.headers["x-netrunner-device"], !deviceID.isEmpty else {
             sendStatus(conn, 401, "Unknown device"); return
         }
-        let svc = sealedService()
+        guard let svc = try? sealedService() else { identityUnavailable(conn); return }
         let opened: GatewayChannel.Opened
         let record: SealedDeviceRecord
         do {

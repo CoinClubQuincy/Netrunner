@@ -88,18 +88,31 @@ final class SealedDeviceStore: @unchecked Sendable {
 enum MacIdentityKey {
     private static let service = "ai.phoneclaw.gateway.macIdentity"
 
-    /// Load the Mac's long-term P-256 key-agreement private key, creating and persisting one on
-    /// first use. Held by the NetRunner Key Service (Secure Enclave-sealed where available).
-    static func loadOrCreate(macID: String) -> P256.KeyAgreement.PrivateKey {
+    enum LoadError: Error, Equatable {
+        /// An identity exists but could not be read (Keychain prompt declined or timed out, Keychain
+        /// locked, sealing key unavailable) or decoded. Never replaced: a new key would silently
+        /// break every pairing. The request fails and the next one tries again.
+        case unavailable
+        /// A first identity could not be stored, so it is not used.
+        case notStored
+    }
+
+    /// Load the Mac's long-term P-256 key-agreement private key. A key is created and persisted only
+    /// when none exists at all. Held by the NetRunner Key Service (Secure Enclave-sealed where available).
+    static func load(macID: String, keys: NetRunnerKeyService = .shared) throws -> P256.KeyAgreement.PrivateKey {
         let slot = NetRunnerKeySlot(service: service, account: macID, access: .afterFirstUnlock)
-        if let b64 = (try? NetRunnerKeyService.shared.revealString(slot, actor: "gateway.identity")) ?? nil,
-           let raw = Data(base64Encoded: b64),
-           let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) {
+        let stored: String?
+        do { stored = try keys.revealString(slot, actor: "gateway.identity") } catch { throw LoadError.unavailable }
+        if let stored {
+            guard let raw = Data(base64Encoded: stored),
+                  let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) else { throw LoadError.unavailable }
             return key
         }
+        guard !keys.contains(slot) else { throw LoadError.unavailable }
         let key = P256.KeyAgreement.PrivateKey()
-        _ = try? NetRunnerKeyService.shared.store(key.rawRepresentation.base64EncodedString(),
-                                                  in: slot, actor: "gateway.identity")
+        do {
+            try keys.store(key.rawRepresentation.base64EncodedString(), in: slot, actor: "gateway.identity")
+        } catch { throw LoadError.notStored }
         return key
     }
 }
@@ -160,7 +173,7 @@ final class SealedChannelService: @unchecked Sendable {
     init(macID: String,
          providers: [GatewayProvider],
          defaultProviderID: String,
-         macKey: P256.KeyAgreement.PrivateKey? = nil,
+         macKey: P256.KeyAgreement.PrivateKey,
          store: SealedDeviceStore? = nil,
          approve: (@Sendable (_ name: String, _ code: String) async -> Bool)? = nil,
          unlockBlobStore: UnlockBlobStore? = nil,
@@ -174,7 +187,7 @@ final class SealedChannelService: @unchecked Sendable {
         self.macID = macID
         self.providers = providers
         self.defaultProviderID = defaultProviderID
-        self.macKey = macKey ?? MacIdentityKey.loadOrCreate(macID: macID)
+        self.macKey = macKey
         self.store = store ?? SealedDeviceStore(macID: macID)
         self.approve = approve
         self.unlockBlobStore = unlockBlobStore ?? KeychainUnlockBlobStore(macID: macID)
