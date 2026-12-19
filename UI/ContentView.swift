@@ -127,6 +127,8 @@ struct ContentView: View {
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
+    /// The owner's last message was spoken: a run's verified final report is then read aloud too.
+    @State private var lastSendSpoken = false
     @State private var goldenLaunchRan = false
     /// 语音模型未就绪时弹的应用内提示, 引导用户去配置页下载 LIVE 语音模型。
     @State private var showVoiceModelPrompt = false
@@ -373,6 +375,13 @@ struct ContentView: View {
         .onChange(of: engine.isProcessing) { _, processing in
             refreshDisplayItems()
             if !processing { feedReplySpeaker(final: true) }
+        }
+        // A Cyberdeck run's final, verified outcome (accepted / blocked / needs you) is spoken
+        // when the objective was spoken; a typed objective gets the written line only.
+        .onReceive(NotificationCenter.default.publisher(for: .nrRunReport)) { note in
+            guard lastSendSpoken, note.userInfo?["final"] as? Bool == true, !isTapRecording,
+                  let text = note.userInfo?["text"] as? String else { return }
+            replySpeaker.announce(text)
         }
         .onChange(of: isInputFocused) { _, focused in
             if focused {
@@ -2292,7 +2301,7 @@ struct ContentView: View {
         }
 
         let text = inputText
-        if let spoken = voiceDraftText, spoken == text { replySpeaker.arm() } else { replySpeaker.interrupt() }
+        if let spoken = voiceDraftText, spoken == text { replySpeaker.arm(); lastSendSpoken = true } else { replySpeaker.interrupt(); lastSendSpoken = false }
         voiceDraftText = nil
         briefingDismissed = true
         let images = selectedImages

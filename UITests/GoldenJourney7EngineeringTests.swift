@@ -1105,6 +1105,16 @@ final class NRSmokeJourneyTests: NRJourney {
         log.append("final run status: \(status.exists ? status.label : "none")")
         XCTAssertTrue(status.exists && status.label.hasPrefix("Accepted"), "the run is Accepted after independent evaluation: \(status.exists ? status.label : "none")")
         step("run accepted")
+        // Stella reports the verified outcome in her conversation (spoken too when the objective was
+        // spoken; this objective is typed, so the written line is what the simulator can check).
+        let nav = app.buttons["Open navigation"].firstMatch
+        XCTAssertTrue(nav.waitForExistence(timeout: 10)); nav.tap()
+        let stella = app.buttons["drawer.Stella"]
+        XCTAssertTrue(stella.waitForExistence(timeout: 5)); stella.tap()
+        let report = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'accepted'", title)).firstMatch
+        XCTAssertTrue(report.waitForExistence(timeout: 20), "Stella reports the accepted run")
+        log.append("Stella reported: \(report.exists ? report.label : "none")")
+        step("Stella reported the result")
     }
 
     /// LIVE persistence: after testStellaRepliesViaPairedMacLive, a plain relaunch (no setup flags, no

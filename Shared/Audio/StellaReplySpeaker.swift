@@ -67,6 +67,16 @@ final class StellaReplySpeaker: NSObject, ObservableObject, AVSpeechSynthesizerD
         speaking = false
     }
 
+    /// A verified outcome that arrives after Stella's reply (a Cyberdeck run's final report).
+    /// ContentView calls this only when the owner gave the objective by voice and is not
+    /// talking now, so a spoken objective gets a spoken result.
+    func announce(_ text: String) {
+        let clean = Self.speakable(text)
+        guard !clean.isEmpty else { return }
+        NRPerf.mark("tts.announce", "chars=\(clean.count)")
+        say(clean)
+    }
+
     private func say(_ text: String) {
         let u = AVSpeechUtterance(string: text)
         u.voice = Self.voice
