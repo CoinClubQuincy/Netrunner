@@ -1040,6 +1040,18 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(reply.localizedCaseInsensitiveContains("bureauify"), "Stella names the primary object: \(reply.prefix(200))")
     }
 
+    /// LIVE data boundary: with a remote brain (the paired Mac) the Intelligence Object snapshot is
+    /// never searched, so its records cannot flow off the phone; retrieval runs only in isolated
+    /// local mode (covered on-device by testMultipleIntelligenceObjects).
+    func testStellaIntelligenceRetrievalStaysLocalViaMacLive() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        let reply = sendObjective("Search my intelligence snapshot for contracting officer.")
+        log.append("retrieval reply: \(reply.prefix(600))")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("Stella Knowledge"), "Stella used her knowledge tool: \(reply.prefix(300))")
+        XCTAssertTrue(reply.localizedCaseInsensitiveContains("isolated local mode"),
+                      "snapshot search refused while a remote brain is active: \(reply.prefix(300))")
+    }
+
     /// LIVE: switching the speaking construct through Stella's own tool (persona), then back.
     /// Switching never authorizes an external action; the construct still discloses as an AI.
     func testStellaPersonaSwitchViaMacLive() throws {
