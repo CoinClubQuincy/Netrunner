@@ -93,7 +93,7 @@ Owner directive: NetRunner and ARC are independent, AI-agnostic products that wo
 - `python3 Scripts/netrunner_preflight.py --swift-tests`: all standalone suites, Authority 70 checks, graph executor 44 checks
 - `cd Tests && swift test`: 117 core tests (needs DEVELOPER_DIR=Xcode)
 - `cd MacGateway && swift test`: 16 tests (+ `NETRUNNER_LIVE_CLAUDE=1` live session; `NETRUNNER_LIVE_GATEWAY=1 NETRUNNER_PHASE=1|2 NETRUNNER_EVIDENCE_DIR=…` live interrupt/resume against the installed gateway)
-- Simulator build: `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -destination 'platform=iOS Simulator,...'`
+- Simulator build: `xcodebuild -workspace NetRunner.xcworkspace -scheme NetRunner -destination 'platform=iOS Simulator,...'`
 
 ## Environment notes
 - Metal toolchain after reboot: mount the MobileAsset dmg read-only as user and point `~/Library/Developer/Toolchains/Metal.xctoolchain` at it (no sudo needed).

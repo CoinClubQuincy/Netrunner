@@ -1,4 +1,8 @@
 platform :ios, '17.0'
+# The workspace keeps the product's name; the Xcode project and target keep their original names
+# so bundle identifiers, signing and keychain access stay continuous across installs.
+workspace 'NetRunner'
+project 'PhoneClaw'
 
 target 'PhoneClaw' do
   # YAML 解析（SkillLoader 用于解析 SKILL.md frontmatter）

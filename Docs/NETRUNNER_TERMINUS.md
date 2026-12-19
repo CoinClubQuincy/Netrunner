@@ -16,7 +16,7 @@ Added to `PhoneClaw.xcodeproj` (branch `feature/stella-reach-20261215`):
 | swift-nio-ssh (fork, see below) | 0.3.8 / `053c2aaa` | `NIOSSH` (host-key types, delegate) |
 | swift-crypto | 3.15.1 | `Crypto` (ed25519/RSA key types Citadel expects) |
 
-All pins are locked in the committed `PhoneClaw.xcworkspace/.../Package.resolved`.
+All pins are locked in the committed `NetRunner.xcworkspace/.../Package.resolved`.
 
 ## Supply-chain audit (swift-nio-ssh fork)
 

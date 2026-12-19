@@ -17,7 +17,7 @@ git clone https://github.com/CoinClubQuincy/Netrunner.git
 cd Netrunner
 git lfs pull
 pod install --deployment
-open PhoneClaw.xcworkspace
+open NetRunner.xcworkspace
 ```
 
 Build for a physical iPhone. Some bundled frameworks (`piper_plus`, `sherpa-onnx`, `onnxruntime`) ship only an `ios-arm64` device slice, so a full simulator link is not a supported destination. The unsigned build that CI runs is `python3 Scripts/netrunner_preflight.py --xcode-build`.

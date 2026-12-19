@@ -137,7 +137,7 @@ git clone https://github.com/CoinClubQuincy/Netrunner.git
 cd Netrunner
 git lfs pull
 pod install --deployment
-open PhoneClaw.xcworkspace
+open NetRunner.xcworkspace
 ```
 
 The Xcode workspace, scheme and target still carry the upstream name **PhoneClaw**; the app's display name is **NetRunner**. Always open the `.xcworkspace`.

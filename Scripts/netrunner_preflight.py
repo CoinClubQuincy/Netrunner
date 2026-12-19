@@ -553,11 +553,11 @@ def main():
         if sys.platform != "darwin" or not shutil.which("xcodebuild"):
             print("Xcode is required on macOS.")
             return 2
-        workspace = root / "PhoneClaw.xcworkspace"
+        workspace = root / "NetRunner.xcworkspace"
         if not workspace.exists():
             print("Run pod install first, following upstream build instructions.")
             return 2
-        cmd = ["xcodebuild", "-workspace", str(workspace), "-scheme", "PhoneClaw",
+        cmd = ["xcodebuild", "-workspace", str(workspace), "-scheme", "NetRunner",
                "-configuration", "Debug", "-destination", "generic/platform=iOS",
                "CODE_SIGNING_ALLOWED=NO", "build"]
         return subprocess.run(cmd, cwd=root).returncode

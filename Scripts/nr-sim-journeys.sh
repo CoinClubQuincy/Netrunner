@@ -21,7 +21,7 @@ xcrun simctl privacy $UDID grant speech-recognition $BUNDLE 2>/dev/null
 
 echo "build-for-testing…"
 # (incremental; disk is tight, so module caches are not kept between runs)
-xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
+xcodebuild -workspace $ROOT/NetRunner.xcworkspace -scheme NetRunner -configuration Debug \
   -destination "id=$UDID" -derivedDataPath $DD COMPILER_INDEX_STORE_ENABLE=NO build-for-testing > $OUT/build.log 2>&1 \
   || { echo "BUILD FAILED"; grep -E "error:" $OUT/build.log | head; exit 1; }
 APP=$DD/Build/Products/Debug-iphonesimulator/PhoneClaw.app
@@ -61,7 +61,7 @@ echo "running journeys…"
 # J7 works in a disposable package on this Mac; the UI test learns its path from here.
 J7ROOT=${NR_J7_ROOT:-$HOME/code/netrunner-sandbox/j7-tasklib}
 export TEST_RUNNER_NR_J7_ROOT=$J7ROOT
-xcodebuild -workspace $ROOT/PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
+xcodebuild -workspace $ROOT/NetRunner.xcworkspace -scheme NetRunner -configuration Debug \
   -destination "id=$UDID" -derivedDataPath $DD -resultBundlePath $OUT/result.xcresult \
   test-without-building ${ONLY[@]} > $OUT/test.log 2>&1
 STATUS=$?

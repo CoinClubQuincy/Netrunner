@@ -51,7 +51,7 @@ Legend: **[SIM ✓]** proven in simulator · **[HW]** needs the physical device 
 - [ ] **Verify an actual install + launch on the Duo over cellular** (not just Wi-Fi/Tailscale on LAN).
 
 ## How to run the device acceptances
-1. `xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Release -destination "platform=iOS,id=<DUO_UDID>" archive`
+1. `xcodebuild -workspace NetRunner.xcworkspace -scheme NetRunner -configuration Release -destination "platform=iOS,id=<DUO_UDID>" archive`
 2. Export with the Ad Hoc profile; install to the Duo (reuse artifacts per device-install notes).
 3. Walk sections 1–6 on the device, recording pass/fail + evidence (screen capture / console) per line.
 4. Section 7 only after the OTA go-ahead.
