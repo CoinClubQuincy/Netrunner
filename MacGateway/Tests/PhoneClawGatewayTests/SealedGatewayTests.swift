@@ -23,7 +23,7 @@ private struct FakeProvider: GatewayProvider {
 final class SealedGatewayTests: XCTestCase {
     private let macID = "test-mac"
 
-    private func makeService(approve: (@Sendable (String, String) async -> Bool)? = nil) -> (SealedChannelService, P256.KeyAgreement.PrivateKey) {
+    private func makeService(approve: (@Sendable (String, String) async -> Bool)? = { _, _ in true }) -> (SealedChannelService, P256.KeyAgreement.PrivateKey) {
         let macKey = P256.KeyAgreement.PrivateKey()
         let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "sealed-\(UUID().uuidString)")!)
         let svc = SealedChannelService(macID: macID, providers: [FakeProvider(id: "fake")],
@@ -130,6 +130,17 @@ final class SealedGatewayTests: XCTestCase {
 
     /// An "Allow" given after the pairing window closed (the phone already gave up) is refused and
     /// stores no device key — no orphan trusted keys from stale dialogs.
+    func testNoApproverWiredRefusesPairing() async throws {
+        let (svc, _) = makeService(approve: nil)
+        let deviceKey = P256.KeyAgreement.PrivateKey()
+        let nonce = GatewayChannel.randomBytes(16)
+        let commit = GatewayChannel.commitment(devicePublicKey: deviceKey.publicKey.x963Representation, deviceNonce: nonce)
+        let (pairingID, _) = svc.startPairing(name: "Phone", commitment: commit)
+        await XCTAssertThrowsErrorAsync(try await svc.finishPairing(
+            pairingID: pairingID, devicePublicKeyB64: GatewayChannel.encode(deviceKey.publicKey),
+            deviceNonceB64: nonce.base64EncodedString()))
+    }
+
     func testLateApprovalAfterWindowRejectedAndStoresNothing() async throws {
         final class Clock: @unchecked Sendable { var now = Date() }
         let clock = Clock()

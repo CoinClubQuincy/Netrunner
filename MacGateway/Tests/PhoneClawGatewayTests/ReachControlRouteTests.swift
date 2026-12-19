@@ -33,9 +33,22 @@ final class ReachControlRouteTests: XCTestCase {
         let macKey = P256.KeyAgreement.PrivateKey()
         let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "reach-\(UUID().uuidString)")!)
         let svc = SealedChannelService(macID: macID, providers: [NoProvider(id: "fake")], defaultProviderID: "fake",
-                                       macKey: macKey, store: store,
+                                       macKey: macKey, store: store, approve: { _, _ in true },
                                        controlActuator: actuator, controlApprove: { _ in approveControl })
         return (svc, macKey)
+    }
+
+    /// The shipping gateway once built its service without a control approver, and a nil approver
+    /// meant auto-approve. No approver wired must mean no control.
+    func testControlGrantRefusedWhenNoApproverWired() async throws {
+        let macKey = P256.KeyAgreement.PrivateKey()
+        let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "reach-\(UUID().uuidString)")!)
+        let svc = SealedChannelService(macID: macID, providers: [NoProvider(id: "fake")], defaultProviderID: "fake",
+                                       macKey: macKey, store: store, approve: { _, _ in true })
+        let (deviceID, deviceKey) = try await pair(svc)
+        let status = try await drive(svc, macKey: macKey, deviceID: deviceID, deviceKey: deviceKey,
+                                     path: "/v1/control/grant", body: Data("{}".utf8))
+        XCTAssertEqual(status, 403, "control is never granted without an owner approver")
     }
 
     private func pair(_ svc: SealedChannelService) async throws -> (deviceID: String, deviceKey: P256.KeyAgreement.PrivateKey) {
@@ -92,7 +105,7 @@ final class ReachControlRouteTests: XCTestCase {
         let macKey = P256.KeyAgreement.PrivateKey()
         let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "reach-\(UUID().uuidString)")!)
         let svc = SealedChannelService(macID: macID, providers: [NoProvider(id: "fake")], defaultProviderID: "fake",
-                                       macKey: macKey, store: store,
+                                       macKey: macKey, store: store, approve: { _, _ in true },
                                        screenCaps: .init(maxFps: 24, maxBitrateKbps: 4000, maxDimension: 1280))
         let (deviceID, deviceKey) = try await pair(svc)
         // Request well beyond the caps — must clamp down, never upscale.

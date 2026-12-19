@@ -222,7 +222,8 @@ final class SealedChannelService: @unchecked Sendable {
         let code = GatewayChannel.comparisonCode(macID: macID, macPublicKey: macKey.publicKey.x963Representation,
                                                  devicePublicKey: deviceRaw, deviceNonce: deviceNonce,
                                                  macNonce: session.macNonce)
-        let approved = await (approve?(session.name, code) ?? true)
+        // No approver wired = no owner to ask = no pairing (fail closed; tests pass one explicitly).
+        let approved = await (approve?(session.name, code) ?? false)
         lock.lock(); pending[pairingID] = nil; lock.unlock()
         guard approved else { throw ServiceError.declined }
         // The phone stops waiting when the window closes. A late "Allow" must not store a device key
@@ -366,8 +367,9 @@ final class SealedChannelService: @unchecked Sendable {
 
         case ("POST", "/v1/control/grant"):
             // Establish an owner-authorized control grant. Approval is a strong, owner-interactive
-            // factor on the Mac (never voice, never screen content); nil = auto-approve (CLI/test).
-            let approved = await (controlApprove?(record.name) ?? true)
+            // factor on the Mac (never voice, never screen content). No approver wired = denied:
+            // control is never granted without an owner-interactive approval (fail closed).
+            let approved = await (controlApprove?(record.name) ?? false)
             guard approved else { try jsonReply(403, ["error": "declined"]); return }
             lock.lock(); controlGrants.insert(record.deviceID); lock.unlock()
             try jsonReply(200, ["ok": true])

@@ -44,7 +44,7 @@ final class ACPHostRouteTests: XCTestCase {
         let macKey = P256.KeyAgreement.PrivateKey()
         let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "acp-\(UUID().uuidString)")!)
         let svc = SealedChannelService(macID: macID, providers: [NoProviderACP(id: "fake")], defaultProviderID: "fake",
-                                       macKey: macKey, store: store, acpHost: host)
+                                       macKey: macKey, store: store, approve: { _, _ in true }, acpHost: host)
         return (svc, macKey)
     }
 

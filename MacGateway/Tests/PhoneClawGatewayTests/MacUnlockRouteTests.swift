@@ -44,7 +44,7 @@ final class MacUnlockRouteTests: XCTestCase {
         let store = SealedDeviceStore(macID: macID, defaults: UserDefaults(suiteName: "unlock-\(UUID().uuidString)")!)
         let svc = SealedChannelService(macID: macID, providers: [FakeProvider2(id: "fake")],
                                        defaultProviderID: "fake", macKey: macKey, store: store,
-                                       unlockBlobStore: blobStore, unlockActuator: actuator)
+                                       approve: { _, _ in true }, unlockBlobStore: blobStore, unlockActuator: actuator)
         return (svc, macKey)
     }
 
