@@ -450,6 +450,10 @@ enum NetRunnerCardDispatch {
         if node.role == .evaluator || node.kind == .end {
             lines.append("You are the independent evaluator. Check the actual state with evidence; do not take earlier claims on trust.")
         }
+        // Live 12-18: a card "record the free space on the Board" FAILED because Claude Code had no
+        // Board tool, though NetRunner itself records the reply there. Say what is recorded and where.
+        lines.append("NetRunner records your reply on the Board for you: the lines just before your RESULT line become this card's evidence, "
+                     + "and the full reply stays in the session transcript. To report or record a value on the Board, state it in those lines.")
         lines.append("End your reply with exactly one final line: RESULT: PASS, or RESULT: FAIL followed by the reason.")
         return lines.joined(separator: "\n\n")
     }

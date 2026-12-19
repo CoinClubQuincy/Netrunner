@@ -1087,6 +1087,15 @@ final class NRSmokeJourneyTests: NRJourney {
                 let cardDeadline = Date().addingTimeInterval(420)
                 while working.exists, Date() < cardDeadline { sleep(3) }
                 step("card result: \(status.exists ? status.label : "?")")
+            } else if column.buttons["Passed"].exists, column.buttons["Passed"].isHittable {
+                // The END card is protected and the owner's: Claude Code never decides it. Accept only
+                // once the separate evaluator session's PASS is on the Board (simulated owner tap).
+                let evaluatorPassed = column.staticTexts.matching(NSPredicate(format: "label CONTAINS 'EVALUATOR' AND label CONTAINS 'PASSED'")).firstMatch
+                guard evaluatorPassed.exists else {
+                    XCTFail("owner asked for a verdict before the independent evaluator passed: \(status.exists ? status.label : "?")"); return
+                }
+                log.append("independent evaluator: PASSED; owner accepts the protected end condition (simulated owner tap)")
+                column.buttons["Passed"].tap(); sleep(2)
             } else if next.exists, next.isHittable {
                 next.tap(); sleep(2)
             } else {

@@ -222,6 +222,7 @@ enum NetRunnerGraphExecutorTests {
         require(p1.contains("Add login") && p1.contains("login test green") && p1.contains("tests pass") && p1.contains("attempt 2")
                 && p1.contains("eval: login broken") && p1.hasSuffix("RESULT: FAIL followed by the reason."),
                 "card prompt has plan, done-when, protected end condition, prior failure and result contract")
+        require(p1.contains("NetRunner records your reply on the Board"), "card prompt says the reply is recorded on the Board")
         require(NetRunnerCardDispatch.prompt(graph: dg, node: dg.nodes[2], visit: 1, priorFailure: nil).contains("independent evaluator"),
                 "evaluator cards are told to verify independently")
         require(NetRunnerCardDispatch.result(from: "Built it.\nTests green.\n**RESULT: PASS**")?.outcome == .success, "explicit PASS passes")
