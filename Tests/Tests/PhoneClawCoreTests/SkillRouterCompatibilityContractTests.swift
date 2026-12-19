@@ -452,7 +452,7 @@ final class SkillRouterCompatibilityContractTests: XCTestCase {
         XCTAssertTrue(remote.contains(".chatCompletionMessages()"))
         XCTAssertTrue(remote.contains("struct ChatCompletionsLanguageModel: LanguageModel"))
         XCTAssertTrue(remote.contains("struct ChatCompletionsLanguageModelExecutor: LanguageModelExecutor"))
-        XCTAssertTrue(remote.contains("LanguageModelCapabilities(capabilities: [])"))
+        XCTAssertTrue(remote.contains("LanguageModelCapabilities([])"))
         XCTAssertTrue(remote.contains("streamingInto channel: LanguageModelExecutorGenerationChannel"))
         XCTAssertTrue(remote.contains("chatCompletionMessages(from: request.transcript)"))
         XCTAssertTrue(remote.contains("\"stream_options\": [\"include_usage\": true]"))
