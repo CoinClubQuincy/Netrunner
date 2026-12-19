@@ -111,10 +111,22 @@ final class NetRunnerAgentSessionStore: ObservableObject {
         let s = NetRunnerAgentSession(id: UUID(), provider: "claude-code", macID: mac.binding.macID, macName: mac.binding.name,
                                       title: String(title.prefix(60)), workdir: workdir, turns: [], createdAt: Date(),
                                       projectID: projectID, role: role)
-        guard sessions.count < 12 else { throw StellaContinuityError.capacity }
+        if sessions.count >= Self.maxSessions {
+            // Full: let the oldest idle session go (newest first, so the last idle one is the oldest). A session
+            // that is streaming is never dropped; if every one is busy the store stays full.
+            guard let oldest = Self.evictionIndex(sessions, running: running) else { throw StellaContinuityError.capacity }
+            sessions.remove(at: oldest)
+        }
         sessions.insert(s, at: 0)
         save()
         return s
+    }
+
+    static let maxSessions = 12
+
+    /// Index of the session to drop when the store is full: the oldest one not currently streaming.
+    static func evictionIndex(_ sessions: [NetRunnerAgentSession], running: Set<UUID>) -> Int? {
+        sessions.lastIndex { !running.contains($0.id) }
     }
 
     /// Attach an older session (saved before projectID existed) to its Cyberdeck plan.
