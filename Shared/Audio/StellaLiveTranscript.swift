@@ -36,6 +36,7 @@ final class StellaLiveTranscript: ObservableObject {
     private var streaming = false
 
     var appleReady: Bool {
+        if StellaTranscriptFixture.text != nil { return true }
         if #available(iOS 26.0, *), let a = apple as? AppleSpeechEngine { return a.ready }
         return false
     }
@@ -67,6 +68,23 @@ final class StellaLiveTranscript: ObservableObject {
             try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
         }
         try? session.setActive(true)
+        if let words = StellaTranscriptFixture.text {
+            // Simulator test only: recognized words arrive as if spoken, a word at a time,
+            // without audio or a speech model. Everything after recognition is the real path.
+            engineName = "fixture"
+            running = true
+            fixtureTask = Task { [weak self] in
+                var heard = ""
+                try? await Task.sleep(nanoseconds: 2_500_000_000)   // the owner starts talking
+                for word in words.split(separator: " ") {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    guard !Task.isCancelled, let self, self.turnEpoch.accepts(epoch) else { return }
+                    heard = heard.isEmpty ? String(word) : heard + " " + word
+                    self.text = heard
+                }
+            }
+            return
+        }
         let fixture = StellaMicFixture.file()
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
@@ -160,6 +178,12 @@ final class StellaLiveTranscript: ObservableObject {
     func finish() async -> String? {
         let epoch = turnEpoch.value
         stopTap()
+        if engineName == "fixture" {
+            turnEpoch.advance()
+            let heard = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            _ = epoch
+            return heard.isEmpty ? nil : heard
+        }
         guard engineName == "apple" else {
             turnEpoch.advance()
             stopFallback()
@@ -345,6 +369,21 @@ private final class ConverterBox: @unchecked Sendable {
     func convertFloats(_ buffer: AVAudioPCMBuffer) -> [Float]? {
         guard let out = convertBuffer(buffer), let data = out.floatChannelData else { return nil }
         return Array(UnsafeBufferPointer(start: data[0], count: Int(out.frameLength)))
+    }
+}
+
+/// Recognized words for simulator UI tests (`-NRTranscriptFixture "<words>"`), for journeys that
+/// test what happens after speech recognition on simulators without a speech model. Compiled
+/// only into Debug simulator builds; the device app always uses real recognition.
+enum StellaTranscriptFixture {
+    static var text: String? {
+        #if DEBUG && targetEnvironment(simulator)
+        guard let t = UserDefaults.standard.string(forKey: "NRTranscriptFixture"),
+              !t.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return String(t.prefix(200))
+        #else
+        return nil
+        #endif
     }
 }
 

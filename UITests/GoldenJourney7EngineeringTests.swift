@@ -954,6 +954,59 @@ final class NRSmokeJourneyTests: NRJourney {
         step("pairing verified by an authenticated request")
     }
 
+    /// Commentary Stella: open the ring from the console, speak (recorded fixture through the
+    /// real on-device speech pipeline), and Stella ends the turn on silence by herself (no tap),
+    /// answers through the same engine and speaks; closing the ring shows the same exchange in
+    /// the console (one conversation). Simulator acceptance; spoken I/O on the Duo is hardware.
+    func testCommentaryStellaConversation() throws {
+        // Recognized words are injected (no speech model in a fresh simulator): this journey
+        // certifies everything after recognition. Real speech recognition is J1 / the Duo.
+        launch(["-NRTranscriptFixture", "What can you do?", "-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella is ready (provider connected beforehand)")
+        waitIdle(420)
+        if app.buttons["Not now"].exists { app.buttons["Not now"].tap() }
+        log.append("speech recognition: injected transcript (simulator); audio path certified separately")
+
+        let open = app.buttons["stella.ring.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the Commentary Stella ring sits beside the mic")
+        open.tap()
+        let state = app.staticTexts["stella.ring.state"]
+        XCTAssertTrue(state.waitForExistence(timeout: 5), "Commentary Stella opens over the console")
+
+        func waitState(_ accept: (String) -> Bool, _ timeout: TimeInterval) -> String? {
+            let deadline = Date().addingTimeInterval(timeout)
+            while Date() < deadline {
+                if state.exists, accept(state.label) { return state.label }
+                usleep(150_000)
+            }
+            return nil
+        }
+        XCTAssertNotNil(waitState({ $0 == "Listening" }, 10), "opening the ring starts listening")
+        XCTAssertTrue(app.buttons["stella.ring.close"].exists)
+        step("listening")
+
+        // No tap: the silence after the words ends the owner's turn and sends it.
+        let ended = Date()
+        XCTAssertNotNil(waitState({ $0 == "Thinking" || $0 == "Executing" || $0 == "Speaking" }, 45),
+                        "Stella ends the turn on silence and starts answering by herself")
+        log.append(String(format: "turn ended and answering %.1fs after listening", Date().timeIntervalSince(ended)))
+        step("answering")
+
+        if waitState({ $0 == "Speaking" }, 240) != nil { step("speaking") }
+        let caption = app.staticTexts["stella.ring.caption"]
+        XCTAssertTrue(caption.waitForExistence(timeout: 5))
+        XCTAssertFalse(caption.label.trimmingCharacters(in: .whitespaces).isEmpty, "Stella's reply is shown under the ring")
+        log.append("commentary reply: \(caption.label.prefix(160))")
+
+        app.buttons["stella.ring.close"].tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 10), "back in the console")
+        step("console")
+        let asked = NSPredicate(format: "label CONTAINS[c] %@", "what can you do")
+        XCTAssertTrue(app.descendants(matching: .any).matching(asked).firstMatch.waitForExistence(timeout: 10),
+                      "the commentary turn is in the console's conversation (one Stella, one conversation)")
+        XCTAssertFalse(lastResponseText.isEmpty, "the reply is in the console too")
+    }
+
     /// LIVE pair by address (fallback for when discovery can't see the Mac, e.g. over Tailscale).
     /// Address from TEST_RUNNER_NR_GATEWAY_ADDRESS (default 127.0.0.1:18080: the simulator shares the
     /// Mac's loopback). The owner approves twice on the Mac: first the request carrying the 6-digit

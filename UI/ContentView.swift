@@ -1659,7 +1659,7 @@ struct ContentView: View {
         NRPerf.mark("mic.tap")
         liveTranscript.start(asr: holdToTalkASR)
         tapStartTask = Task {
-            guard !StellaMicFixture.active else { return }
+            guard !StellaMicFixture.active, StellaTranscriptFixture.text == nil else { return }
             if await audioCapture.startCapture() { NRPerf.mark("mic.recording", since: "mic.tap") }
         }
     }
@@ -1878,7 +1878,7 @@ struct ContentView: View {
     }
 
     private var stellaActivity: StellaActivity {
-        if isTapRecording && audioCapture.isCapturing { return .listening }
+        if isTapRecording && (audioCapture.isCapturing || StellaTranscriptFixture.text != nil) { return .listening }
         if canCancelGeneration {
             if let last = cachedDisplayItems.last, case .response(let response) = last,
                response.skills.contains(where: { $0.skillStatus == "executing" }) {
