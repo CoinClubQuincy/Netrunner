@@ -124,6 +124,12 @@ struct ContentView: View {
     @State private var holdToTalkASR = ASRService()
     /// Live words while speaking (preview only; the final transcript comes from the recording).
     @StateObject private var liveTranscript = StellaLiveTranscript()
+    /// Commentary Stella: the conversational ring over the console. Same conversation, same
+    /// engine, same tools as Base Stella (the console); only the surface and turn-taking differ.
+    @State private var commentaryOpen = false
+    @State private var commentaryTurn = StellaCommentaryTurn()
+    @State private var commentaryEndTask: Task<Void, Never>?
+    @AppStorage("stella.ring.style") private var ringStyleRaw = StellaRingStyle.orbital.rawValue
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
@@ -408,6 +414,33 @@ struct ContentView: View {
             }
             topNoticeDismissTask?.cancel()
             topNoticeDismissTask = nil
+        }
+        .overlay {
+            if commentaryOpen {
+                commentaryStellaOverlay
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: liveTranscript.text) { _, text in
+            guard commentaryOpen, isTapRecording else { return }
+            commentaryTurn.heard(text, at: Date())
+            commentaryEndTask?.cancel()
+            commentaryEndTask = Task {
+                try? await Task.sleep(nanoseconds: UInt64(StellaCommentaryTurn.endOfTurnSilence * 1_000_000_000))
+                guard !Task.isCancelled, commentaryOpen, isTapRecording,
+                      commentaryTurn.turnIsOver(at: Date()) else { return }
+                commentaryTurn.reset()
+                finishTapToTalk()
+            }
+        }
+        .onChange(of: replySpeaker.speaking) { was, now in
+            guard StellaCommentaryTurn.shouldRelisten(open: commentaryOpen, wasSpeaking: was, nowSpeaking: now,
+                                                      generating: canCancelGeneration, recording: isTapRecording)
+            else { return }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(StellaCommentaryTurn.relistenDelay * 1_000_000_000))
+                if commentaryOpen, !replySpeaker.speaking, !canCancelGeneration, !isTapRecording { toggleTapToTalk() }
+            }
         }
         .fullScreenCover(isPresented: $showHistory) {
             SessionHistorySheet(engine: engine)
@@ -1667,9 +1700,12 @@ struct ContentView: View {
                 showTransientTopNotice("Didn't catch that. Tap the mic and try again.")
                 return
             }
-            // Review step: never auto-send. Speaking again replaces the transcript.
+            // Console: review step, never auto-send. Speaking again replaces the transcript.
+            // Commentary Stella is a spoken conversation, so her turn goes straight to the same
+            // engine; consequential actions still stop at their consent / biometric gates.
             setReviewDraft(trimmed, for: sessionID)
             voiceDraftText = trimmed
+            if commentaryOpen { await send(includeAudio: false) }
         }
     }
 
@@ -1791,6 +1827,15 @@ struct ContentView: View {
                 .accessibilityValue(stellaActivity.title)
                 .accessibilityIdentifier("stella.mic")
 
+                // Commentary Stella launcher: a small live ring. Open = talk with Stella.
+                Button { openCommentary() } label: {
+                    StellaPresenceRing(activity: stellaActivity, style: .halo, size: 44)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Talk with Stella")
+                .accessibilityIdentifier("stella.ring.open")
+
                 if !canCancelGeneration, !isTapRecording, !asrIsWarming,
                    let ticket = try? StellaAppLock.sessionTicket() {
                     let sessionID = engine.sessionStore.currentSessionID
@@ -1837,9 +1882,96 @@ struct ContentView: View {
             }
             return .thinking
         }
+        if replySpeaker.speaking { return .speaking }
         if isTapRecording || asrIsWarming || activeTopStatusHint?.showsProgress == true { return .thinking }
         if !liveVoiceModelsReady || activeTopStatusHint?.isWarning == true { return .attention }
         return .ready
+    }
+
+    // MARK: - Commentary Stella (conversational ring)
+
+    private var ringStyle: StellaRingStyle { StellaRingStyle(rawValue: ringStyleRaw) ?? .orbital }
+
+    private func openCommentary() {
+        withAnimation(.easeInOut(duration: 0.2)) { commentaryOpen = true }
+        commentaryTurn.reset()
+        if !isTapRecording, !canCancelGeneration { toggleTapToTalk() }   // open = Stella is listening
+    }
+
+    private func closeCommentary() {
+        commentaryEndTask?.cancel()
+        commentaryEndTask = nil
+        commentaryTurn.reset()
+        withAnimation(.easeInOut(duration: 0.2)) { commentaryOpen = false }
+        // Leaving mid-utterance keeps the words as a console draft for review (never auto-sent).
+        if isTapRecording { finishTapToTalk() }
+    }
+
+    /// The words on screen under the ring: what the owner is saying, else Stella's latest reply.
+    private var commentaryCaption: String {
+        if isTapRecording { return liveTranscript.text }
+        guard let last = engine.messages.last(where: { $0.role == .assistant }) else { return "" }
+        let spoken = StellaReplySpeaker.speakable(last.content).trimmingCharacters(in: .whitespacesAndNewlines)
+        return spoken.count > 240 ? String(spoken.prefix(240)) + "…" : spoken
+    }
+
+    private var commentaryStellaOverlay: some View {
+        let level: Double = isTapRecording ? Double(audioCapture.peakLevel) : (replySpeaker.speaking ? 0.6 : 0)
+        return ZStack {
+            Theme.bg.opacity(0.96).ignoresSafeArea()
+            VStack(spacing: 22) {
+                HStack {
+                    Text("Talking with Stella")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Button { closeCommentary() } label: {
+                        Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to console")
+                    .accessibilityIdentifier("stella.ring.close")
+                }
+                .padding(.horizontal, 16)
+                Spacer()
+                Button {
+                    if canCancelGeneration || replySpeaker.speaking {
+                        replySpeaker.interrupt()          // barge-in
+                        engine.cancelActiveGeneration()
+                        if !isTapRecording { toggleTapToTalk() }
+                    } else {
+                        toggleTapToTalk()
+                    }
+                } label: {
+                    StellaPresenceRing(activity: stellaActivity, style: ringStyle, level: level, size: 240)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(isTapRecording ? "Tap when you're done speaking" : "Tap to speak")
+                .contextMenu {
+                    ForEach(StellaRingStyle.allCases, id: \.self) { style in
+                        Button(style.title) { ringStyleRaw = style.rawValue }
+                    }
+                }
+                Text(stellaActivity == .ready ? "Tap the ring to speak" : stellaActivity.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(stellaActivity.tint)
+                    .accessibilityIdentifier("stella.ring.state")
+                Text(commentaryCaption)
+                    .font(.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(6)
+                    .padding(.horizontal, 28)
+                    .accessibilityIdentifier("stella.ring.caption")
+                Spacer()
+                Text("Everything Stella does appears in the console.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.bottom, 12)
+            }
+        }
     }
 
     private var composerTextMirror: some View {
