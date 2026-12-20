@@ -130,6 +130,8 @@ struct ContentView: View {
     @State private var commentaryTurn = StellaCommentaryTurn()
     @State private var commentaryEndTask: Task<Void, Never>?
     @AppStorage("stella.ring.style") private var ringStyleRaw = StellaRingStyle.orbital.rawValue
+    @ObservedObject private var agentActivity = StellaAgentActivity.shared
+    @ObservedObject private var agentSessions = NetRunnerAgentSessionStore.shared
     @StateObject private var replySpeaker = StellaReplySpeaker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
@@ -1836,6 +1838,8 @@ struct ContentView: View {
                 .accessibilityLabel("Talk with Stella")
                 .accessibilityIdentifier("stella.ring.open")
 
+                if agentBackgroundCount > 0 { agentStellaBadge }
+
                 if !canCancelGeneration, !isTapRecording, !asrIsWarming,
                    let ticket = try? StellaAppLock.sessionTicket() {
                     let sessionID = engine.sessionStore.currentSessionID
@@ -1886,6 +1890,37 @@ struct ContentView: View {
         if isTapRecording || asrIsWarming || activeTopStatusHint?.showsProgress == true { return .thinking }
         if !liveVoiceModelsReady || activeTopStatusHint?.isWarning == true { return .attention }
         return .ready
+    }
+
+    // MARK: - Agent Stella (background work)
+
+    private var agentBackgroundCount: Int {
+        agentActivity.ledger.activeCount(runningSessions: agentSessions.running.count)
+    }
+
+    private var agentBackgroundSummary: String {
+        agentActivity.ledger.summary(runningSessions: agentSessions.running.count)
+    }
+
+    private var agentStellaBadge: some View {
+        Button {
+            showTransientTopNotice(agentBackgroundSummary, symbolName: "gearshape.2")
+            if commentaryOpen { replySpeaker.announce(agentBackgroundSummary) }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "gearshape.2.fill").font(.system(size: 11, weight: .semibold))
+                Text("\(agentBackgroundCount)").font(.caption.weight(.semibold)).monospacedDigit()
+            }
+            .foregroundStyle(StellaActivity.executing.tint)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 28)
+            .background(StellaActivity.executing.tint.opacity(0.14), in: Capsule())
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Agent Stella")
+        .accessibilityValue(agentBackgroundSummary)
+        .accessibilityIdentifier("stella.agent.badge")
     }
 
     // MARK: - Commentary Stella (conversational ring)
@@ -1966,6 +2001,7 @@ struct ContentView: View {
                     .padding(.horizontal, 28)
                     .accessibilityIdentifier("stella.ring.caption")
                 Spacer()
+                if agentBackgroundCount > 0 { agentStellaBadge }
                 Text("Everything Stella does appears in the console.")
                     .font(.caption)
                     .foregroundStyle(Theme.textTertiary)

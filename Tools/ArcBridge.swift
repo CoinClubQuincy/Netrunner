@@ -232,6 +232,7 @@ enum ArcBridge {
         guard let id = submitted["id"] as? String, validObjectiveID(id) else { throw ArcBridgeError.invalidResponse }
         remember(id, maxEffect: request.maxEffect, object: object)
         try await NetRunnerJournal.shared.record("arc:objective", outcome: "submitted", receipt: id)
+        await StellaAgentActivity.shared.submitted(id: id, title: spec.title)
         let latest = try await client.follow(id, maxEffect: request.maxEffect, authorize: ownerApproval,
                                              manifest: manifest, maxWait: 90)
         return try await report(latest, client: client, manifest: manifest)
@@ -359,6 +360,8 @@ enum ArcBridge {
     private static func report(_ o: [String: Any], client: NetRunnerAIPClient, manifest: AIPManifest) async throws -> String {
         let state = o["state"] as? String ?? "unknown"
         let id = o["id"] as? String ?? ""
+        await StellaAgentActivity.shared.observed(id: id, state: state,
+                                                  terminal: NetRunnerAIPClient.terminalStates.contains(state))
         var lines = ["Arc objective \(id): \(state) (AIP 0.1, \(manifest.profile) runtime)"]
         if let title = o["title"] as? String { lines.append("Title: " + title) }
         for blocker in (o["blockers"] as? [[String: Any]]) ?? [] {

@@ -377,6 +377,7 @@
 		2C5794774FFB5859413CCB70 /* NetRunnerBiometricModality.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42C041184AF92FB179066CF /* NetRunnerBiometricModality.swift */; };
 		ADD7B065A4F1DC2746FDC971 /* GatewayAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B75927B2AD015B2216831F18 /* GatewayAddress.swift */; };
 		D02E72231A83920285ED3BE2 /* StellaVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A503D0F2469126FFA3183010 /* StellaVoice.swift */; };
+		0B820F5BA2FDD457FDD2BB94 /* StellaAgentActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F9BCDC8729E6A7EBF1DD38E /* StellaAgentActivity.swift */; };
 		0D2E35B76F0EE4A610698E1E /* StellaPresenceRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30DC97A5D4CF66ACC7CE59E1 /* StellaPresenceRing.swift */; };
 		97B1E57D8F2FC69A5EE1DC89 /* StellaCommentaryTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A02E5497754BAB1EF10DE80 /* StellaCommentaryTurn.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
@@ -760,6 +761,7 @@
 		C42C041184AF92FB179066CF /* NetRunnerBiometricModality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerBiometricModality.swift; path = Tools/NetRunnerBiometricModality.swift; sourceTree = SOURCE_ROOT; };
 		B75927B2AD015B2216831F18 /* GatewayAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GatewayAddress.swift; path = LLM/Backends/Remote/GatewayAddress.swift; sourceTree = SOURCE_ROOT; };
 		A503D0F2469126FFA3183010 /* StellaVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaVoice.swift; path = Shared/Audio/StellaVoice.swift; sourceTree = SOURCE_ROOT; };
+		9F9BCDC8729E6A7EBF1DD38E /* StellaAgentActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaAgentActivity.swift; path = Tools/StellaAgentActivity.swift; sourceTree = SOURCE_ROOT; };
 		30DC97A5D4CF66ACC7CE59E1 /* StellaPresenceRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaPresenceRing.swift; path = Wearables/Sources/NetRunnerWearableUI/StellaPresenceRing.swift; sourceTree = SOURCE_ROOT; };
 		4A02E5497754BAB1EF10DE80 /* StellaCommentaryTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaCommentaryTurn.swift; path = Shared/Audio/StellaCommentaryTurn.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
@@ -1401,6 +1403,7 @@
 				C42C041184AF92FB179066CF /* NetRunnerBiometricModality.swift */,
 				B75927B2AD015B2216831F18 /* GatewayAddress.swift */,
 				A503D0F2469126FFA3183010 /* StellaVoice.swift */,
+				9F9BCDC8729E6A7EBF1DD38E /* StellaAgentActivity.swift */,
 				30DC97A5D4CF66ACC7CE59E1 /* StellaPresenceRing.swift */,
 				4A02E5497754BAB1EF10DE80 /* StellaCommentaryTurn.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
@@ -1980,6 +1983,7 @@
 				2C5794774FFB5859413CCB70 /* NetRunnerBiometricModality.swift in Sources */,
 				ADD7B065A4F1DC2746FDC971 /* GatewayAddress.swift in Sources */,
 				D02E72231A83920285ED3BE2 /* StellaVoice.swift in Sources */,
+				0B820F5BA2FDD457FDD2BB94 /* StellaAgentActivity.swift in Sources */,
 				0D2E35B76F0EE4A610698E1E /* StellaPresenceRing.swift in Sources */,
 				97B1E57D8F2FC69A5EE1DC89 /* StellaCommentaryTurn.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
