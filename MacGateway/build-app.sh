@@ -47,8 +47,12 @@ if [ "$copied_resource_bundle" -eq 0 ]; then
 fi
 touch "$APP"
 
-echo "[3/4] ad-hoc signing (gives macOS privacy controls a stable identity) …"
-codesign --force --sign - "$APP" 2>&1 | grep -v "replacing existing signature" || true
+# NR_SIGN_IDENTITY: a code-signing identity on this Mac (e.g. "Apple Development: Name (ID)"). A real
+# identity keeps the keychain's "Always Allow" valid across rebuilds; unset, the app is signed ad hoc.
+SIGN_ID="${NR_SIGN_IDENTITY:--}"
+echo "[3/4] signing with ${SIGN_ID/#-/ad hoc identity} …"
+codesign --force --sign "$SIGN_ID" "$APP" 2>&1 | grep -v "replacing existing signature" || true
+codesign --verify --strict "$APP"
 
 echo "[4/4] done → $(pwd)/$APP"
 echo "run: open \"$APP\"  (first launch asks for Local Network access; click Allow)"
