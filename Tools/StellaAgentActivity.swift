@@ -59,6 +59,15 @@ final class StellaAgentActivity: ObservableObject {
         } else {
             ledger = StellaAgentLedger()
         }
+        #if DEBUG && targetEnvironment(simulator)
+        // Simulator UI tests only (`-NRAgentFixture "<title>"`): one in-flight ARC objective, so
+        // the Agent Stella surface can be exercised without submitting real work to ARC.
+        if let title = UserDefaults.standard.string(forKey: "NRAgentFixture"), !title.isEmpty {
+            ledger = StellaAgentLedger()
+            ledger.submitted(id: "fixture-objective", title: String(title.prefix(80)))
+            ledger.observed(id: "fixture-objective", state: "running", terminal: false)
+        }
+        #endif
     }
 
     func submitted(id: String, title: String) { ledger.submitted(id: id, title: title); save() }

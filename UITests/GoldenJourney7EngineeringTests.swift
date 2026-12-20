@@ -1007,6 +1007,27 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertFalse(lastResponseText.isEmpty, "the reply is in the console too")
     }
 
+    /// Agent Stella: background ARC work shows as a badge beside the ring; tapping it says what
+    /// Stella is working on, in the console and inside Commentary Stella. The in-flight objective is
+    /// injected (-NRAgentFixture, Debug simulator only) so no real work is submitted to ARC.
+    func testAgentStellaBadge() throws {
+        launch(["-NRAgentFixture", "Diagnose the failed deploy", "-NRAutoUnlock", "YES", "-NRNewConversation", "YES"])
+        XCTAssertTrue(mic.waitForExistence(timeout: 60), "Stella is ready")
+        let badge = app.buttons["stella.agent.badge"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 10), "the Agent Stella badge shows background work")
+        XCTAssertTrue((badge.value as? String ?? "").contains("Diagnose the failed deploy"), "badge describes the work: \(badge.value ?? "")")
+        step("agent badge in console")
+        badge.tap()
+        let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "is running")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "tapping the badge says what Stella is working on")
+        step("agent summary")
+        app.buttons["stella.ring.open"].tap()
+        XCTAssertTrue(app.staticTexts["stella.ring.state"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["stella.agent.badge"].exists, "the badge stays visible inside Commentary Stella")
+        step("agent badge in commentary")
+        app.buttons["stella.ring.close"].tap()
+    }
+
     /// LIVE pair by address (fallback for when discovery can't see the Mac, e.g. over Tailscale).
     /// Address from TEST_RUNNER_NR_GATEWAY_ADDRESS (default 127.0.0.1:18080: the simulator shares the
     /// Mac's loopback). The owner approves twice on the Mac: first the request carrying the 6-digit
