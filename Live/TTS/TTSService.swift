@@ -695,7 +695,8 @@ final class SystemSpeechController: NSObject, @preconcurrency AVSpeechSynthesize
             } else if text.range(of: "\\p{Han}", options: .regularExpression) != nil {
                 utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
             } else {
-                utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+                // Same canonical voice as Stella's spoken replies: one Stella, one voice.
+                utterance.voice = StellaVoice.voice(language: "en-US")
             }
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate
             synthesizer.speak(utterance)

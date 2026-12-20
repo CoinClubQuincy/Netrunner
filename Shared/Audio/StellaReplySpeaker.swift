@@ -105,14 +105,8 @@ final class StellaReplySpeaker: NSObject, ObservableObject, AVSpeechSynthesizerD
         }
     }
 
-    /// Best installed English voice: premium, then enhanced, then default.
-    private static let voice: AVSpeechSynthesisVoice? = {
-        let lang = Locale.current.language.languageCode?.identifier ?? "en"
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(lang) }
-        return voices.first { $0.quality == .premium }
-            ?? voices.first { $0.quality == .enhanced }
-            ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
-    }()
+    /// Stella's one canonical voice (see StellaVoice).
+    private static let voice: AVSpeechSynthesisVoice? = StellaVoice.voice()
 
     /// Text as it should be heard: no tool markup, thinking, code or markdown symbols.
     static func speakable(_ raw: String) -> String {

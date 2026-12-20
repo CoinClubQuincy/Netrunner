@@ -376,6 +376,7 @@
 		DBC75F3C4CCC53438FEB22B2 /* NetRunnerAuthHandoffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02A4B1FDF0930952ACAE6CC /* NetRunnerAuthHandoffView.swift */; };
 		2C5794774FFB5859413CCB70 /* NetRunnerBiometricModality.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42C041184AF92FB179066CF /* NetRunnerBiometricModality.swift */; };
 		ADD7B065A4F1DC2746FDC971 /* GatewayAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B75927B2AD015B2216831F18 /* GatewayAddress.swift */; };
+		D02E72231A83920285ED3BE2 /* StellaVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A503D0F2469126FFA3183010 /* StellaVoice.swift */; };
 		D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */; };
 		82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */; };
 		45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */; };
@@ -756,6 +757,7 @@
 		E02A4B1FDF0930952ACAE6CC /* NetRunnerAuthHandoffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerAuthHandoffView.swift; path = UI/NetRunnerAuthHandoffView.swift; sourceTree = SOURCE_ROOT; };
 		C42C041184AF92FB179066CF /* NetRunnerBiometricModality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerBiometricModality.swift; path = Tools/NetRunnerBiometricModality.swift; sourceTree = SOURCE_ROOT; };
 		B75927B2AD015B2216831F18 /* GatewayAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GatewayAddress.swift; path = LLM/Backends/Remote/GatewayAddress.swift; sourceTree = SOURCE_ROOT; };
+		A503D0F2469126FFA3183010 /* StellaVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaVoice.swift; path = Shared/Audio/StellaVoice.swift; sourceTree = SOURCE_ROOT; };
 		D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerKeyService.swift; path = LLM/Backends/Remote/NetRunnerKeyService.swift; sourceTree = SOURCE_ROOT; };
 		9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteTransport.swift; path = Tools/NetRunnerRemoteTransport.swift; sourceTree = SOURCE_ROOT; };
 		F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerSSHHosts.swift; path = Tools/NetRunnerSSHHosts.swift; sourceTree = SOURCE_ROOT; };
@@ -1394,6 +1396,7 @@
 				E02A4B1FDF0930952ACAE6CC /* NetRunnerAuthHandoffView.swift */,
 				C42C041184AF92FB179066CF /* NetRunnerBiometricModality.swift */,
 				B75927B2AD015B2216831F18 /* GatewayAddress.swift */,
+				A503D0F2469126FFA3183010 /* StellaVoice.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
 				F5C996BA0650428EAD0FF3C8 /* NetRunnerSSHHosts.swift */,
@@ -1970,6 +1973,7 @@
 				DBC75F3C4CCC53438FEB22B2 /* NetRunnerAuthHandoffView.swift in Sources */,
 				2C5794774FFB5859413CCB70 /* NetRunnerBiometricModality.swift in Sources */,
 				ADD7B065A4F1DC2746FDC971 /* GatewayAddress.swift in Sources */,
+				D02E72231A83920285ED3BE2 /* StellaVoice.swift in Sources */,
 				D3A1B2C3D4E5F607182900B1 /* NetRunnerKeyService.swift in Sources */,
 				82A0BC06CA0C4B75BCD56C7B /* NetRunnerRemoteTransport.swift in Sources */,
 				45932C5E2AE54482BF9A54CE /* NetRunnerSSHHosts.swift in Sources */,
