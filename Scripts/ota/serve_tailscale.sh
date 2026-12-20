@@ -19,8 +19,19 @@ command -v tailscale >/dev/null || { echo "error: tailscale CLI not found" >&2; 
 # HTTPS requires HTTPS certs enabled for the tailnet (Tailscale admin: Enable HTTPS / MagicDNS).
 # `tailscale serve` is tailnet-scoped; we never call `tailscale funnel`.
 echo "Serving $OTA_ROOT over Tailscale HTTPS (tailnet-only; NOT funnel/public)…"
-tailscale serve --bg "$OTA_ROOT"
+# The Mac App Store Tailscale cannot serve a folder ("Path serving is not supported on macOS"), so
+# serve the store from a loopback-only static server and let `tailscale serve` proxy 443 to it.
+PORT="${OTA_PORT:-18090}"
+if ! tailscale serve --bg "$OTA_ROOT" 2>/dev/null; then
+  if ! curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/"; then
+    nohup python3 -I -m http.server "$PORT" --bind 127.0.0.1 --directory "$OTA_ROOT" \
+      >"$OTA_ROOT/.serve.log" 2>&1 &
+    sleep 1
+  fi
+  curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/" || { echo "error: local OTA server did not start" >&2; exit 1; }
+  tailscale serve --bg --https=443 "http://127.0.0.1:$PORT"
+fi
 tailscale serve status || true
 echo
 echo "Open the printed https://<host>.ts.net URL in Safari on the Duo and tap Install."
-echo "To stop serving:  tailscale serve --https=443 off   (or: tailscale serve reset)"
+echo "To stop serving:  tailscale serve --https=443 off   (and stop the loopback server on port ${OTA_PORT:-18090})"
