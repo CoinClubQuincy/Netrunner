@@ -16,14 +16,14 @@ struct PhoneClawGatewayApp: App {
     @State private var model = GatewayModel()
 
     var body: some Scene {
-        WindowGroup("NetRunner Gateway", id: "main") {
+        WindowGroup("NetRunner", id: "main") {
             GatewayDashboardView(model: model)
                 .preferredColorScheme(.dark)
                 .tint(GatewayTheme.accent)
         }
         .defaultSize(width: 1280, height: 854)
 
-        MenuBarExtra("NetRunner Gateway", systemImage: "terminal") {
+        MenuBarExtra("NetRunner", systemImage: "terminal") {
             GatewayPopover(model: model)
                 .preferredColorScheme(.dark)
                 .tint(GatewayTheme.accent)
@@ -655,9 +655,17 @@ final class GatewayModel {
         // 弹醒目的系统提示 (不藏在菜单栏弹窗里),激活 app 到前台。
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Allow \(name) to pair with this Mac?"
-        alert.informativeText = "NetRunner on this device will be able to start Claude Code sessions here. Build access stays limited to the workspaces listed as build: in Claude Code settings. Deploy, push and ARC are never allowed. This request closes in 2 minutes."
-        alert.addButton(withTitle: "Allow")
+        // A first-step request carries "<device> — pairing code <code>": lead with the code to compare.
+        let parts = name.components(separatedBy: " — pairing code ")
+        let scope = "It will be able to use Claude, Codex and builds on this Mac (builds only in the workspaces you allow). Deploy, push and ARC are never allowed from here. This request closes in 2 minutes."
+        if parts.count == 2 {
+            alert.messageText = "Approve connection from \(parts[0])?"
+            alert.informativeText = "Code: \(parts[1])\n\nApprove only if your phone shows this same code.\n\n" + scope
+        } else {
+            alert.messageText = "Finish connecting \(name)?"
+            alert.informativeText = scope
+        }
+        alert.addButton(withTitle: "Approve")
         alert.addButton(withTitle: "Deny")
         let timer = Timer(timeInterval: Self.approvalDeadline, repeats: false) { _ in
             MainActor.assumeIsolated {
@@ -1110,7 +1118,7 @@ enum GatewaySection: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .providers: return "Local private runtime"
-        case .devices: return "Paired iPhone clients"
+        case .devices: return "Connected phones"
         case .logs: return "Recent events"
         }
     }
@@ -1156,7 +1164,7 @@ struct GatewayDashboardView: View {
                     Text("NetRunner")
                         .font(.system(size: 18, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textPrimary)
-                    Text("Gateway")
+                    Text("for Mac")
                         .font(.system(size: 12, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textTertiary)
                 }
@@ -1204,7 +1212,10 @@ struct GatewayDashboardView: View {
 
     private var mainArea: some View {
         ScrollView {
-            detailContent
+            VStack(alignment: .leading, spacing: 28) {
+                readyBanner
+                detailContent
+            }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 28)
                 .padding(.vertical, 42)
@@ -1220,7 +1231,7 @@ struct GatewayDashboardView: View {
         case .providers:
             RuntimeSourceWorkspaceView(model: model)
         case .devices:
-            LegacyWorkspacePanel(title: "Devices", subtitle: "Paired iPhone clients") {
+            LegacyWorkspacePanel(title: "Devices", subtitle: "Connected phones") {
                 pairedDevicesPanel
             }
         case .logs:
@@ -1228,6 +1239,29 @@ struct GatewayDashboardView: View {
                 runtimePanel
             }
         }
+    }
+
+    /// The one thing the owner needs on this Mac: is it ready, and how to connect the phone.
+    private var readyBanner: some View {
+        let failed = model.gatewayStatus.hasPrefix("Failed to start") || model.providerConfigError != nil
+        return HStack(spacing: 16) {
+            SoftIcon(systemName: failed ? "exclamationmark.triangle" : (model.running ? "checkmark" : "hourglass"),
+                     color: failed ? GatewayTheme.danger : (model.running ? GatewayTheme.accentGreen : GatewayTheme.textTertiary),
+                     size: 44)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(failed ? "NetRunner needs attention" : (model.running ? "NetRunner is ready" : "Starting NetRunner…"))
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .foregroundStyle(GatewayTheme.textPrimary)
+                Text(failed ? "Open Logs for details." : "Connect your Duo to this Mac: in NetRunner, tap Connect a computer.")
+                    .font(.system(size: 14, design: .rounded))
+                    .foregroundStyle(GatewayTheme.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(GatewayTheme.bgElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(GatewayTheme.border, lineWidth: 1))
+        .accessibilityIdentifier("netrunner.ready")
     }
 
     private var statusColor: Color {
@@ -3804,7 +3838,7 @@ struct GatewayPopover: View {
                     Text("NetRunner")
                         .font(.system(size: 15, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textPrimary)
-                    Text("Gateway")
+                    Text("for Mac")
                         .font(.system(size: 11, weight: .regular, design: .rounded))
                         .foregroundStyle(GatewayTheme.textTertiary)
                 }

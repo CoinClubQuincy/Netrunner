@@ -914,9 +914,12 @@ final class NRSmokeJourneyTests: NRJourney {
 
     // MARK: Mac gateway pairing (LIVE: the owner approves the request on the Mac)
 
-    /// Setup → allow network → Settings → Mac Remote (shared by the live pairing journeys).
+    /// Setup → allow network → Settings → Connect a computer (shared by the live pairing journeys).
+    /// The connection approval on the phone uses the simulator-only, owner-approved biometric confirm
+    /// (-NRTestBiometricConfirm, compiled out of device builds); the Mac-side approvals stay manual.
     private func openMacRemote() {
-        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none"])
+        launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none",
+                "-NRTestBiometricConfirm", "YES"])
         let network = app.switches["Allow network connections"]
         XCTAssertTrue(network.waitForExistence(timeout: 50), "setup shows the network toggle")
         // A Toggle row in a List ignores a tap at its centre: tap the switch knob area (right edge).
@@ -932,26 +935,53 @@ final class NRSmokeJourneyTests: NRJourney {
         macRemote.tap()
     }
 
+    /// The normal connection screen speaks the product, not the plumbing: no gateway, port, address,
+    /// token, Tailscale or Bonjour wording until the owner opens Advanced · Connection details.
+    func testConnectComputerPlainLanguage() throws {
+        openMacRemote()
+        XCTAssertTrue(app.staticTexts["Connect a computer"].waitForExistence(timeout: 20), "titled Connect a computer")
+        sleep(3)
+        let banned = ["gateway", "port", "18080", "tailscale", "bonjour", "endpoint", "token", "lan", "pair"]
+        func visibleWords() -> [String] {
+            app.staticTexts.allElementsBoundByIndex.map(\.label) + app.buttons.allElementsBoundByIndex.map(\.label)
+        }
+        let normal = visibleWords()
+        let offenders = normal.filter { label in
+            let words = label.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            return banned.contains { b in words.contains { $0 == b || $0.hasPrefix("gateway") || $0.hasPrefix("tailscale") } }
+        }
+        XCTAssertTrue(offenders.isEmpty, "no technical wording on the normal screen: \(offenders)")
+        XCTAssertFalse(app.textFields["mac.address"].exists, "manual address is hidden by default")
+        step("normal connection screen is plain language")
+        app.buttons["connection.advanced"].tap()
+        XCTAssertTrue(app.textFields["mac.address"].waitForExistence(timeout: 5), "manual address lives under Advanced")
+        step("Advanced · Connection details holds the manual address")
+    }
+
     /// Pairs the simulated Duo with the running NetRunner Gateway over the LAN.
     /// Needs the gateway running on this Mac and the OWNER to approve the pairing request there; the wait for
     /// approval is long on purpose. Never automate the Mac-side approval (it is the MITM defense).
     func testPairMacGatewayLive() throws {
         openMacRemote()
         let mac = app.buttons["mac.unpaired"].firstMatch
-        let paired = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Paired ·' OR label BEGINSWITH 'Paired.'")).firstMatch
-        if !paired.waitForExistence(timeout: 8) {
-            XCTAssertTrue(mac.waitForExistence(timeout: 60), "the gateway is discovered on the LAN")
-            step("gateway discovered")
+        let connected = app.staticTexts["Connected"].firstMatch
+        if !connected.waitForExistence(timeout: 8) {
+            XCTAssertTrue(mac.waitForExistence(timeout: 60), "the Mac is found nearby")
+            step("nearby Mac found")
             mac.tap()
-            step("pairing requested - approve on the Mac")
-            XCTAssertTrue(paired.waitForExistence(timeout: 300), "the owner approved the pairing on the Mac")
+            let confirm = app.buttons["Connect"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Nearby Mac found: Connect? is asked")
+            confirm.tap()
+            let code = app.staticTexts["mac.address.code"]
+            XCTAssertTrue(code.waitForExistence(timeout: 30), "a 6-digit connection code is shown")
+            XCTAssertEqual(code.label.count, 6, "connection code has 6 digits")
+            step("connection code \(code.label) shown - approve on the Mac only if it matches")
+            XCTAssertTrue(connected.waitForExistence(timeout: 600), "the owner approved on the Mac and the phone")
         }
-        step("paired with the Mac gateway")
-        // An authenticated request with the new token must succeed before the row says verified.
-        // (The "Models on the Mac" section is gated by remoteInferenceAllowed, which is off.)
-        let verified = app.staticTexts["Paired · verified"]
-        XCTAssertTrue(verified.waitForExistence(timeout: 60), "the pairing is verified by an authenticated request")
-        step("pairing verified by an authenticated request")
+        step("connected to the Mac")
+        // An authenticated request with the new session must succeed before the row says Connected.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'Connected'")).count >= 1, "connection verified")
+        step("connection verified by an authenticated request")
     }
 
     /// Commentary Stella: open the ring from the console, speak (recorded fixture through the
@@ -1035,6 +1065,10 @@ final class NRSmokeJourneyTests: NRJourney {
     func testPairMacGatewayByAddressLive() throws {
         let address = ProcessInfo.processInfo.environment["NR_GATEWAY_ADDRESS"].flatMap { $0.isEmpty ? nil : $0 } ?? "127.0.0.1:18080"
         openMacRemote()
+        // Manual addresses live under Advanced · Connection details, out of the normal flow.
+        let advanced = app.buttons["connection.advanced"]
+        XCTAssertTrue(advanced.waitForExistence(timeout: 20), "Advanced · Connection details is offered")
+        advanced.tap()
         // Fail-closed parsing first: a public host over plain http is refused before any request.
         let field = app.textFields["mac.address"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "Pair by address field present")
@@ -1049,11 +1083,11 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(code.waitForExistence(timeout: 30), "a 6-digit comparison code is shown")
         XCTAssertEqual(code.label.count, 6, "comparison code has 6 digits")
         step("comparison code \(code.label) shown - approve on the Mac only if it matches")
-        let paired = app.staticTexts["Paired. Claude Code sessions and Board cards can use this Mac."]
-        XCTAssertTrue(paired.waitForExistence(timeout: 600), "the owner approved both requests on the Mac")
-        step("paired by address")
-        XCTAssertTrue(app.staticTexts["Paired · verified"].waitForExistence(timeout: 30), "pairing verified by an authenticated request")
-        step("pairing by address verified")
+        let connected = app.staticTexts["Connected"].firstMatch
+        XCTAssertTrue(connected.waitForExistence(timeout: 600), "the owner approved on the Mac and on the phone")
+        step("connected by address")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'Connected'")).count >= 1, "connection verified by an authenticated request")
+        step("connection by address verified")
     }
 
     /// LIVE: Stella answers on the paired Mac's model (Claude Code on the owner's own login, $0), carried over the

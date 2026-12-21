@@ -31,6 +31,11 @@ struct RemoteMacSettingsView: View {
     @State private var addressError: String?
     @State private var bindingsRevision = 0   // BindingStore isn't observable; bump to redraw
     @State private var consentModel: ModelDescriptor?
+    /// A nearby Mac the owner tapped: confirm before starting the connection.
+    @State private var connectCandidate: DiscoveredMac?
+    /// Technical controls (manual address, addresses, last error) stay out of the normal flow.
+    @State private var showAdvanced = false
+    @State private var lastDetail: String?
     @AppStorage(NetRunnerNetworkPolicy.remoteInferenceKey) private var allowProviderInference = false
 
     /// A paired Mac the owner chose to set up secure unlock for (sealed pairing + enrollment).
@@ -72,12 +77,13 @@ struct RemoteMacSettingsView: View {
                         // it never replaces Stella's local model. Remote model inference stays
                         // a separate, disabled switch.
                         if NetRunnerNetworkPolicy.isolated {
-                            Text("Network isolation is on. Turn it off to pair a Mac for Claude Code sessions.").font(.caption)
+                            Text("Network connections are off. Turn them on to connect a computer.").font(.caption)
                         } else {
+                            if addressCode != nil { codePanel }
                             macSection
                             if !addressBoundMacs.isEmpty { addressBoundSection }
-                            addressSection
                             if !remoteModels.isEmpty { remoteModelsSection }
+                            advancedSection
                         }
                     }
                     .padding(.horizontal, 24)
@@ -105,7 +111,15 @@ struct RemoteMacSettingsView: View {
             }
             .accessibilityIdentifier("mac.model.consent")
         } message: { _ in
-            Text("Stella will send text from the conversation and relevant tool results to your paired Mac over the paired, end-to-end sealed channel when you use this model.")
+            Text("Stella will send text from the conversation and relevant tool results to your connected Mac over an end-to-end sealed connection when you use this model.")
+        }
+        .confirmationDialog(connectCandidate.map { "Nearby Mac found: \($0.name)" } ?? "",
+                            isPresented: Binding(get: { connectCandidate != nil }, set: { if !$0 { connectCandidate = nil } }),
+                            titleVisibility: .visible, presenting: connectCandidate) { mac in
+            Button("Connect") { connect(mac) }
+                .accessibilityIdentifier("connect.confirm")
+        } message: { _ in
+            Text("You'll check that both screens show the same six-digit code, then approve with your fingerprint.")
         }
         .sheet(item: $unlockTarget) { target in
             MacUnlockSetupSheet(engine: engine, macID: target.id, macName: target.name)
@@ -116,7 +130,7 @@ struct RemoteMacSettingsView: View {
 
     private var header: some View {
         ZStack {
-            Text(tr("Mac 远程推理", "Mac Remote", "Mac リモート推論"))
+            Text(tr("连接电脑", "Connect a computer", "コンピュータを接続"))
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .opacity(0.72)
@@ -157,7 +171,7 @@ struct RemoteMacSettingsView: View {
 
     private var macSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(tr("局域网内的 Mac", "Macs on your LAN", "LAN内のMac"))
+            sectionHeader(tr("附近", "Nearby", "近く"))
 
             if discoveredMacs.isEmpty {
                 searchingRow
@@ -169,10 +183,10 @@ struct RemoteMacSettingsView: View {
             }
 
             // 脚注只在空闲时给(教一遍流程);有状态后由状态条接管,避免「点允许」重复。
-            if status == nil {
+            if status == nil, discoveredMacs.contains(where: { !isPaired($0) }) {
                 Text(tr(
-                    "点一台配对,在 Mac 上点「允许」。",
-                    "Tap to pair; approve on the Mac.",
+                    "点一台 Mac 进行连接。",
+                    "Tap a Mac to connect.",
                     "タップしてペアリング、Mac側で「許可」。"
                 ))
                 .font(.system(size: 12))
@@ -187,7 +201,7 @@ struct RemoteMacSettingsView: View {
             ProgressView()
                 .controlSize(.small)
                 .tint(Theme.textTertiary)
-            Text(tr("正在搜索局域网内的 Mac…", "Searching your LAN…", "LAN内のMacを検索中…"))
+            Text(tr("正在寻找附近的 Mac…", "Looking for nearby Macs…", "近くのMacを探しています…"))
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 0)
@@ -201,7 +215,7 @@ struct RemoteMacSettingsView: View {
         if isPaired(mac) {
             pairedMacRow(mac)
         } else {
-            Button { pair(mac) } label: { unpairedMacRow(mac) }
+            Button { connectCandidate = mac } label: { unpairedMacRow(mac) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mac.unpaired")
                 .disabled(pairingKey != nil)
@@ -224,6 +238,10 @@ struct RemoteMacSettingsView: View {
                 ProgressView()
                     .controlSize(.small)
                     .tint(Theme.textTertiary)
+            } else {
+                Text("Connect")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.accent)
             }
         }
         .padding(.vertical, 14)
@@ -235,37 +253,35 @@ struct RemoteMacSettingsView: View {
             Image(systemName: "desktopcomputer")
                 .font(.system(size: 16))
                 .foregroundStyle(Theme.textSecondary)
-            Text(mac.name)
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(pairLabel(mac))
-                .font(.system(size: 12))
-                .foregroundStyle(checks[key(mac)] == .verified ? Theme.cyan : Theme.textTertiary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(mac.name)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(pairLabel(mac))
+                    .font(.system(size: 12))
+                    .foregroundStyle(checks[key(mac)] == .verified ? Theme.cyan : Theme.textTertiary)
+            }
             Spacer(minLength: 12)
-            Button { unlockTarget = UnlockTarget(id: key(mac), name: mac.name) } label: {
-                Text(tr("解锁", "Unlock", "ロック解除"))
-                    .font(.system(size: 13))
+            Menu {
+                Button { unlockTarget = UnlockTarget(id: key(mac), name: mac.name) } label: {
+                    Label(tr("解锁 Mac", "Unlock this Mac", "Macのロック解除"), systemImage: "lock.open")
+                }
+                Button(role: .destructive) { unpair(mac) } label: {
+                    Label(tr("移除连接", "Remove connection", "接続を削除"), systemImage: "minus.circle")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
-                    .padding(.vertical, 5)
-                    .padding(.horizontal, 10)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .disabled(pairingKey != nil)
-            Button { unpair(mac) } label: {
-                Text(tr("解除", "Unpair", "解除"))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.vertical, 5)
-                    .padding(.horizontal, 10)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            .accessibilityLabel("More")
             .disabled(pairingKey != nil)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
     }
 
     // MARK: Pair by address
@@ -284,29 +300,22 @@ struct RemoteMacSettingsView: View {
 
     private var addressBoundSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("Paired by address")
+            sectionHeader("Your computers")
             ForEach(Array(addressBoundMacs.enumerated()), id: \.element.macID) { idx, binding in
                 HStack(spacing: 12) {
-                    Image(systemName: "network")
+                    Image(systemName: "desktopcomputer")
                         .font(.system(size: 16))
                         .foregroundStyle(Theme.textSecondary)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(binding.name)
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                        Text(binding.endpoint ?? "")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.textTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+                    Text(binding.name)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
                     Text(pairLabel(macID: binding.macID))
                         .font(.system(size: 12))
                         .foregroundStyle(checks[binding.macID] == .verified ? Theme.cyan : Theme.textTertiary)
                     Spacer(minLength: 12)
                     Button { unpair(macID: binding.macID, root: binding.endpoint.flatMap(URL.init(string:))) } label: {
-                        Text("Unpair")
+                        Text("Remove")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.vertical, 5)
@@ -322,11 +331,72 @@ struct RemoteMacSettingsView: View {
         }
     }
 
+    /// The six-digit code both screens show while connecting.
+    private var codePanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Connection code")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
+            Text(addressCode ?? "")
+                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityIdentifier("mac.address.code")
+            Text("Your Mac shows a code too. Approve there only if it's the same.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Settings → Advanced → Connection details: manual address, saved addresses, last error.
+    private var advancedSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.easeInOut(duration: 0.15)) { showAdvanced.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text("Advanced · Connection details")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                    Image(systemName: showAdvanced ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("connection.advanced")
+            if showAdvanced {
+                VStack(alignment: .leading, spacing: 0) {
+                    addressSection
+                    let saved = engine.lan.bindings.all()
+                    if !saved.isEmpty {
+                        sectionHeader("Saved addresses").padding(.top, 18)
+                        ForEach(saved, id: \.macID) { b in
+                            Text("\(b.name): \(b.endpoint ?? "found nearby")")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .padding(.vertical, 3)
+                        }
+                    }
+                    if let lastDetail {
+                        sectionHeader("Last connection detail").padding(.top, 18)
+                        Text(lastDetail)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .padding(.top, 12)
+            }
+        }
+    }
+
     private var addressSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("Pair by address")
+            sectionHeader("Connect by address")
             HStack(spacing: 10) {
-                TextField("IP, host name or Tailscale name", text: $addressText)
+                TextField("IP address or host name", text: $addressText)
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textPrimary)
                     .textInputAutocapitalization(.never)
@@ -336,7 +406,7 @@ struct RemoteMacSettingsView: View {
                     .onSubmit { pairByAddress() }
                     .accessibilityIdentifier("mac.address")
                 Button { pairByAddress() } label: {
-                    Text("Pair")
+                    Text("Connect")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.vertical, 6)
@@ -348,28 +418,13 @@ struct RemoteMacSettingsView: View {
                 .accessibilityIdentifier("mac.address.pair")
             }
             .padding(.vertical, 12)
-            if let addressCode {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Pairing code")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textTertiary)
-                    Text(addressCode)
-                        .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Theme.textPrimary)
-                        .accessibilityIdentifier("mac.address.code")
-                    Text("Approve on the Mac only if it shows this same code.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .padding(.bottom, 8)
-            }
             if let addressError {
                 Text(addressError)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityIdentifier("mac.address.error")
             } else {
-                Text("For a Mac discovery can't see, such as one on another network over Tailscale. Port 18080 is assumed.")
+                Text("For a computer that isn't nearby, such as one reached over your private network. Default port 18080.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -385,37 +440,75 @@ struct RemoteMacSettingsView: View {
         }
         addressError = nil
         pairingKey = address.root.absoluteString
-        status = "Connecting to \(address.host)…"
+        status = "Connecting…"
         statusOK = false
         Task {
-            defer { pairingKey = nil }
             do {
                 let root = try await address.forTransport().root
-                let sealed = try await GatewayPairingCoordinator.begin(root: root, deviceName: deviceName)
-                addressCode = sealed.code
-                status = "Compare the code below with the one on your Mac, then approve there."
-                let credentials = try await GatewayPairingCoordinator.complete(sealed)
-                addressCode = nil
-                status = "Code confirmed. Approve the second request on your Mac to allow Claude Code sessions."
-                guard credentials.macID == sealed.macID,
-                      let binding = await engine.lan.pair(address: root, verifiedMacID: credentials.macID,
-                                                          name: address.displayName, deviceName: deviceName) else {
-                    let reason = engine.lan.lastPairError ?? "no response"
-                    status = "Pairing failed: \(reason)"
-                    return
-                }
-                checks[binding.macID] = .verified
-                bindingsRevision += 1
-                addressText = ""
-                status = "Paired. Claude Code sessions and Board cards can use this Mac."
-                statusOK = true
-                await engine.refreshRemoteModels()
+                await connectVerified(root: root, name: address.displayName)
             } catch {
-                addressCode = nil
-                status = "Pairing failed: \(error.localizedDescription)"
-                statusOK = false
+                pairingKey = nil
+                fail("Mac unavailable", detail: error.localizedDescription)
             }
         }
+    }
+
+    /// Nearby Mac: resolve where it is, then the same verified connection as by address.
+    private func connect(_ mac: DiscoveredMac) {
+        guard pairingKey == nil else { return }
+        pairingKey = key(mac)
+        status = "Connecting to \(mac.name)…"
+        statusOK = false
+        Task {
+            guard let root = await engine.lan.resolveRoot(mac.endpoint) else {
+                pairingKey = nil
+                fail("Mac unavailable", detail: "could not resolve the nearby Mac's address")
+                return
+            }
+            await connectVerified(root: root, name: mac.name)
+        }
+    }
+
+    /// One connection flow for every Mac:
+    /// 1. sealed handshake: both screens show the same 6-digit code; the owner approves on the Mac;
+    /// 2. the owner approves on this phone with a fresh fingerprint (no reuse) before anything is saved;
+    /// 3. the verified Mac issues this phone's session (the Mac asks once more), checked by an authenticated request.
+    private func connectVerified(root: URL, name: String) async {
+        defer { pairingKey = nil }
+        do {
+            let sealed = try await GatewayPairingCoordinator.begin(root: root, deviceName: deviceName)
+            addressCode = sealed.code
+            status = "Check the code on your Mac, then approve it there."
+            let credentials = try await sealed.finish()
+            addressCode = nil
+            status = "Needs approval"
+            guard credentials.macID == sealed.macID else { return fail("Couldn't verify this Mac", detail: "identity mismatch") }
+            guard await StellaAppLock.confirmWithBiometrics("Approve connection to \(name)") else {
+                return fail("Needs approval: the connection wasn't approved, so nothing was saved.", detail: "fingerprint not confirmed")
+            }
+            _ = GatewayCredentialVault.save(credentials)
+            status = "Almost done: approve once more on your Mac."
+            guard let binding = await engine.lan.pair(address: root, verifiedMacID: credentials.macID,
+                                                      name: name, deviceName: deviceName) else {
+                return fail("Couldn't connect to \(name). Try again.", detail: engine.lan.lastPairError ?? "no response")
+            }
+            checks[binding.macID] = .verified
+            bindingsRevision += 1
+            addressText = ""
+            lastDetail = nil
+            status = "Connected"
+            statusOK = true
+            await engine.refreshRemoteModels()
+        } catch {
+            addressCode = nil
+            fail("Couldn't connect to \(name). Try again.", detail: error.localizedDescription)
+        }
+    }
+
+    private func fail(_ message: String, detail: String) {
+        status = message
+        statusOK = false
+        lastDetail = detail
     }
 
     private func unpair(macID: String, root: URL?) {
@@ -430,7 +523,7 @@ struct RemoteMacSettingsView: View {
                 engine.config.selectedModelID = engine.installedModelID(preferredIDs: []) ?? ModelDescriptor.gemma4E2B.id
                 engine.reloadModel()
             }
-            status = "Unpaired"
+            status = "Connection removed"
             statusOK = false
         }
     }
@@ -513,10 +606,10 @@ struct RemoteMacSettingsView: View {
 
     private func pairLabel(macID: String) -> String {
         switch checks[macID] {
-        case .verified: return "Paired · verified"
-        case .unreachable: return "Paired · Mac not reachable"
-        case .rejected: return "Not paired"
-        case nil: return "Checking…"
+        case .verified: return "Connected"
+        case .unreachable: return "Mac unavailable"
+        case .rejected: return "Connection removed"
+        case nil: return "Reconnecting…"
         }
     }
 
@@ -527,7 +620,7 @@ struct RemoteMacSettingsView: View {
             let result = await engine.lan.verify(binding)
             checks[binding.macID] = result
             if result == .rejected {
-                status = "\(binding.name) no longer accepts this phone (its gateway was reinstalled or reset). Tap it to pair again."
+                status = "Connection removed: \(binding.name) no longer recognizes this phone. Connect it again."
                 statusOK = false
             }
         }
@@ -535,40 +628,6 @@ struct RemoteMacSettingsView: View {
 
     private func isPaired(_ mac: DiscoveredMac) -> Bool {
         engine.lan.bindings.binding(macID: key(mac)) != nil
-    }
-
-    private func pair(_ mac: DiscoveredMac) {
-        let k = key(mac)
-        pairingKey = k
-        // Mac 名 + 转圈已在列表行里;状态条只说「现在去 Mac 上点允许」这件事。
-        status = tr(
-            "请在 Mac 上点「允许」完成配对",
-            "Approve the request on your Mac",
-            "Mac側で「許可」を押してください"
-        )
-        statusOK = false
-        Task {
-            let binding = await engine.lan.pair(mac, deviceName: deviceName)
-            await engine.refreshRemoteModels()
-            pairingKey = nil
-            if let binding { checks[binding.macID] = .verified }
-            if binding != nil {
-                status = tr(
-                    "已连接,选择下方模型即可",
-                    "Paired. Claude Code sessions and Board cards can use this Mac.",
-                    "接続済み。下のモデルを選択してください"
-                )
-                statusOK = true
-            } else {
-                let reason = engine.lan.lastPairError ?? tr("Mac 没响应", "no response", "応答なし")
-                status = tr(
-                    "配对失败:\(reason)",
-                    "Pairing failed: \(reason)",
-                    "ペアリング失敗:\(reason)"
-                )
-                statusOK = false
-            }
-        }
     }
 
     private func unpair(_ mac: DiscoveredMac) {
@@ -585,7 +644,7 @@ struct RemoteMacSettingsView: View {
             }
             // 设 status(@State)顺带触发重渲染:BindingStore 非 @Observable,
             // 否则解除后该行不会翻回「未配对」态。
-            status = tr("已解除配对", "Unpaired", "ペアリングを解除しました")
+            status = tr("已移除连接", "Connection removed", "接続を削除しました")
             statusOK = false
         }
     }
@@ -603,7 +662,7 @@ struct RemoteMacSettingsView: View {
         engine.reloadModel()
         // reloadModel reverts a selection that cannot run; never report a switch that did not happen.
         guard engine.config.selectedModelID == model.id else {
-            status = "This Mac's model can't be used right now. Check the pairing and that network connections are allowed."
+            status = "This Mac's model can't be used right now. Check that the Mac is connected and network connections are on."
             statusOK = false
             return
         }

@@ -576,11 +576,11 @@ struct ConfigurationsView: View {
 
     private var remoteMacSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionLabel(tr("Mac 远程推理", "Mac Remote", "Mac リモート推論"))
+            sectionLabel(tr("电脑", "Computers", "コンピュータ"))
             Button { showRemoteMac = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "desktopcomputer")
-                    Text(tr("连接局域网内的 Mac", "Connect to a Mac on your LAN", "同じLAN内のMacに接続"))
+                    Text(tr("连接电脑", "Connect a computer", "コンピュータを接続"))
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(SettingsStyle.secondary)
                 }
