@@ -18,16 +18,22 @@ struct PhoneClawGatewayApp: App {
     var body: some Scene {
         WindowGroup("NetRunner Gateway", id: "main") {
             GatewayDashboardView(model: model)
+                .preferredColorScheme(.dark)
+                .tint(GatewayTheme.accent)
         }
         .defaultSize(width: 1280, height: 854)
 
-        MenuBarExtra("NetRunner Gateway", systemImage: "antenna.radiowaves.left.and.right") {
+        MenuBarExtra("NetRunner Gateway", systemImage: "terminal") {
             GatewayPopover(model: model)
+                .preferredColorScheme(.dark)
+                .tint(GatewayTheme.accent)
         }
         .menuBarExtraStyle(.window)   // 富 SwiftUI 弹窗,而非简单菜单
 
         Settings {
             ProviderSettingsView(model: model)
+                .preferredColorScheme(.dark)
+                .tint(GatewayTheme.accent)
         }
     }
 }
@@ -36,6 +42,7 @@ struct PhoneClawGatewayApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSApp.appearance = NSAppearance(named: .darkAqua)   // NetRunner is dark-only; alerts and menus match
         GatewayAppIcon.install()
         DispatchQueue.main.async {
             GatewayAppIcon.install()
@@ -1027,22 +1034,23 @@ final class GatewayModel {
 
 // MARK: - 主窗口 UI
 
+/// NetRunner's palette (UI/Theme.swift in the iOS app): one dark, neon look across the app and gateway.
 private enum GatewayTheme {
-    static let bg = Color(pcLight: "F8F5EF", dark: "15130F")
-    static let bgElevated = Color(pcLight: "FFFFFF", dark: "211E19")
-    static let bgHover = Color(pcLight: "EAE5DB", dark: "2D2821")
-    static let textPrimary = Color(pcLight: "3A342E", dark: "EFE9DF")
-    static let textSecondary = Color(pcLight: "70675E", dark: "B9AFA3")
-    static let textTertiary = Color(pcLight: "B8ADA0", dark: "756D63")
-    static let accent = Color(pcLight: "C77A3F", dark: "D59B63")
-    static let accentSubtle = Color(pcLight: "C77A3F", dark: "D59B63").opacity(0.16)
-    static let accentMuted = Color(pcLight: "C39660", dark: "C99B68")
-    static let accentGreen = Color(pcLight: "7CB87C", dark: "8FD08F")
-    static let accentBlue = Color(pcLight: "6F94B8", dark: "8CAFD1")
-    static let accentPurple = Color(pcLight: "8D7AA8", dark: "A894C7")
-    static let border = Color(pcLight: "E0DED7", dark: "39332A")
-    static let borderSubtle = Color(pcLight: "F0EBE2", dark: "2B261F")
-    static let danger = Color(pcLight: "9E554D", dark: "E08B80")
+    static let bg = Color(pcLight: "08090B", dark: "08090B")
+    static let bgElevated = Color(pcLight: "111216", dark: "111216")
+    static let bgHover = Color(pcLight: "191B20", dark: "191B20")
+    static let textPrimary = Color(pcLight: "EEEEEF", dark: "EEEEEF")
+    static let textSecondary = Color(pcLight: "A0A2AB", dark: "A0A2AB")
+    static let textTertiary = Color(pcLight: "63636B", dark: "63636B")
+    static let accent = Color(pcLight: "F34B65", dark: "F34B65")
+    static let accentSubtle = Color(pcLight: "F34B65", dark: "F34B65").opacity(0.14)
+    static let accentMuted = Color(pcLight: "B83A50", dark: "B83A50")
+    static let accentGreen = Color(pcLight: "80BBA4", dark: "80BBA4")
+    static let accentBlue = Color(pcLight: "2BD9E8", dark: "2BD9E8")     // NetRunner cyan
+    static let accentPurple = Color(pcLight: "D8AC75", dark: "D8AC75")   // NetRunner warning amber
+    static let border = Color(pcLight: "292B31", dark: "292B31")
+    static let borderSubtle = Color(pcLight: "1C1E23", dark: "1C1E23")
+    static let danger = Color(pcLight: "FF4D4F", dark: "FF4D4F")
 }
 
 private extension Color {
