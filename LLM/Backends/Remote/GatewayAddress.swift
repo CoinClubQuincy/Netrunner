@@ -2,14 +2,14 @@ import Foundation
 
 // MARK: - Pair by address: typed gateway endpoint (fallback to Bonjour discovery)
 //
-// Turns what the owner types ("100.64.182.25", "mac.tail1234.ts.net", "192.168.1.20:18080",
+// Turns what the owner types ("100.x.y.z", "mac.<tailnet>.ts.net", "192.168.x.y:18080",
 // "[fe80::1]:18080", "https://gw.example.com") into the gateway root http(s)://host:port.
 // The address only says WHERE to connect; identity is proven by the sealed comparison-code
 // handshake that follows (GatewayPairingCoordinator), never by the address itself.
 //
 // Fail-closed transport rule: the session token later travels as a Bearer header, so plain
 // http is accepted only toward hosts that are loopback, private LAN, link-local, Tailscale
-// (100.64.0.0/10, fd7a:115c:a1e0::/48, *.ts.net) or local names (.local, .lan, .home.arpa,
+// (100.64/10 CGNAT, fd7a:115c:a1e0::/48, *.ts.net) or local names (.local, .lan, .home.arpa,
 // .internal, single-label). Any other host must be typed with https://.
 
 struct GatewayAddress: Equatable, Sendable {
@@ -27,7 +27,7 @@ struct GatewayAddress: Equatable, Sendable {
         return URL(string: "\(scheme)://\(h):\(port)")!
     }
 
-    /// Short human label for a Mac paired by address ("studio" from "studio.tail1234.ts.net").
+    /// Short human label for a Mac paired by address ("studio" from "studio.<tailnet>.ts.net").
     var displayName: String {
         if Self.ipv4(host) != nil || host.contains(":") { return host }
         return String(host.split(separator: ".").first ?? Substring(host))

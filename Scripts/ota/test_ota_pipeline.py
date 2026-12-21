@@ -21,7 +21,7 @@ import make_portal  # noqa: E402
 class ManifestTests(unittest.TestCase):
     def test_well_formed_itms_manifest(self):
         m = make_manifest.build_manifest(
-            ipa_url="https://mac.tailnet.ts.net/releases/1.0.0/NetRunner.ipa",
+            ipa_url="https://mac.ts.net/releases/1.0.0/NetRunner.ipa",
             bundle_id="com.coinclubquincy.netrunner", bundle_version="100", title="NetRunner")
         item = m["items"][0]
         self.assertEqual(item["metadata"]["bundle-identifier"], "com.coinclubquincy.netrunner")
@@ -51,15 +51,15 @@ class PortalTests(unittest.TestCase):
         ]
 
     def test_install_link_points_at_manifest_over_https(self):
-        html = make_portal.render("https://mac.tailnet.ts.net", self._releases())
+        html = make_portal.render("https://mac.ts.net", self._releases())
         # The href is HTML-escaped (& -> &amp;) as valid markup; Safari decodes it on tap.
         self.assertIn(
-            "itms-services://?action=download-manifest&amp;url=https%3A%2F%2Fmac.tailnet.ts.net%2Freleases%2F1.1.0%2Fmanifest.plist",
+            "itms-services://?action=download-manifest&amp;url=https%3A%2F%2Fmac.ts.net%2Freleases%2F1.1.0%2Fmanifest.plist",
             html)
         # The install_link helper itself emits the unescaped itms-services URL.
         self.assertEqual(
-            make_portal.install_link("https://mac.tailnet.ts.net/releases/1.1.0/manifest.plist"),
-            "itms-services://?action=download-manifest&url=https%3A%2F%2Fmac.tailnet.ts.net%2Freleases%2F1.1.0%2Fmanifest.plist")
+            make_portal.install_link("https://mac.ts.net/releases/1.1.0/manifest.plist"),
+            "itms-services://?action=download-manifest&url=https%3A%2F%2Fmac.ts.net%2Freleases%2F1.1.0%2Fmanifest.plist")
         self.assertIn("a" * 64, html)
         self.assertIn("b" * 64, html)
 
@@ -69,7 +69,7 @@ class PortalTests(unittest.TestCase):
 
     def test_rejects_non_https_base_url(self):
         with self.assertRaises(ValueError):
-            make_portal.render("http://mac.tailnet.ts.net", self._releases())
+            make_portal.render("http://mac.ts.net", self._releases())
 
     def test_escapes_release_values(self):
         rel = [{"version": "<script>", "bundle_version": "1", "date": "2026-12-17T00:00:00Z",
