@@ -39,7 +39,11 @@ enum StellaSituation {
             }
             now.append("plans: " + lines.joined(separator: "; ") + (plans.count > 3 ? " (+\(plans.count - 3) more)" : ""))
         }
-        return "Current local situation (use when relevant; do not infer unobserved remote state): " + now.joined(separator: "; ") + "."
+        var text = "Current local situation (use when relevant; do not infer unobserved remote state): " + now.joined(separator: "; ") + "."
+        // Stella's labelled operational state across sessions: values carry CURRENT/STALE/
+        // CONFLICTED/UNVERIFIED/UNKNOWN and their source; she must say which, never upgrade them.
+        if let truth = StellaTruthRuntime.shared.contextBlock() { text += "\n" + truth }
+        return text
     }
 
     /// The owner's words stay last.

@@ -743,6 +743,40 @@ final class NRSmokeJourneyTests: NRJourney {
         openSettingsPane("Memory & Knowledge", navBar: "Memory & Knowledge")
     }
 
+    /// Stella continuity across sessions (DEVELOPER_VALIDATION_MODE fixture, simulator): session 1 seeds
+    /// a labelled situation; after the app is terminated, session 2 (no fixture flag) still shows it,
+    /// with STALE / CONFLICTED / UNVERIFIED labels and sources, from Stella's persisted state.
+    func testStellaStatePersistsAcrossSessions() throws {
+        func openState(_ extra: [String]) {
+            launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES"] + extra)
+            let nav = app.buttons["Open navigation"]
+            XCTAssertTrue(nav.waitForExistence(timeout: 50), "main interface")
+            nav.tap()
+            XCTAssertTrue(app.buttons["drawer.Settings"].waitForExistence(timeout: 30)); app.buttons["drawer.Settings"].tap()
+            XCTAssertTrue(app.buttons["Memory & Knowledge"].waitForExistence(timeout: 30)); app.buttons["Memory & Knowledge"].tap()
+            let link = app.buttons["What Stella knows"]
+            XCTAssertTrue(link.waitForExistence(timeout: 30), "What Stella knows is listed"); link.tap()
+            XCTAssertTrue(app.staticTexts["stella.state.title"].waitForExistence(timeout: 20), "state screen open")
+        }
+        func expectLabels(_ session: String) {
+            let stale = app.descendants(matching: .any)["stella.state.fixture.arc.health.status"]
+            XCTAssertTrue(stale.waitForExistence(timeout: 20), "\(session): ARC health listed")
+            XCTAssertTrue(stale.label.contains("STALE"), "\(session): day-old health check is STALE, got \(stale.label)")
+            let gw = app.descendants(matching: .any)["stella.state.fixture.mac.gateway.status"]
+            XCTAssertTrue(gw.exists && gw.label.contains("CONFLICTED"), "\(session): disagreeing systems are CONFLICTED, got \(gw.label)")
+            let duo = app.descendants(matching: .any)["stella.state.fixture.duo.install.status"]
+            XCTAssertTrue(duo.exists && duo.label.contains("UNVERIFIED"), "\(session): an agent's claim is UNVERIFIED, got \(duo.label)")
+            step("\(session): \(stale.label) | \(gw.label) | \(duo.label)")
+        }
+        openState(["-NRTruthFixture", "YES"])
+        XCTAssertTrue(app.staticTexts["stella.state.source"].label.contains("DEVELOPER_VALIDATION_MODE"), "fixture run is marked")
+        expectLabels("session 1")
+        app.terminate()
+        openState([])
+        XCTAssertTrue(app.staticTexts["stella.state.source"].label.contains("LOCAL"), "local Intelligence Object answers")
+        expectLabels("session 2 (relaunched, no fixture flag)")
+    }
+
     /// Pillar journey (device/hardware surface): Settings -> Devices & Hardware.
     func testOpensDevicesHardwareSettings() throws {
         openSettingsPane("Devices & Hardware", navBar: "Devices & Hardware")

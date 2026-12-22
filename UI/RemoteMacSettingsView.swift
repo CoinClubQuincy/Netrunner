@@ -526,8 +526,10 @@ struct RemoteMacSettingsView: View {
                                                 name: name, deviceName: deviceName)
             }
             guard let binding else {
+                StellaTruthRuntime.shared.macConnection(name: name, connected: false, detail: "no session after approval")
                 return fail("Couldn't connect to \(name). Try again.", detail: engine.lan.lastPairError ?? "no response")
             }
+            StellaTruthRuntime.shared.macConnection(name: name, connected: true, detail: "code matched, approved on this phone, session issued")
             checks[binding.macID] = .verified
             bindingsRevision += 1
             addressText = ""
@@ -537,6 +539,7 @@ struct RemoteMacSettingsView: View {
             await engine.refreshRemoteModels()
         } catch {
             addressCode = nil
+            StellaTruthRuntime.shared.macConnection(name: name, connected: false, detail: "connection attempt failed")
             fail("Couldn't connect to \(name). Try again.", detail: error.localizedDescription)
         }
     }

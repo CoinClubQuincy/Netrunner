@@ -367,11 +367,15 @@ enum ArcBridge {
         for blocker in (o["blockers"] as? [[String: Any]]) ?? [] {
             lines.append("Blocked (\(blocker["kind"] as? String ?? "?")): " + String((blocker["detail"] as? String ?? "").prefix(1500)))
         }
+        let blockers = ((o["blockers"] as? [[String: Any]]) ?? []).map { "\($0["kind"] as? String ?? "?"): \(String(($0["detail"] as? String ?? "").prefix(200)))" }
         if NetRunnerAIPClient.terminalStates.contains(state) {
             try await NetRunnerJournal.shared.record("arc:objective", outcome: state, receipt: id)
+            var checks: [(String, String)] = []
             for e in (try? await client.evidence(id, manifest)) ?? [] {
                 lines.append("Evidence \(e["acceptance_id"] as? String ?? "?"): \(e["result"] as? String ?? "?") (\(e["method"] as? String ?? "?"))")
+                checks.append((e["acceptance_id"] as? String ?? "?", e["result"] as? String ?? "?"))
             }
+            await StellaTruthRuntime.shared.arcObjective(id: id, title: o["title"] as? String, state: state, blocked: blockers, evidence: checks)
             var budget = 6000
             for a in ((try? await client.artifacts(id, manifest)) ?? []).prefix(10) {
                 lines.append("Artifact \(a["name"] as? String ?? "?") (\(a["media_type"] as? String ?? "?"), \(a["bytes"] as? Int ?? 0) bytes, \(a["sha256"] as? String ?? ""))")
@@ -382,6 +386,7 @@ enum ArcBridge {
             }
             lines.append(await recordInObject(id, state: state, title: o["title"] as? String, lines: lines))
         } else {
+            await StellaTruthRuntime.shared.arcObjective(id: id, title: o["title"] as? String, state: state, blocked: blockers, evidence: [])
             lines.append("Still in progress on Arc; it continues while this device is away. Ask to check Arc objective \(id) for the result.")
         }
         return successPayload(result: lines.joined(separator: "\n"))

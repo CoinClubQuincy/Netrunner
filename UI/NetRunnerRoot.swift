@@ -2465,6 +2465,11 @@ private struct NRMemorySettings: View {
                 LabeledContent("Conversations", value: "\(engine.sessionStore.sessionSummaries.count)")
                 Button("Open history") { openDestination(.nrOpenHistory) }
                 Button("Plan drafts") { openDestination(.nrOpenGraphStudio) }
+                NavigationLink("What Stella knows") {
+                    ScrollView { StellaStateSettings().padding() }
+                        .background(Theme.bg)
+                        .navigationTitle("What Stella knows")
+                }
                 NavigationLink("Decisions & evidence") {
                     ScrollView {
                         StellaKnowledgeSettings().padding()
