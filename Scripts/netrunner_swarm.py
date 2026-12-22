@@ -266,7 +266,7 @@ def lane_gateway(r: Report) -> bool:
 
 RELEASE_FORBIDDEN = [b"NRTestBiometricConfirm", b"NRTestUnlock", b"NRTruthFixture", b"NRVoiceBenchmark",
                      b"NRDeveloperGateway", b"DEVELOPER_VALIDATION_MODE", b"StellaVoiceBenchmark", b"AUTO-APPROVED",
-                     b"NRMCPFixture", b"StellaFixtureExchange"]
+                     b"NRMCPFixture", b"StellaFixtureExchange", b"NRRingDemo"]
 RELEASE_CONTROL = [b"What Stella knows", b"Intelligence Object: "]
 
 

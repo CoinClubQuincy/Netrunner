@@ -170,3 +170,53 @@ final class StellaRingLiveActivity {
     }
     #endif
 }
+
+/// Holds the ring in one state for simulator UI tests (`-NRRingDemo <state>`), so each state
+/// can be photographed in the Dynamic Island and on the Lock Screen. Compiled only into Debug
+/// simulator builds; on a device the ring always follows the console.
+enum StellaRingDemo {
+    /// The state a UI test asked for, or nil in normal use.
+    static var state: StellaRingPhase? {
+        #if DEBUG && targetEnvironment(simulator)
+        return UserDefaults.standard.string(forKey: "NRRingDemo").flatMap(StellaRingPhase.init(rawValue:))
+        #else
+        return nil
+        #endif
+    }
+
+    /// The console readings that produce a state. Rest ("idle") is shown only after something
+    /// else, so it is reached through "listening".
+    static func readings(for state: StellaRingPhase, now: Date) -> [StellaRingInputs] {
+        switch state {
+        case .idle: [StellaRingInputs(activity: .listening), StellaRingInputs()]
+        case .listening: [StellaRingInputs(activity: .listening)]
+        case .processing: [StellaRingInputs(activity: .thinking)]
+        case .speaking: [StellaRingInputs(activity: .speaking)]
+        case .interrupted: [StellaRingInputs(lastTurn: StellaRingTurnEnd(.interrupted, at: now))]
+        case .agentWorking: [StellaRingInputs(agentTasks: 2)]
+        case .waitingForApproval: [StellaRingInputs(approvalsWaiting: 1)]
+        case .completed: [StellaRingInputs(lastTurn: StellaRingTurnEnd(.completed, at: now))]
+        case .error: [StellaRingInputs(problem: .offline)]
+        }
+    }
+
+    /// Runs until cancelled. The reading is sent again every two seconds so that "Done" and
+    /// "Interrupted", which normally clear after a few seconds, stay up for the photograph.
+    @MainActor
+    static func hold(_ state: StellaRingPhase) async {
+        // The ring starts only from the unlocked, frontmost app.
+        while (try? StellaAppLock.sessionTicket()) == nil {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if Task.isCancelled { return }
+        }
+        let steps = readings(for: state, now: Date())
+        for reading in steps.dropLast() {
+            StellaRingLiveActivity.shared.report(reading)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+        }
+        while !Task.isCancelled {
+            if let last = readings(for: state, now: Date()).last { StellaRingLiveActivity.shared.report(last) }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+}

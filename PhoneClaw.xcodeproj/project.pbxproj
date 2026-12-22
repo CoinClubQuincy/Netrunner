@@ -90,6 +90,7 @@
 		70A9AFA85FC91F00D3E00387 /* OrbBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA48303BA25916A3A431EDE6 /* OrbBackgroundView.swift */; };
 		73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */; };
 		5C7E0A11B2D34F6A8E9C0D12 /* ScreenTourTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */; };
+		SRBUILD000000000000000008 /* StellaRingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000005 /* StellaRingTests.swift */; };
 		745A7E013847DAA5CE33C666 /* GoldenJourney1StellaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748EDEE049F320CB3A7ECCF2 /* GoldenJourney1StellaTests.swift */; };
 		758C6B7A8F6004F5D4764909 /* InterruptedReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B5553BA25D009855421D7 /* InterruptedReply.swift */; };
 		75B6A38E38D7429795584C55 /* GoldenProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC6B0993F7F496F97AA4F3D /* GoldenProbe.swift */; };
@@ -418,6 +419,13 @@
 		LLBUILD000000000000000011 /* LiveLandActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000011 /* LiveLandActivityAttributes.swift */; };
 		LLBUILD000000000000000012 /* LiveLandActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000011 /* LiveLandActivityAttributes.swift */; };
 		LLBUILD000000000000000013 /* LiveLandLauncherWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = LLREF000000000000000012 /* LiveLandLauncherWidgets.swift */; };
+		SRBUILD000000000000000001 /* StellaRingPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000001 /* StellaRingPresence.swift */; };
+		SRBUILD000000000000000002 /* StellaRingPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000001 /* StellaRingPresence.swift */; };
+		SRBUILD000000000000000003 /* StellaRingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000002 /* StellaRingActivityAttributes.swift */; };
+		SRBUILD000000000000000004 /* StellaRingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000002 /* StellaRingActivityAttributes.swift */; };
+		SRBUILD000000000000000005 /* StellaRingActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000003 /* StellaRingActivityBridge.swift */; };
+		SRBUILD000000000000000006 /* StellaRingLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRREF00000000000000000004 /* StellaRingLiveActivityWidget.swift */; };
+		SRBUILD000000000000000007 /* StellaHexagon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B7BA907F15144ED95A346E2 /* StellaHexagon.swift */; };
 		MINICPMV0000000000001 /* MiniCPMVBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = MINICPMV0000000000101 /* MiniCPMVBackend.swift */; };
 		7F31A227F90D4D13A75B0AC1 /* NetRunnerRemoteAdmission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F31A227F90D4D13A75B0AC2 /* NetRunnerRemoteAdmission.swift */; };
 		REMOTEINFERENCE00000001 /* RemoteInferenceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = REMOTEINFERENCE00000101 /* RemoteInferenceService.swift */; };
@@ -696,6 +704,7 @@
 		F8D921B323B9D6342A22A29E /* LiveAudioIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveAudioIO.swift; path = Live/Audio/LiveAudioIO.swift; sourceTree = SOURCE_ROOT; };
 		FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoldenJourney6GreetingTests.swift; sourceTree = "<group>"; };
 		5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenTourTests.swift; sourceTree = "<group>"; };
+		SRREF00000000000000000005 /* StellaRingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StellaRingTests.swift; sourceTree = "<group>"; };
 		FE54FE54FE54FE54FE540002 /* WebFreshness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebFreshness.swift; sourceTree = "<group>"; };
 		ICONASSETS0000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		LANBINDING0000000000101 /* LANBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LANBinding.swift; path = LLM/Backends/Remote/LANBinding.swift; sourceTree = SOURCE_ROOT; };
@@ -808,6 +817,10 @@
 		LLREF000000000000000010 /* LiveLandActivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandActivityBridge.swift; path = LiveLand/Activity/LiveLandActivityBridge.swift; sourceTree = SOURCE_ROOT; };
 		LLREF000000000000000011 /* LiveLandActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandActivityAttributes.swift; path = LiveLand/Activity/LiveLandActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
 		LLREF000000000000000012 /* LiveLandLauncherWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLandLauncherWidgets.swift; path = LiveLand/Widget/LiveLandLauncherWidgets.swift; sourceTree = SOURCE_ROOT; };
+		SRREF00000000000000000001 /* StellaRingPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaRingPresence.swift; path = Wearables/Sources/NetRunnerWearableUI/StellaRingPresence.swift; sourceTree = SOURCE_ROOT; };
+		SRREF00000000000000000002 /* StellaRingActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaRingActivityAttributes.swift; path = LiveLand/Activity/StellaRingActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
+		SRREF00000000000000000003 /* StellaRingActivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaRingActivityBridge.swift; path = LiveLand/Activity/StellaRingActivityBridge.swift; sourceTree = SOURCE_ROOT; };
+		SRREF00000000000000000004 /* StellaRingLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaRingLiveActivityWidget.swift; path = LiveLand/Widget/StellaRingLiveActivityWidget.swift; sourceTree = SOURCE_ROOT; };
 		MINICPMV0000000000101 /* MiniCPMVBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniCPMVBackend.swift; sourceTree = "<group>"; };
 		7F31A227F90D4D13A75B0AC2 /* NetRunnerRemoteAdmission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetRunnerRemoteAdmission.swift; path = LLM/Backends/Remote/NetRunnerRemoteAdmission.swift; sourceTree = SOURCE_ROOT; };
 		REMOTEINFERENCE00000101 /* RemoteInferenceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RemoteInferenceService.swift; path = LLM/Backends/Remote/RemoteInferenceService.swift; sourceTree = SOURCE_ROOT; };
@@ -1048,6 +1061,7 @@
 				F136398C1D29154A6EE7866B /* GoldenJourney3bCardVoiceTests.swift */,
 				FDA8A6C369A9BC6D6310755D /* GoldenJourney6GreetingTests.swift */,
 				5C7E0A11B2D34F6A8E9C0D13 /* ScreenTourTests.swift */,
+				SRREF00000000000000000005 /* StellaRingTests.swift */,
 				B621246481E1AC8E1C378F2B /* PairMacTests.swift */,
 				3FEAEAD3147A78EEE7E32484 /* GoldenJourney7EngineeringTests.swift */,
 			);
@@ -1336,6 +1350,9 @@
 				LLREF000000000000000011 /* LiveLandActivityAttributes.swift */,
 				LLREF000000000000000010 /* LiveLandActivityBridge.swift */,
 				LLREF000000000000000012 /* LiveLandLauncherWidgets.swift */,
+				SRREF00000000000000000002 /* StellaRingActivityAttributes.swift */,
+				SRREF00000000000000000003 /* StellaRingActivityBridge.swift */,
+				SRREF00000000000000000004 /* StellaRingLiveActivityWidget.swift */,
 			);
 			path = LiveLand;
 			sourceTree = "<group>";
@@ -1426,6 +1443,7 @@
 				A503D0F2469126FFA3183010 /* StellaVoice.swift */,
 				9F9BCDC8729E6A7EBF1DD38E /* StellaAgentActivity.swift */,
 				30DC97A5D4CF66ACC7CE59E1 /* StellaPresenceRing.swift */,
+				SRREF00000000000000000001 /* StellaRingPresence.swift */,
 				4A02E5497754BAB1EF10DE80 /* StellaCommentaryTurn.swift */,
 				D3A1B2C3D4E5F607182901B1 /* NetRunnerKeyService.swift */,
 				9E4EE61CFB1A468FA8555F03 /* NetRunnerRemoteTransport.swift */,
@@ -1836,6 +1854,9 @@
 				LLBUILD000000000000000008 /* LiveLandTurnController.swift in Sources */,
 				LLBUILD000000000000000009 /* LiveLandBackgroundContinuation.swift in Sources */,
 				LLBUILD000000000000000010 /* LiveLandActivityBridge.swift in Sources */,
+				SRBUILD000000000000000001 /* StellaRingPresence.swift in Sources */,
+				SRBUILD000000000000000003 /* StellaRingActivityAttributes.swift in Sources */,
+				SRBUILD000000000000000005 /* StellaRingActivityBridge.swift in Sources */,
 				5084E1CD2E831BC05F5E4374 /* PromptBuilder.swift in Sources */,
 				C1A2B3D4E5F607182930A1B2 /* SkillLoader.swift in Sources */,
 				C1A2B3D4E5F607182930A1C2 /* SkillRegistry.swift in Sources */,
@@ -2065,6 +2086,10 @@
 				A7C100000000000000000003 /* PhoneClawLiveActivityWidget.swift in Sources */,
 				LLBUILD000000000000000012 /* LiveLandActivityAttributes.swift in Sources */,
 				LLBUILD000000000000000013 /* LiveLandLauncherWidgets.swift in Sources */,
+				SRBUILD000000000000000002 /* StellaRingPresence.swift in Sources */,
+				SRBUILD000000000000000004 /* StellaRingActivityAttributes.swift in Sources */,
+				SRBUILD000000000000000006 /* StellaRingLiveActivityWidget.swift in Sources */,
+				SRBUILD000000000000000007 /* StellaHexagon.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2081,6 +2106,7 @@
 				51C2CC40EAB2464B3C56F512 /* GoldenJourney3bCardVoiceTests.swift in Sources */,
 				73086C6A805D5386C0FE3D04 /* GoldenJourney6GreetingTests.swift in Sources */,
 				5C7E0A11B2D34F6A8E9C0D12 /* ScreenTourTests.swift in Sources */,
+				SRBUILD000000000000000008 /* StellaRingTests.swift in Sources */,
 				5F2D154ADCBFF0A04606DFAB /* PairMacTests.swift in Sources */,
 				5D4C4A354E5F16B11C0C9B14 /* GoldenJourney7EngineeringTests.swift in Sources */,
 			);

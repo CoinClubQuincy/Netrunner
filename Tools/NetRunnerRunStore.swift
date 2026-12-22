@@ -24,6 +24,18 @@ final class NetRunnerRunStore: ObservableObject {
         try directory().appendingPathComponent(graphID.uuidString + ".jsonl")
     }
 
+    /// Runs opened in this session whose next card is waiting for the owner to send it: not
+    /// sent yet, not being sent, and not on automatic. Stella's ring shows these as waiting
+    /// for approval. Runs not opened since launch are not counted, so this can be low, never high.
+    var cardsWaitingForOwner: Int {
+        runs.values.filter { run in
+            guard run.state.status == .running, !run.state.pendingDispatched,
+                  let pending = run.state.pendingAttempt,
+                  let node = run.graph.nodes.first(where: { $0.id == pending }) else { return false }
+            return node.role != .owner && !dispatching.contains(pending) && !autoRunning.contains(run.graph.id)
+        }.count
+    }
+
     /// The current run for this plan, loaded from disk; nil if never started.
     /// If the saved plan was edited so the log no longer fits it, the run is shown as blocked
     /// (changed end condition) or not at all (different plan), never silently continued.

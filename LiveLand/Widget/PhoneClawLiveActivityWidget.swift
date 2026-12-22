@@ -15,6 +15,7 @@ import WidgetKit
 struct PhoneClawLiveActivityWidgetBundle: WidgetBundle {
     var body: some Widget {
         PhoneClawLiveLandActivityWidget()
+        StellaRingLiveActivityWidget()
         PhoneClawLiveLandLauncherWidget()
         if #available(iOS 18.0, *) {
             PhoneClawLiveLandControlWidget()

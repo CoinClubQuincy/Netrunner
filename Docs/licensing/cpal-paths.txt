@@ -351,3 +351,6 @@ cpal Skills/Library/stella-connected-systems/SKILL.md
 cpal LiveLand/Activity/StellaRingActivityAttributes.swift
 cpal LiveLand/Activity/StellaRingActivityBridge.swift
 cpal LiveLand/Widget/StellaRingLiveActivityWidget.swift
+
+# Stella ring: simulator journeys
+cpal UITests/StellaRingTests.swift

@@ -133,6 +133,9 @@ struct ContentView: View {
     @ObservedObject private var agentActivity = StellaAgentActivity.shared
     @ObservedObject private var agentSessions = NetRunnerAgentSessionStore.shared
     @StateObject private var replySpeaker = StellaReplySpeaker()
+    @ObservedObject private var graphRuns = NetRunnerRunStore.shared
+    /// How Stella's last turn ended ("Done" or "Interrupted"), for her ring.
+    @State private var ringTurns = StellaRingTurnTracker()
     /// The last transcript placed in the review box; sending it unchanged reads the reply aloud.
     @State private var voiceDraftText: String?
     /// The owner's last message was spoken: a run's verified final report is then read aloud too.
@@ -383,6 +386,18 @@ struct ContentView: View {
         .onChange(of: engine.isProcessing) { _, processing in
             refreshDisplayItems()
             if !processing { feedReplySpeaker(final: true) }
+            ringTurns.update(replying: processing, speaking: replySpeaker.speaking, at: Date())
+        }
+        .onChange(of: replySpeaker.speaking) { _, speaking in
+            ringTurns.update(replying: engine.isProcessing, speaking: speaking, at: Date())
+        }
+        // Stella's ring in the Dynamic Island and on the Lock Screen follows the console.
+        .onChange(of: stellaRingInputs, initial: true) { _, inputs in
+            guard StellaRingDemo.state == nil else { return }
+            StellaRingLiveActivity.shared.report(inputs)
+        }
+        .task {
+            if let demo = StellaRingDemo.state { await StellaRingDemo.hold(demo) }
         }
         // A Cyberdeck run's final, verified outcome (accepted / blocked / needs you) is spoken
         // when the objective was spoken; a typed objective gets the written line only.
@@ -1639,6 +1654,7 @@ struct ContentView: View {
 
     private func toggleTapToTalk() {
         if isTapRecording { finishTapToTalk(); return }
+        ringTurns.ownerInterrupted()
         replySpeaker.interrupt()   // barge-in: the owner talking stops Stella at once
         guard liveVoiceModelsReady || liveTranscript.appleReady else { showVoiceModelsRequiredPrompt(); return }
         if !holdToTalkASR.isAvailable {
@@ -1807,6 +1823,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Button {
                     if canCancelGeneration {
+                        ringTurns.ownerInterrupted()
                         replySpeaker.interrupt()
                         engine.cancelActiveGeneration()
                     } else {
@@ -1892,6 +1909,17 @@ struct ContentView: View {
         return .ready
     }
 
+    /// What the ring shows, read from the same state as the console.
+    private var stellaRingInputs: StellaRingInputs {
+        var activity = stellaActivity
+        // Voice models that are not installed yet are a setup state the console already shows.
+        // The ring reports "needs attention" only for a warning that is live now.
+        if activity == .attention, activeTopStatusHint?.isWarning != true { activity = .ready }
+        let approvals = (PendingConfirmation.call == nil ? 0 : 1) + graphRuns.cardsWaitingForOwner
+        return StellaRingInputs(activity: activity, agentTasks: agentBackgroundCount,
+                                approvalsWaiting: approvals, lastTurn: ringTurns.lastTurn)
+    }
+
     // MARK: - Agent Stella (background work)
 
     private var agentBackgroundCount: Int {
@@ -1973,6 +2001,7 @@ struct ContentView: View {
                 Spacer()
                 Button {
                     if canCancelGeneration || replySpeaker.speaking {
+                        ringTurns.ownerInterrupted()
                         replySpeaker.interrupt()          // barge-in
                         engine.cancelActiveGeneration()
                         if !isTapRecording { toggleTapToTalk() }
@@ -2043,7 +2072,7 @@ struct ContentView: View {
                 icon: "stop.fill",
                 bgColor: Theme.accentSubtle,
                 fgColor: Theme.accentMuted,
-                action: { replySpeaker.interrupt(); engine.cancelActiveGeneration() }
+                action: { ringTurns.ownerInterrupted(); replySpeaker.interrupt(); engine.cancelActiveGeneration() }
             )
         }
         if hasComposedInput {
