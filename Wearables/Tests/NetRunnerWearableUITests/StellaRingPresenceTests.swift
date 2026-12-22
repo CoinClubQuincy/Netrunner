@@ -187,6 +187,95 @@ final class StellaRingPresenceTests: XCTestCase {
         XCTAssertTrue(policy.isShowing)
     }
 
+    // MARK: The driver: readings in, Live Activity actions out
+
+    func testATurnFromStartToRestProducesStartUpdatesAndEnd() {
+        var driver = StellaRingLiveDriver(policy: StellaRingLivePolicy(restLinger: 90, inFlightStaleAfter: 120))
+        var at = t0
+        func stale(_ seconds: TimeInterval) -> Date { at.addingTimeInterval(seconds) }
+
+        var step = driver.report(.init(activity: .listening), now: at)
+        XCTAssertEqual(step.action, .start(.init(phase: .listening, detail: "Listening to you"), staleAfter: stale(120)))
+        XCTAssertEqual(step.recheckAt, stale(60), "an in-flight state is refreshed at half its stale time")
+
+        at = t0.addingTimeInterval(3)
+        step = driver.report(.init(activity: .thinking), now: at)
+        XCTAssertEqual(step.action, .update(.init(phase: .processing, detail: "Working out a reply"), staleAfter: stale(120)))
+
+        at = t0.addingTimeInterval(9)
+        step = driver.report(.init(activity: .ready, lastTurn: .init(.completed, at: at)), now: at)
+        XCTAssertEqual(step.action, .update(.init(phase: .completed, detail: "Finished"), staleAfter: nil))
+        XCTAssertEqual(step.recheckAt, stale(StellaRingPresence.completedLinger))
+
+        at = t0.addingTimeInterval(15)
+        step = driver.tick(now: at)
+        XCTAssertEqual(step.action, .update(.idle, staleAfter: nil))
+        XCTAssertEqual(step.recheckAt, stale(90))
+
+        at = t0.addingTimeInterval(105)
+        step = driver.tick(now: at)
+        XCTAssertEqual(step.action, .end)
+        XCTAssertNil(step.recheckAt)
+    }
+
+    func testBackgroundWorkKeepsTheRingFreshUntilItEnds() {
+        var driver = StellaRingLiveDriver(policy: StellaRingLivePolicy(restLinger: 90, inFlightStaleAfter: 120))
+        _ = driver.report(.init(agentTasks: 2), now: t0)
+        let later = t0.addingTimeInterval(60)
+        let step = driver.tick(now: later)
+        XCTAssertEqual(step.action, .update(.init(phase: .agentWorking, detail: "2 tasks in the background", agentTasks: 2),
+                                            staleAfter: later.addingTimeInterval(120)))
+        XCTAssertEqual(step.recheckAt, later.addingTimeInterval(60))
+    }
+
+    func testAnApprovalStaysUpWithNoRefreshAndNoLeaving() {
+        var driver = StellaRingLiveDriver()
+        let step = driver.report(.init(approvalsWaiting: 1), now: t0)
+        guard case .start(let snapshot, let staleAfter) = step.action else { return XCTFail("expected start") }
+        XCTAssertEqual(snapshot.phase, .waitingForApproval)
+        XCTAssertNil(staleAfter, "a waiting approval does not go out of date by itself")
+        XCTAssertNil(step.recheckAt)
+        XCTAssertEqual(driver.tick(now: t0.addingTimeInterval(3600)).action, .none)
+    }
+
+    func testAfterTheRingIsRemovedTheNextActiveStateRaisesItAgain() {
+        var driver = StellaRingLiveDriver()
+        _ = driver.report(.init(agentTasks: 1), now: t0)
+        driver.surfaceLost()
+        XCTAssertEqual(driver.tick(now: t0.addingTimeInterval(1)).action,
+                       .start(.init(phase: .agentWorking, detail: "1 task in the background", agentTasks: 1),
+                              staleAfter: t0.addingTimeInterval(121)))
+        driver.surfaceLost()
+        XCTAssertEqual(driver.report(.init(), now: t0.addingTimeInterval(2)).action, .none)
+    }
+
+    // MARK: A reading the system has marked out of date
+
+    func testAStaleReadingNeverClaimsToBeCurrent() {
+        let listening = StellaRingSnapshot(phase: .listening, detail: "Listening to you")
+        let live = StellaRingReading(listening, isStale: false)
+        XCTAssertEqual(live.label, "Listening")
+        XCTAssertEqual(live.tone, .signature)
+        XCTAssertEqual(live.accessibilityLabel, "Stella, Listening. Listening to you")
+
+        let stale = StellaRingReading(listening, isStale: true)
+        XCTAssertEqual(stale.label, "Last known: Listening")
+        XCTAssertEqual(stale.detail, "Not updated recently. Open NetRunner to refresh.")
+        XCTAssertNil(stale.tone, "no color: it may no longer be true")
+        XCTAssertNotEqual(stale.symbol, live.symbol)
+        XCTAssertEqual(stale.accessibilityLabel, "Stella, Last known: Listening. Not updated recently. Open NetRunner to refresh.")
+    }
+
+    func testCountsShowOnlyForTheStateTheyBelongTo() {
+        let working = StellaRingSnapshot(phase: .agentWorking, detail: "x", agentTasks: 3, approvalsWaiting: 1)
+        XCTAssertEqual(StellaRingReading(working, isStale: false).count, 3)
+        XCTAssertNil(StellaRingReading(working, isStale: true).count)
+        let approval = StellaRingSnapshot(phase: .waitingForApproval, detail: "x", agentTasks: 3, approvalsWaiting: 1)
+        XCTAssertEqual(StellaRingReading(approval, isStale: false).count, 1)
+        let thinking = StellaRingSnapshot(phase: .processing, detail: "x", agentTasks: 3, approvalsWaiting: 0)
+        XCTAssertNil(StellaRingReading(thinking, isStale: false).count)
+    }
+
     func testResetForgetsARingTheOwnerOrSystemRemoved() {
         var policy = StellaRingLivePolicy()
         _ = policy.next(snap(.agentWorking), now: t0)

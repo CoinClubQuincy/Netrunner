@@ -282,3 +282,84 @@ public struct StellaRingLivePolicy: Equatable, Sendable {
         restingSince = nil
     }
 }
+
+/// Turns the app's readings into Live Activity actions and says when to look again. This is
+/// everything the ActivityKit side needs to decide; that side only carries the actions out.
+public struct StellaRingLiveDriver: Equatable, Sendable {
+    public struct Step: Equatable, Sendable {
+        public var action: StellaRingLivePolicy.Action
+        /// Call `tick` at this time if nothing is reported first.
+        public var recheckAt: Date?
+    }
+
+    public private(set) var policy: StellaRingLivePolicy
+    public private(set) var inputs = StellaRingInputs()
+
+    public init(policy: StellaRingLivePolicy = StellaRingLivePolicy()) {
+        self.policy = policy
+    }
+
+    /// The app's state changed.
+    public mutating func report(_ inputs: StellaRingInputs, now: Date) -> Step {
+        self.inputs = inputs
+        return tick(now: now)
+    }
+
+    /// Time passed with no new report: a short-lived state may have run out, the ring may be
+    /// due to leave, or an in-flight state may need refreshing so it is not marked out of date.
+    public mutating func tick(now: Date) -> Step {
+        let resolved = StellaRingPresence.resolve(inputs, now: now)
+        let action = policy.next(resolved.snapshot, now: now)
+        var times = [resolved.recheckAt, policy.recheckAt].compactMap { $0 }
+        if policy.isShowing, resolved.snapshot.phase.isInFlight {
+            times.append(now.addingTimeInterval(policy.inFlightStaleAfter / 2))
+        }
+        return Step(action: action, recheckAt: times.min())
+    }
+
+    /// The owner or the system removed the ring, or it could not be shown. It may be raised
+    /// again by the next state that is not rest.
+    public mutating func surfaceLost() {
+        policy.reset()
+    }
+}
+
+/// A snapshot as a surface should present it, given whether the system has marked it out of
+/// date. A reading that is out of date never claims to be current: the ring loses its color,
+/// and the words say it is the last known state.
+public struct StellaRingReading: Equatable, Sendable {
+    public let snapshot: StellaRingSnapshot
+    public let isStale: Bool
+
+    public init(_ snapshot: StellaRingSnapshot, isStale: Bool) {
+        self.snapshot = snapshot
+        self.isStale = isStale
+    }
+
+    public var phase: StellaRingPhase { snapshot.phase }
+
+    public var label: String {
+        isStale ? "Last known: \(snapshot.phase.label)" : snapshot.phase.label
+    }
+
+    public var detail: String {
+        isStale ? "Not updated recently. Open NetRunner to refresh." : snapshot.detail
+    }
+
+    /// nil when out of date: draw the ring without color.
+    public var tone: StellaRingTone? { isStale ? nil : snapshot.phase.tone }
+
+    public var symbol: String { isStale ? "clock.arrow.circlepath" : snapshot.phase.symbol }
+
+    /// The number worth showing beside the ring, if any.
+    public var count: Int? {
+        guard !isStale else { return nil }
+        switch snapshot.phase {
+        case .agentWorking: return snapshot.agentTasks > 0 ? snapshot.agentTasks : nil
+        case .waitingForApproval: return snapshot.approvalsWaiting > 0 ? snapshot.approvalsWaiting : nil
+        default: return nil
+        }
+    }
+
+    public var accessibilityLabel: String { "Stella, \(label). \(detail)" }
+}
