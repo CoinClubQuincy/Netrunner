@@ -21,6 +21,12 @@ listed as BLOCKED: PRODUCTION AUTHORIZATION unless --live is given AND the owner
 them; physical Duo checks are always BLOCKED: PHYSICAL DEVICE.
 
 Exit code: 0 only when no lane or journey FAILED and the tree matches the commit.
+
+Shared Macs: where ~/reports/mac-heavy-lock/heavy-lock exists, any run with a lane other than
+"security" is executed as one holder of that lock (owner NR_SWARM_OWNER, default nr-swarm). It
+waits its turn behind other sessions and the lock refuses to start under its free-disk floor.
+Exit code 75 means the lock refused: no lane ran and nothing was verified. The swarm never
+removes a lock.
 """
 from __future__ import annotations
 
@@ -42,6 +48,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DERIVED = Path(os.environ.get("NR_DERIVED", str(Path.home() / "NetRunnerRelease/sim-dd")))
 BUNDLE = "com.coinclubquincy.netrunner"
 DEV_PORT = int(os.environ.get("NR_DEVELOPER_GATEWAY_PORT", "18081"))
+# The host's lock for heavy work (builds, package tests, simulators), shared with other sessions.
+HEAVY_LOCK = Path(os.environ.get("NR_HEAVY_LOCK", str(Path.home() / "reports/mac-heavy-lock/heavy-lock")))
+LIGHT_LANES = {"security"}
+HOST_LOCK_REFUSED = 75
 # Local edits the owner keeps out of commits on purpose; they do not count as a dirty tree.
 ALLOWED_DIRTY = {"Docs/NETRUNNER_DEPLOYMENT.md"}
 
@@ -289,9 +299,6 @@ def lane_release(r: Report) -> bool:
 
 
 def lane_build(r: Report) -> bool:
-    lock = Path.home() / "reports/mac-heavy-lock/LOCK"
-    if lock.exists():
-        lock.unlink()
     t = time.time()
     rc = sh(["xcodebuild", "-workspace", "NetRunner.xcworkspace", "-scheme", "NetRunner", "-configuration", "Debug",
              "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", str(DERIVED),
@@ -306,6 +313,22 @@ def xctestrun() -> Path:
     if not runs:
         raise RuntimeError("no .xctestrun; build lane did not produce one")
     return runs[-1]
+
+
+def resolve_sim(want: str) -> str:
+    """A simulator's UDID from its UDID or its exact name. Simulators are named, not pinned by UDID,
+    so a recreated device needs no change here."""
+    data = json.loads(out(["xcrun", "simctl", "list", "devices", "-j"]))
+    devices = [d for v in data["devices"].values() for d in v if d.get("isAvailable", True)]
+    for d in devices:
+        if d["udid"] == want:
+            return want
+    named = [d["udid"] for d in devices if d["name"] == want]
+    if len(named) == 1:
+        return named[0]
+    if named:
+        raise RuntimeError(f'{len(named)} simulators are named "{want}"; pass the UDID of one')
+    raise RuntimeError(f'no simulator named "{want}"; create it: xcrun simctl create "{want}" <device type> <runtime>')
 
 
 def device_name(udid: str) -> str:
@@ -536,17 +559,39 @@ def timed(r: Report, name: str, fn, *a) -> bool:
     return ok
 
 
+def run_under_host_lock(lanes: set[str], argv: list[str]) -> int | None:
+    """Hand the whole run to the host's heavy-work lock when one exists and this run needs it.
+
+    Returns the locked run's exit code, or None when this process should run the lanes itself:
+    it is already inside the lock, the host has no such lock, or only light lanes were asked for.
+    """
+    if os.environ.get("HEAVY_LOCK_HELD") or lanes <= LIGHT_LANES or not os.access(HEAVY_LOCK, os.X_OK):
+        return None
+    owner = os.environ.get("NR_SWARM_OWNER", "nr-swarm")
+    rc = subprocess.run([str(HEAVY_LOCK), "run", owner, "--", sys.executable, "-I",
+                         str(Path(__file__).resolve()), *argv]).returncode
+    if rc == HOST_LOCK_REFUSED:
+        print("not run: the host lock refused to start this run (free disk under its floor, or the host "
+              "stayed short of memory). No lane ran; nothing was verified for this commit.")
+    return rc
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--headless", action="store_true", help="no prompts; the only supported mode")
     ap.add_argument("--all", action="store_true", help="run every lane")
     ap.add_argument("--lanes", default="security,core,gateway,release,build,sim-a,sim-b")
-    ap.add_argument("--sim-a", default=os.environ.get("NR_SIM_A", "8462378D-3671-4886-8E34-66923D516855"))
-    ap.add_argument("--sim-b", default=os.environ.get("NR_SIM_B", "5366C45D-1C8C-4744-84A4-6708AA8085C0"))
+    ap.add_argument("--sim-a", default=os.environ.get("NR_SIM_A", "NetRunner iPhone 17"),
+                    help="simulator for the journeys: a name or a UDID")
+    ap.add_argument("--sim-b", default=os.environ.get("NR_SIM_B", "NetRunner iPhone SE"),
+                    help="Touch ID simulator for the biometric journeys: a name or a UDID")
     ap.add_argument("--live", action="store_true", help="reserved: live journeys stay owner-run; listed as blocked")
     ap.add_argument("--allow-dirty", action="store_true", help="run even if tracked files differ from HEAD")
     args = ap.parse_args()
     lanes = set(args.lanes.split(","))
+    locked = run_under_host_lock(lanes, sys.argv[1:])
+    if locked is not None:
+        return locked
 
     commit = out(["git", "rev-parse", "HEAD"])
     changed = out(["git", "diff", "--name-only", "HEAD"]).splitlines()
@@ -582,10 +627,13 @@ def main() -> int:
         # One simulator at a time: two iOS 27 simulators exhaust an 8 GB Mac (observed 2026-12-21:
         # load 50+, both test runs stalled 30 min with no test started). Each lane shuts its
         # simulator down when done.
-        for name, fn, extra in (("sim-a", lane_sim_a, (args.sim_a, args.live)), ("sim-b", lane_sim_b, (args.sim_b,))):
+        for name, fn, sim, rest in (("sim-a", lane_sim_a, args.sim_a, (args.live,)), ("sim-b", lane_sim_b, args.sim_b, ())):
             if name in lanes:
-                timed(r, name, fn, *extra)
-                subprocess.run(["xcrun", "simctl", "shutdown", extra[0]], capture_output=True)
+                timed(r, name, lambda rep, fn=fn, sim=sim, rest=rest: fn(rep, resolve_sim(sim), *rest))
+                try:  # only ever this run's own simulator
+                    subprocess.run(["xcrun", "simctl", "shutdown", resolve_sim(sim)], capture_output=True)
+                except RuntimeError:
+                    pass
 
     # Requirements this run cannot verify, listed so nothing is mistaken for done.
     for cls, t in journeys():
