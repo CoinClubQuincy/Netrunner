@@ -169,6 +169,10 @@ final class SealedChannelService: @unchecked Sendable {
     private let screenCaps: ScreenStreamParameters.Caps
     // ACP: the local agent host (spawns the owner's agent CLI). nil = no agent configured (503).
     private let acpHost: ACPAgentHost?
+    /// Issues the bearer session a paired device uses for the Mac's /v1 routes, delivered only inside
+    /// the sealed channel (never plain JSON). The device already passed the owner-approved code
+    /// comparison, so this replaces the second "Finish connecting" approval. nil = route unavailable.
+    var issueSession: (@Sendable (_ deviceName: String) -> String?)?
 
     init(macID: String,
          providers: [GatewayProvider],
@@ -371,6 +375,12 @@ final class SealedChannelService: @unchecked Sendable {
             updated.expiresAt = Date().addingTimeInterval(GatewayChannel.credentialLifetime)
             store.upsert(updated)
             try jsonReply(200, ["expires_at": updated.expiresAt.timeIntervalSince1970])
+
+        case ("POST", "/v1/session/issue"):
+            guard let issue = issueSession, let token = issue(record.name) else {
+                try jsonReply(503, ["error": "Session issuance unavailable"]); return
+            }
+            try jsonReply(200, ["token": token])
 
         case ("POST", "/v1/device/revoke"):
             store.remove(deviceID: record.deviceID)

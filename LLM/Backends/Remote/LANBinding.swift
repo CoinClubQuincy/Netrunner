@@ -396,11 +396,23 @@ final class LANConnectionManager {
         return await pairToken(root: root, macID: macID, name: name, deviceName: deviceName)
     }
 
+    /// Saves a session the verified Mac issued inside the sealed channel (one owner approval),
+    /// after the same authenticated check as any new pairing.
+    @discardableResult
+    func adopt(address root: URL, verifiedMacID macID: String, name: String, token: String) async -> MacBinding? {
+        guard !macID.isEmpty else { lastPairError = "the Mac's identity was not verified"; return nil }
+        return await save(root: root, macID: macID, name: name, token: token)
+    }
+
     private func pairToken(root: URL, macID key: String, name: String, deviceName: String) async -> MacBinding? {
         guard let token = await requestPairToken(root, deviceName: deviceName) else {
             lastPairError = "握手失败:\(root.absoluteString)/pair 没返回 token(Mac 没弹窗/未允许/连不上)"
             return nil
         }
+        return await save(root: root, macID: key, name: name, token: token)
+    }
+
+    private func save(root: URL, macID key: String, name: String, token: String) async -> MacBinding? {
         // Success only after an authenticated request with the new token works.
         let confirmed = await Self.check(root: root, token: token)
         guard confirmed == .verified else {

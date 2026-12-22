@@ -248,6 +248,17 @@ final class GatewayClient: @unchecked Sendable {
         return rotated
     }
 
+    /// Asks the paired Mac for this device's session, delivered only inside the sealed channel.
+    /// nil when the Mac predates the route (it then needs the older second approval).
+    func issueSession() async throws -> String? {
+        let response = try await send("POST", "/v1/session/issue", timeout: 15)
+        if response.status == 404 { return nil }
+        guard response.status == 200, let token = response.json?["token"] as? String, !token.isEmpty else {
+            throw GatewayClientError.rejected(response.status, (response.json?["error"] as? String) ?? "")
+        }
+        return token
+    }
+
     /// Tells the Mac to forget this device. Best effort: the caller deletes its key either way.
     func unpair() async {
         _ = try? await send("POST", "/v1/device/revoke", timeout: 5)

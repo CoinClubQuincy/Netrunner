@@ -483,13 +483,22 @@ struct RemoteMacSettingsView: View {
             addressCode = nil
             status = "Needs approval"
             guard credentials.macID == sealed.macID else { return fail("Couldn't verify this Mac", detail: "identity mismatch") }
+            let client = GatewayClient(root: root, credentials: credentials)
             guard await StellaAppLock.confirmWithBiometrics("Approve connection to \(name)") else {
+                await client.unpair()   // tell the Mac to forget the key it just stored
                 return fail("Needs approval: the connection wasn't approved, so nothing was saved.", detail: "fingerprint not confirmed")
             }
             _ = GatewayCredentialVault.save(credentials)
-            status = "Almost done: approve once more on your Mac."
-            guard let binding = await engine.lan.pair(address: root, verifiedMacID: credentials.macID,
-                                                      name: name, deviceName: deviceName) else {
+            status = "Connecting…"
+            let binding: MacBinding?
+            if let token = try await client.issueSession() {
+                binding = await engine.lan.adopt(address: root, verifiedMacID: credentials.macID, name: name, token: token)
+            } else {
+                status = "Approve once more on your Mac (it needs an update)."
+                binding = await engine.lan.pair(address: root, verifiedMacID: credentials.macID,
+                                                name: name, deviceName: deviceName)
+            }
+            guard let binding else {
                 return fail("Couldn't connect to \(name). Try again.", detail: engine.lan.lastPairError ?? "no response")
             }
             checks[binding.macID] = .verified

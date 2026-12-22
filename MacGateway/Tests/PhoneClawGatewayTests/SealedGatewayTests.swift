@@ -78,6 +78,29 @@ final class SealedGatewayTests: XCTestCase {
         XCTAssertNotNil(json["expires_at"])
     }
 
+    /// One owner approval: the device that passed the code comparison gets its session only inside
+    /// the sealed channel; an unpaired device cannot ask; no issuer wired means no session.
+    func testSessionIssuedOnlyInsideSealedChannel() async throws {
+        let (svc, macKey) = makeService()
+        let (deviceID, deviceKey) = try await pair(svc)
+        let unwired = try await drive(svc, try seal(svc, macKey, deviceID: deviceID, deviceKey: deviceKey,
+                                                    method: "POST", path: "/v1/session/issue"), deviceID: deviceID)
+        XCTAssertEqual(unwired.head.status, 503, "no issuer wired: no session")
+        let issued = Locked<[String]>([])
+        svc.issueSession = { name in issued.mutate { $0.append(name) }; return "tok-\(name)" }
+        let (head, body) = try await drive(svc, try seal(svc, macKey, deviceID: deviceID, deviceKey: deviceKey,
+                                                         method: "POST", path: "/v1/session/issue"), deviceID: deviceID)
+        XCTAssertEqual(head.status, 200)
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: body.reduce(Data(), +)) as? [String: Any])
+        XCTAssertEqual(json["token"] as? String, "tok-Phone")
+        XCTAssertEqual(issued.value, ["Phone"], "issued for the paired device's own name")
+        let stranger = P256.KeyAgreement.PrivateKey()
+        XCTAssertThrowsError(try svc.open(deviceID: "device-unknown",
+                                          wire: try seal(svc, macKey, deviceID: "device-unknown", deviceKey: stranger,
+                                                         method: "POST", path: "/v1/session/issue").wire),
+                             "an unpaired device cannot request a session")
+    }
+
     func testSealedModelsRoutesToProvider() async throws {
         let (svc, macKey) = makeService()
         let (deviceID, deviceKey) = try await pair(svc)
@@ -213,4 +236,12 @@ func XCTAssertThrowsErrorAsync<T>(_ expression: @autoclosure () async throws -> 
                                   _ handler: (Error) -> Void = { _ in }) async {
     do { _ = try await expression(); XCTFail(message, file: file, line: line) }
     catch { handler(error) }
+}
+
+/// Minimal thread-safe box for test closures.
+final class Locked<T>: @unchecked Sendable {
+    private var v: T; private let l = NSLock()
+    init(_ v: T) { self.v = v }
+    var value: T { l.lock(); defer { l.unlock() }; return v }
+    func mutate(_ f: (inout T) -> Void) { l.lock(); f(&v); l.unlock() }
 }
