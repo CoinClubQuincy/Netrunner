@@ -203,7 +203,32 @@ def swift_suite(r: Report, lane: str, pkg: str, label: str) -> bool:
     return rc == 0 and not failed
 
 
+def lane_continuity(r: Report) -> bool:
+    """StellaContextBench against the shipping Swift core; writes stella-context-bench.json."""
+    log = r.out / "lanes" / "continuity.log"
+    binary = r.out / "lanes" / "stella-context-bench"
+    t = time.time()
+    rc = sh(["swiftc", "-swift-version", "6", "Tools/StellaTruth.swift", "Tools/StellaCoordinator.swift",
+             "Tests/NetRunnerStandalone/StellaContextBench.swift", "-o", str(binary)], log, timeout=1200)
+    if rc == 0:
+        rc = sh([str(binary), "--out", str(r.out / "stella-context-bench.json"), "--commit", r.commit], log)
+    detail = ""
+    try:
+        doc = json.loads((r.out / "stella-context-bench.json").read_text())
+        detail = f"{doc['passed']}/{doc['total']} scenarios"
+        for x in doc["results"]:
+            if not x["pass"]:
+                r.add(f"StellaContextBench: {x['scenario']}", "FAILED: CURRENT COMMIT", "continuity", r.host,
+                      "stella-context-bench.json", f"expected {x['expected']}; actual {x['actual']}")
+    except (OSError, KeyError, json.JSONDecodeError):
+        detail = "no benchmark output"
+    r.add("StellaContextBench (continuity, deterministic)", "AUTOMATED PASS" if rc == 0 else "FAILED: CURRENT COMMIT",
+          "continuity", r.host, f"stella-context-bench.json (exit {rc})", detail, time.time() - t)
+    return rc == 0
+
+
 def lane_core(r: Report) -> bool:
+    lane_continuity(r)
     a = swift_suite(r, "core", "Tests", "Core Swift suite (PhoneClawCore)")
     b = swift_suite(r, "wearables", "Wearables", "Wearables Swift suite") if (ROOT / "Wearables/Package.swift").exists() else True
     return a and b
