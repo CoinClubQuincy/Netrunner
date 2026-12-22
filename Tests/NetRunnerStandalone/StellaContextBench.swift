@@ -82,6 +82,12 @@ struct FixtureAgent: StellaAgent {
     }
 }
 
+struct CrashingAgent: StellaAgent {
+    let id = "codex"
+    struct Crash: Error, CustomStringConvertible { var description: String { "agent process exited" } }
+    func perform(_ handoff: StellaHandoff) async throws -> StellaAgentReceipt { throw Crash() }
+}
+
 // MARK: fixture MCP endpoints (JSON-RPC over the real StellaMCPDirectoryAdapter)
 
 struct FixtureMCP: StellaMCPExchange {
@@ -305,6 +311,23 @@ enum StellaContextBenchMain {
             let r = resumed.report(i, now: at(2))
             b.check("after restart the intent resumes at the fingerprint step", "interruption and resume",
                     expected: "IN_PROGRESS obtain evidence for pairing.fingerprint.status", actual: "\(r.status.rawValue) \(r.nextStep)")
+        }
+        // 15b. Agent restart: the agent dies mid-handoff, the app restarts, a restarted agent finishes.
+        do {
+            let s = StellaTruthStore()
+            let crashed = await StellaCoordinator(store: s, planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [CrashingAgent()])
+                .handle("publish the OTA build for the Duo", scope: nr, now: at(0))
+            b.check("agent crash: nothing claimed done; the failure is said and recorded", "agent restart",
+                    expected: "not done UNKNOWN unavailable",
+                    actual: "\(crashed.status?.rawValue == "DONE_VERIFIED" ? "done" : "not done") \(crashed.statements.last?.label.rawValue ?? "-") \(s.belief(nr, "agent.codex", now: at(1)).value ?? "-")")
+            let file = tmp.appendingPathComponent("agent-restart.json")
+            try StellaTruthPersistence.save(s, to: file)
+            let reloaded = try StellaTruthPersistence.load(from: file)          // app restarted
+            let again = await StellaCoordinator(store: reloaded, planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
+                .handle("publish the OTA build for the Duo", scope: nr, now: at(5))
+            let failureKept = reloaded.history(nr, subject: "agent.codex").contains { $0.value == "unavailable" }
+            b.check("after restart the restarted agent completes; done only once verified; the failed attempt stays in history", "agent restart",
+                    expected: "DONE_VERIFIED true", actual: "\(again.status?.rawValue ?? "-") \(failureKept)")
         }
         // 16. Clarifying questions for ambiguous requests.
         do {
