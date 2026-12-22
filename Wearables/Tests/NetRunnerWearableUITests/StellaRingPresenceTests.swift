@@ -306,6 +306,139 @@ final class StellaRingPresenceTests: XCTestCase {
         XCTAssertEqual(turns.lastTurn, .init(.interrupted, at: t0.addingTimeInterval(2)))
     }
 
+    func testAReplyStoppedOnLeavingIsNeverShownAsDone() {
+        var turns = StellaRingTurnTracker()
+        turns.update(replying: true, speaking: false, at: t0)
+        turns.leftForeground()
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(2))
+        XCTAssertEqual(turns.lastTurn, .init(.stoppedOnLeaving, at: t0.addingTimeInterval(2)))
+
+        let shown = StellaRingPresence.resolve(StellaRingInputs(lastTurn: turns.lastTurn), now: t0.addingTimeInterval(3))
+        XCTAssertEqual(shown.snapshot.phase, .interrupted)
+        XCTAssertEqual(shown.snapshot.detail, "Stopped when you left NetRunner")
+        XCTAssertEqual(shown.recheckAt, t0.addingTimeInterval(2 + StellaRingPresence.interruptedLinger))
+        let later = StellaRingPresence.resolve(StellaRingInputs(lastTurn: turns.lastTurn),
+                                               now: t0.addingTimeInterval(2 + StellaRingPresence.interruptedLinger))
+        XCTAssertEqual(later.snapshot, .idle, "it returns to rest like any interruption")
+    }
+
+    func testLeavingBetweenTurnsDoesNotMarkTheNextOneAndTheOwnersStopWins() {
+        var turns = StellaRingTurnTracker()
+        turns.leftForeground()
+        turns.update(replying: true, speaking: false, at: t0)
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(3))
+        XCTAssertEqual(turns.lastTurn?.outcome, .completed, "leaving before the reply began says nothing about it")
+
+        turns.update(replying: true, speaking: true, at: t0.addingTimeInterval(10))
+        turns.ownerInterrupted()
+        turns.leftForeground()
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(11))
+        XCTAssertEqual(turns.lastTurn?.outcome, .interrupted, "she was stopped by the owner first")
+
+        turns.update(replying: true, speaking: false, at: t0.addingTimeInterval(20))
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(24))
+        XCTAssertEqual(turns.lastTurn?.outcome, .completed, "leaving does not carry over to the next reply")
+    }
+
+    func testWhenTheAppLocksAReplyUnderWayStopsBeingShownAtOnce() {
+        for activity in [StellaActivity.listening, .thinking, .executing, .speaking] {
+            let locked = StellaRingInputs(activity: activity).endedByLock(at: t0)
+            XCTAssertEqual(locked.activity, .ready, "\(activity)")
+            XCTAssertEqual(locked.lastTurn, .init(.stoppedOnLeaving, at: t0), "\(activity)")
+            let shown = StellaRingPresence.resolve(locked, now: t0.addingTimeInterval(1)).snapshot
+            XCTAssertEqual(shown.phase, .interrupted, "\(activity)")
+            XCTAssertEqual(shown.detail, "Stopped when you left NetRunner", "\(activity)")
+        }
+    }
+
+    func testWhenTheAppLocksWhatIsStillTrueStaysUp() {
+        let done = StellaRingTurnEnd(.completed, at: t0)
+        XCTAssertEqual(StellaRingInputs(lastTurn: done).endedByLock(at: t0.addingTimeInterval(1)),
+                       StellaRingInputs(lastTurn: done), "nothing was under way: a finished reply stays Done")
+        XCTAssertEqual(StellaRingInputs(activity: .attention).endedByLock(at: t0), StellaRingInputs(activity: .attention))
+
+        let waiting = StellaRingInputs(activity: .thinking, approvalsWaiting: 1).endedByLock(at: t0)
+        XCTAssertEqual(StellaRingPresence.resolve(waiting, now: t0).snapshot.phase, .waitingForApproval,
+                       "an approval is still waiting after the lock")
+        let working = StellaRingInputs(activity: .speaking, agentTasks: 2).endedByLock(at: t0)
+        XCTAssertEqual(StellaRingPresence.resolve(working, now: t0).snapshot.phase, .agentWorking,
+                       "background work is still under way after the lock")
+        let offline = StellaRingInputs(activity: .thinking, problem: .offline).endedByLock(at: t0)
+        XCTAssertEqual(StellaRingPresence.resolve(offline, now: t0).snapshot.phase, .error)
+    }
+
+    // MARK: Locked: the app may be suspended, so nothing is left up that it would have to clear
+
+    func testOnlyWhatIsStillTrueWithoutTheAppOutlivesTheLock() {
+        let outlive = StellaRingPhase.allCases.filter(\.outlivesLock)
+        XCTAssertEqual(Set(outlive), [.waitingForApproval, .agentWorking, .error])
+    }
+
+    func testLockingMidReplyTakesTheRingAwayAtOnceAndItStaysAway() {
+        var driver = StellaRingLiveDriver()
+        _ = driver.report(.init(activity: .thinking), now: t0)
+        var step = driver.report(driver.inputs, locked: true, now: t0.addingTimeInterval(2))
+        XCTAssertEqual(step.action, .end, "the reply stopped with the lock; the ring does not stay to say so")
+        XCTAssertNil(step.recheckAt, "nothing is left that the app would have to come back for")
+        XCTAssertEqual(driver.inputs.lastTurn, .init(.stoppedOnLeaving, at: t0.addingTimeInterval(2)))
+
+        // A console still winding down keeps reporting; none of it raises the ring again.
+        for late in [StellaRingInputs(activity: .thinking), .init(activity: .speaking), .init(),
+                     .init(lastTurn: .init(.completed, at: t0.addingTimeInterval(3)))] {
+            step = driver.report(late, locked: true, now: t0.addingTimeInterval(3))
+            XCTAssertEqual(step.action, .none, "\(late)")
+            XCTAssertNil(step.recheckAt, "\(late)")
+        }
+    }
+
+    func testLockingAfterAFinishedReplyOrAtRestTakesTheRingAway() {
+        var driver = StellaRingLiveDriver()
+        _ = driver.report(.init(activity: .speaking), now: t0)
+        _ = driver.report(.init(lastTurn: .init(.completed, at: t0.addingTimeInterval(4))), now: t0.addingTimeInterval(4))
+        XCTAssertEqual(driver.report(driver.inputs, locked: true, now: t0.addingTimeInterval(5)).action, .end,
+                       "Done is cleared by the app; a locked app cannot be counted on to do it")
+
+        var resting = StellaRingLiveDriver()
+        _ = resting.report(.init(activity: .listening), now: t0)
+        _ = resting.report(.init(), now: t0.addingTimeInterval(2))
+        let step = resting.report(resting.inputs, locked: true, now: t0.addingTimeInterval(3))
+        XCTAssertEqual(step.action, .end, "a resting ring is taken away by the app; it does not wait 90 seconds locked")
+        XCTAssertNil(step.recheckAt)
+    }
+
+    func testWhatIsStillTrueStaysUpThroughTheLock() {
+        var waiting = StellaRingLiveDriver()
+        _ = waiting.report(.init(activity: .thinking, approvalsWaiting: 1), now: t0)
+        var step = waiting.report(waiting.inputs, locked: true, now: t0.addingTimeInterval(1))
+        XCTAssertEqual(step.action, .none, "the approval was already showing and is still waiting")
+        XCTAssertNil(step.recheckAt)
+
+        var working = StellaRingLiveDriver()
+        _ = working.report(.init(activity: .speaking, agentTasks: 2), now: t0)
+        let at = t0.addingTimeInterval(1)
+        step = working.report(working.inputs, locked: true, now: at)
+        XCTAssertEqual(step.action, .update(.init(phase: .agentWorking, detail: "2 tasks in the background", agentTasks: 2),
+                                            staleAfter: at.addingTimeInterval(120)),
+                       "speaking stopped; the background work is what is left, and it goes out of date if the app is suspended")
+
+        var offline = StellaRingLiveDriver()
+        _ = offline.report(.init(activity: .thinking), now: t0)
+        step = offline.report(.init(activity: .thinking, problem: .offline), locked: true, now: at)
+        XCTAssertEqual(step.action.snapshotPhase, .error)
+    }
+
+    func testUnlockingLetsTheRingFollowTheConsoleAgain() {
+        var driver = StellaRingLiveDriver()
+        _ = driver.report(.init(activity: .thinking), now: t0)
+        _ = driver.report(driver.inputs, locked: true, now: t0.addingTimeInterval(2))
+        // Back in the app within the four seconds: the console says what happened.
+        var step = driver.report(driver.inputs, now: t0.addingTimeInterval(4))
+        XCTAssertEqual(step.action, .start(.init(phase: .interrupted, detail: "Stopped when you left NetRunner"), staleAfter: nil))
+        step = driver.report(.init(activity: .listening), now: t0.addingTimeInterval(5))
+        XCTAssertEqual(step.action.snapshotPhase, .listening)
+        XCTAssertFalse(driver.locked)
+    }
+
     func testAnInterruptionBetweenTurnsDoesNotMarkTheNextOne() {
         var turns = StellaRingTurnTracker()
         turns.ownerInterrupted()
@@ -348,5 +481,14 @@ final class StellaRingPresenceTests: XCTestCase {
         policy.reset()
         XCTAssertEqual(policy.next(snap(.agentWorking), now: t0.addingTimeInterval(1)),
                        .start(snap(.agentWorking), staleAfter: t0.addingTimeInterval(121)))
+    }
+}
+
+private extension StellaRingLivePolicy.Action {
+    var snapshotPhase: StellaRingPhase? {
+        switch self {
+        case .start(let snapshot, _), .update(let snapshot, _): snapshot.phase
+        case .none, .end: nil
+        }
     }
 }

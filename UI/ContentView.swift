@@ -342,7 +342,7 @@ struct ContentView: View {
             }
             engine.flushPendingSessionSave()
             if newPhase == .background {
-                engine.cancelActiveGeneration()
+                stopReplyOnLeaving()
                 _ = audioCapture.stopCapture()
                 stopLiveLand()
                 showLiveMode = false
@@ -361,7 +361,7 @@ struct ContentView: View {
                 print("[UI] Scene inactive while live audio is running; preserving audio and inference session")
                 return
             }
-            engine.cancelActiveGeneration()
+            stopReplyOnLeaving()
             _ = audioCapture.stopCapture()
         }
         .onOpenURL { url in
@@ -386,10 +386,10 @@ struct ContentView: View {
         .onChange(of: engine.isProcessing) { _, processing in
             refreshDisplayItems()
             if !processing { feedReplySpeaker(final: true) }
-            ringTurns.update(replying: processing, speaking: replySpeaker.speaking, at: Date())
+            noteRingTurn()
         }
-        .onChange(of: replySpeaker.speaking) { _, speaking in
-            ringTurns.update(replying: engine.isProcessing, speaking: speaking, at: Date())
+        .onChange(of: replySpeaker.speaking) { _, _ in
+            noteRingTurn()
         }
         // Stella's ring in the Dynamic Island and on the Lock Screen follows the console.
         .onChange(of: stellaRingInputs, initial: true) { _, inputs in
@@ -397,7 +397,7 @@ struct ContentView: View {
             StellaRingLiveActivity.shared.report(inputs)
         }
         .task {
-            if let demo = StellaRingDemo.state { await StellaRingDemo.hold(demo) }
+            StellaRingDemo.startIfAsked()
         }
         // A Cyberdeck run's final, verified outcome (accepted / blocked / needs you) is spoken
         // when the objective was spoken; a typed objective gets the written line only.
@@ -1907,6 +1907,29 @@ struct ContentView: View {
         if isTapRecording || asrIsWarming || activeTopStatusHint?.showsProgress == true { return .thinking }
         if !liveVoiceModelsReady || activeTopStatusHint?.isWarning == true { return .attention }
         return .ready
+    }
+
+    /// Tells the ring's turn tracker whether a reply is open. NetRunner stops a reply when it
+    /// locks; that reply was cut off and the ring must not call it "Done".
+    private func noteRingTurn() {
+        if !StellaAppLock.shared.unlocked { ringTurns.leftForeground() }
+        ringTurns.update(replying: engine.isProcessing, speaking: replySpeaker.speaking, at: Date())
+    }
+
+    /// Leaving the foreground stops a reply that is still being written (the scene goes
+    /// inactive before NetRunner locks). The ring is told first, as "stopped when you left":
+    /// stopping the reply can hold the main thread (1.5 to 3 s measured on the simulator's
+    /// on-device model, 2026-12-22), and the island must not show the reply as under way for
+    /// that time, nor call it "Done" between the stop and the lock.
+    private func stopReplyOnLeaving() {
+        if engine.isProcessing {
+            ringTurns.leftForeground()
+            if StellaRingDemo.state == nil {
+                StellaRingLiveActivity.shared.report(stellaRingInputs.endedByLock(at: Date()))
+            }
+        }
+        engine.cancelActiveGeneration()
+        noteRingTurn()
     }
 
     /// What the ring shows, read from the same state as the console.

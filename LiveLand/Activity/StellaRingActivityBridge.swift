@@ -19,6 +19,7 @@ final class StellaRingLiveActivity {
     static let shared = StellaRingLiveActivity()
 
     private var driver = StellaRingLiveDriver()
+    private var lockObserver: NSObjectProtocol?
     private var recheck: Task<Void, Never>?
     private var pipeline: Task<Void, Never>?
     #if canImport(ActivityKit)
@@ -27,9 +28,30 @@ final class StellaRingLiveActivity {
     private var clearedLeftovers = false
     #endif
 
-    /// The console's reading of Stella changed.
-    func report(_ inputs: StellaRingInputs) {
-        apply(driver.report(inputs, now: Date()))
+    private init() {
+        // NetRunner announces its own lock. A recording or a reply under way stops with it,
+        // and iOS may suspend the app at any moment afterwards. The ring is settled now: it
+        // leaves unless an approval, background work or a problem is still there to show.
+        lockObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("NetRunnerInferenceSessionRevoked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appLocked() }
+        }
+    }
+
+    /// The console's reading of Stella changed. While NetRunner is locked nothing is being
+    /// recorded, written or spoken, whatever a console that is still winding down reports.
+    /// The UI-test fixture is exempt: it exists to photograph every state after leaving the app,
+    /// and it exists only in a Debug simulator build (`StellaRingDemo.state` is nil elsewhere).
+    func report(_ inputs: StellaRingInputs, heldByFixture: Bool = false) {
+        let now = Date()
+        let held = heldByFixture && StellaRingDemo.state != nil
+        apply(driver.report(inputs, locked: !held && !StellaAppLock.shared.unlocked, now: now))
+    }
+
+    private func appLocked() {
+        guard StellaRingDemo.state == nil else { return }
+        apply(driver.report(driver.inputs, locked: true, now: Date()))
     }
 
     /// The reading the ring is built from, for surfaces inside the app.
@@ -200,6 +222,17 @@ enum StellaRingDemo {
         }
     }
 
+    @MainActor private static var holding: Task<Void, Never>?
+
+    /// Starts the fixture once per launch if a UI test asked for a state. It is not tied to
+    /// the console's view: NetRunner locks when it leaves the foreground and removes that
+    /// view, and the photographs are taken after leaving.
+    @MainActor
+    static func startIfAsked() {
+        guard holding == nil, let state else { return }
+        holding = Task { await hold(state) }
+    }
+
     /// Runs until cancelled. The reading is sent again every two seconds so that "Done" and
     /// "Interrupted", which normally clear after a few seconds, stay up for the photograph.
     @MainActor
@@ -211,11 +244,11 @@ enum StellaRingDemo {
         }
         let steps = readings(for: state, now: Date())
         for reading in steps.dropLast() {
-            StellaRingLiveActivity.shared.report(reading)
+            StellaRingLiveActivity.shared.report(reading, heldByFixture: true)
             try? await Task.sleep(nanoseconds: 1_500_000_000)
         }
         while !Task.isCancelled {
-            if let last = readings(for: state, now: Date()).last { StellaRingLiveActivity.shared.report(last) }
+            if let last = readings(for: state, now: Date()).last { StellaRingLiveActivity.shared.report(last, heldByFixture: true) }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
     }

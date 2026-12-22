@@ -54,6 +54,17 @@ public enum StellaRingPhase: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// True for a state that is still so while NetRunner is locked: an approval waits for
+    /// the owner, background work carries on elsewhere, a problem needs attention. Every other
+    /// state needs the app running to end or clear it, and a locked app may be suspended at
+    /// any moment, so none of them is left on screen once it locks.
+    public var outlivesLock: Bool {
+        switch self {
+        case .waitingForApproval, .agentWorking, .error: true
+        case .idle, .listening, .processing, .speaking, .interrupted, .completed: false
+        }
+    }
+
     /// True while something is under way that ends without the owner. If the app stops
     /// reporting during one of these, the last state can no longer be trusted.
     public var isInFlight: Bool {
@@ -102,7 +113,14 @@ public enum StellaRingProblem: String, Codable, Sendable {
 
 /// How the last turn ended, and when. Drives the two short-lived states.
 public struct StellaRingTurnEnd: Equatable, Codable, Sendable {
-    public enum Outcome: String, Codable, Sendable { case completed, interrupted }
+    public enum Outcome: String, Codable, Sendable {
+        case completed
+        /// The owner stopped her.
+        case interrupted
+        /// NetRunner stopped the reply itself because the owner left: it stops a reply when it
+        /// leaves the foreground, and it locks there.
+        case stoppedOnLeaving
+    }
     public var outcome: Outcome
     public var at: Date
 
@@ -130,6 +148,23 @@ public struct StellaRingInputs: Equatable, Sendable {
         self.approvalsWaiting = approvalsWaiting
         self.problem = problem
         self.lastTurn = lastTurn
+    }
+}
+
+extension StellaRingInputs {
+    /// The same reading once NetRunner has locked. The lock stops a recording or a reply that
+    /// is under way, so neither is shown as still happening, and it is noted as stopped on
+    /// leaving at `now`. Background work, approvals waiting and problems are unchanged.
+    public func endedByLock(at now: Date) -> StellaRingInputs {
+        var reading = self
+        switch activity {
+        case .listening, .thinking, .executing, .speaking:
+            reading.activity = .ready
+            reading.lastTurn = StellaRingTurnEnd(.stoppedOnLeaving, at: now)
+        case .ready, .attention:
+            break
+        }
+        return reading
     }
 }
 
@@ -202,13 +237,16 @@ public enum StellaRingPresence {
             return show(.agentWorking, tasks == 1 ? "1 task in the background" : "\(tasks) tasks in the background")
         }
         if let end = inputs.lastTurn {
-            let linger = end.outcome == .interrupted ? interruptedLinger : completedLinger
+            let linger = end.outcome == .completed ? completedLinger : interruptedLinger
             let until = end.at.addingTimeInterval(linger)
             // A turn stamped in the future (clock change) is not shown.
             if now < until, end.at <= now {
-                return end.outcome == .interrupted
-                    ? show(.interrupted, "Stopped at your request", recheckAt: until)
-                    : show(.completed, "Finished", recheckAt: until)
+                switch end.outcome {
+                case .completed: return show(.completed, "Finished", recheckAt: until)
+                case .interrupted: return show(.interrupted, "Stopped at your request", recheckAt: until)
+                // A reply the lock cut off is never shown as finished.
+                case .stoppedOnLeaving: return show(.interrupted, "Stopped when you left NetRunner", recheckAt: until)
+                }
             }
         }
         return (StellaRingSnapshot.idle, nil)
@@ -249,7 +287,16 @@ public struct StellaRingLivePolicy: Equatable, Sendable {
         return since.addingTimeInterval(restLinger)
     }
 
-    public mutating func next(_ snapshot: StellaRingSnapshot, now: Date) -> Action {
+    /// - Parameter locked: NetRunner is locked. It stops recording and replying when it
+    ///   locks, and iOS may suspend it at any moment afterwards, so it cannot count on
+    ///   running again to clear a short notice or to take a resting ring away. The ring
+    ///   therefore leaves at once unless the state is one that `outlivesLock`.
+    public mutating func next(_ snapshot: StellaRingSnapshot, now: Date, locked: Bool = false) -> Action {
+        if locked, !snapshot.phase.outlivesLock {
+            guard isShowing else { return .none }
+            reset()
+            return .end
+        }
         let staleAfter = snapshot.phase.isInFlight ? now.addingTimeInterval(inFlightStaleAfter) : nil
         guard isShowing else {
             // Never raise the ring just to say nothing is happening.
@@ -294,14 +341,19 @@ public struct StellaRingLiveDriver: Equatable, Sendable {
 
     public private(set) var policy: StellaRingLivePolicy
     public private(set) var inputs = StellaRingInputs()
+    /// NetRunner was locked at the last report.
+    public private(set) var locked = false
 
     public init(policy: StellaRingLivePolicy = StellaRingLivePolicy()) {
         self.policy = policy
     }
 
-    /// The app's state changed.
-    public mutating func report(_ inputs: StellaRingInputs, now: Date) -> Step {
-        self.inputs = inputs
+    /// The app's state changed, or it locked or unlocked. While NetRunner is locked nothing
+    /// is being recorded, written or spoken, whatever a console that is still winding down
+    /// reports, and the ring is shown only for what `outlivesLock`.
+    public mutating func report(_ inputs: StellaRingInputs, locked: Bool = false, now: Date) -> Step {
+        self.locked = locked
+        self.inputs = locked ? inputs.endedByLock(at: now) : inputs
         return tick(now: now)
     }
 
@@ -309,7 +361,9 @@ public struct StellaRingLiveDriver: Equatable, Sendable {
     /// due to leave, or an in-flight state may need refreshing so it is not marked out of date.
     public mutating func tick(now: Date) -> Step {
         let resolved = StellaRingPresence.resolve(inputs, now: now)
-        let action = policy.next(resolved.snapshot, now: now)
+        let action = policy.next(resolved.snapshot, now: now, locked: locked)
+        // With no ring on screen there is nothing that time alone will change.
+        guard policy.isShowing else { return Step(action: action, recheckAt: nil) }
         var times = [resolved.recheckAt, policy.recheckAt].compactMap { $0 }
         if policy.isShowing, resolved.snapshot.phase.isInFlight {
             times.append(now.addingTimeInterval(policy.inFlightStaleAfter / 2))
@@ -374,6 +428,7 @@ public struct StellaRingTurnTracker: Equatable, Sendable {
     public private(set) var lastTurn: StellaRingTurnEnd?
     public private(set) var isOpen = false
     private var cutShort = false
+    private var stoppedOnLeaving = false
 
     public init() {}
 
@@ -385,13 +440,21 @@ public struct StellaRingTurnTracker: Equatable, Sendable {
             if !isOpen {
                 isOpen = true
                 cutShort = false
+                stoppedOnLeaving = false
             }
             return
         }
         guard isOpen else { return }
         isOpen = false
-        lastTurn = StellaRingTurnEnd(cutShort ? .interrupted : .completed, at: now)
+        lastTurn = StellaRingTurnEnd(cutShort ? .interrupted : stoppedOnLeaving ? .stoppedOnLeaving : .completed, at: now)
         cutShort = false
+        stoppedOnLeaving = false
+    }
+
+    /// NetRunner left the foreground, or locked, while a reply was open: it stops the reply
+    /// there, so the reply did not finish. Does nothing between turns.
+    public mutating func leftForeground() {
+        if isOpen { stoppedOnLeaving = true }
     }
 
     /// The owner stopped Stella: Stop, or talking over her. Does nothing between turns.
