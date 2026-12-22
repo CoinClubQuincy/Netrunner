@@ -344,3 +344,4 @@ cpal Tools/StellaVoiceBenchmark.swift
 cpal Tools/StellaMCPCoordination.swift
 cpal Docs/NETRUNNER_ARCHITECTURE.md
 cpal Tools/StellaMCPProfiles.swift
+cpal Tools/StellaConnectedSystems.swift

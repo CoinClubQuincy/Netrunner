@@ -235,6 +235,7 @@
 		D0B100000000000000000006 /* DownloadObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A100000000000000000006 /* DownloadObserver.swift */; };
 		D0B100000000000000000007 /* ResumableAssetDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A100000000000000000007 /* ResumableAssetDownloader.swift */; };
 		D24353BFC202494ABE3DE171 /* StellaSituation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35891D8900C410EA464AAFD /* StellaSituation.swift */; };
+		D3D04CEB9E0145F9B67F5E23 /* StellaConnectedSystems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29CE000C55634907A9E7638F /* StellaConnectedSystems.swift */; };
 		AB0D3CE6BDEB45759E9D894E /* StellaMCPProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B5AD7FA8C824AA6B8C4A4D6 /* StellaMCPProfiles.swift */; };
 		3E68399255C14EB0B42FFA81 /* StellaMCPCoordination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253CEA20353641338F8AF2A3 /* StellaMCPCoordination.swift */; };
 		E3583F2989134E589E8EF927 /* StellaVoiceBenchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEEC92BE6E6D4B09BAAB6BE2 /* StellaVoiceBenchmark.swift */; };
@@ -616,6 +617,7 @@
 		C1A2B3D4E5F607182930A1B3 /* SkillLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillLoader.swift; sourceTree = "<group>"; };
 		C1A2B3D4E5F607182930A1C3 /* SkillRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillRegistry.swift; sourceTree = "<group>"; };
 		C35891D8900C410EA464AAFD /* StellaSituation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaSituation.swift; path = Tools/StellaSituation.swift; sourceTree = SOURCE_ROOT; };
+		29CE000C55634907A9E7638F /* StellaConnectedSystems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaConnectedSystems.swift; path = Tools/StellaConnectedSystems.swift; sourceTree = SOURCE_ROOT; };
 		5B5AD7FA8C824AA6B8C4A4D6 /* StellaMCPProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaMCPProfiles.swift; path = Tools/StellaMCPProfiles.swift; sourceTree = SOURCE_ROOT; };
 		253CEA20353641338F8AF2A3 /* StellaMCPCoordination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaMCPCoordination.swift; path = Tools/StellaMCPCoordination.swift; sourceTree = SOURCE_ROOT; };
 		DEEC92BE6E6D4B09BAAB6BE2 /* StellaVoiceBenchmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaVoiceBenchmark.swift; path = Tools/StellaVoiceBenchmark.swift; sourceTree = SOURCE_ROOT; };
@@ -1298,6 +1300,7 @@
 				D9105C40223FCD4C5C14E9BB /* StellaNativeRegistrySource.swift */,
 				730CAE08BB17EB97BC586B45 /* StellaExecutiveReview.swift */,
 				C35891D8900C410EA464AAFD /* StellaSituation.swift */,
+				29CE000C55634907A9E7638F /* StellaConnectedSystems.swift */,
 				5B5AD7FA8C824AA6B8C4A4D6 /* StellaMCPProfiles.swift */,
 				253CEA20353641338F8AF2A3 /* StellaMCPCoordination.swift */,
 				DEEC92BE6E6D4B09BAAB6BE2 /* StellaVoiceBenchmark.swift */,
@@ -1863,6 +1866,7 @@
 				16F454713742C94998C9176D /* StellaNativeRegistrySource.swift in Sources */,
 				1BDBE0D1A10DC28A002BB83E /* StellaExecutiveReview.swift in Sources */,
 				D24353BFC202494ABE3DE171 /* StellaSituation.swift in Sources */,
+				D3D04CEB9E0145F9B67F5E23 /* StellaConnectedSystems.swift in Sources */,
 				AB0D3CE6BDEB45759E9D894E /* StellaMCPProfiles.swift in Sources */,
 				3E68399255C14EB0B42FFA81 /* StellaMCPCoordination.swift in Sources */,
 				E3583F2989134E589E8EF927 /* StellaVoiceBenchmark.swift in Sources */,

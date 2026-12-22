@@ -113,6 +113,8 @@ actor StellaCapabilityDirectory {
         }
         return (fresh, stale)
     }
+    /// Whether this connection has a complete, current catalog (last discovery succeeded).
+    func isFresh(_ connection: StellaConnection) -> Bool { refreshed[connection] != nil }
     func invalidate(_ connection: StellaConnection) {
         generations[connection] = UUID(); refreshed[connection] = nil
     }

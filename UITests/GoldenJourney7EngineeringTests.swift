@@ -792,6 +792,49 @@ final class NRSmokeJourneyTests: NRJourney {
         expectLabels("session 2 (relaunched, no fixture flag)")
     }
 
+    /// Connected systems (Developer Validation Mode, in-process MCP endpoints for ARC, Claude and
+    /// ChatGPT; Claude taken offline): each profile has its own health; reconnect discovers tools;
+    /// a coordinated run labels every result with its system, passes context, refuses a misrouted
+    /// call and a call whose input failed; disabling one system leaves the others untouched.
+    func testConnectedSystemsCoordinate() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRMCPFixture", "YES", "-NRMCPFixtureOffline", "claude"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "main interface")
+        nav.tap()
+        XCTAssertTrue(app.buttons["drawer.Settings"].waitForExistence(timeout: 30)); app.buttons["drawer.Settings"].tap()
+        XCTAssertTrue(app.buttons["Memory & Knowledge"].waitForExistence(timeout: 30)); app.buttons["Memory & Knowledge"].tap()
+        let link = app.buttons["Connected systems"]
+        XCTAssertTrue(link.waitForExistence(timeout: 30), "Connected systems is listed"); link.tap()
+        XCTAssertTrue(app.staticTexts["systems.title"].waitForExistence(timeout: 20), "connected systems open")
+        func health(_ id: String) -> String { app.staticTexts["systems.\(id).health"].label }
+        XCTAssertEqual([health("arc"), health("claude"), health("chatgpt")], ["NOT CHECKED", "NOT CHECKED", "NOT CHECKED"])
+        step("three systems side by side")
+
+        app.buttons["systems.reconnectAll"].tap()
+        let arcTools = app.staticTexts["systems.arc.tools"]
+        XCTAssertTrue(arcTools.waitForExistence(timeout: 20), "ARC tools discovered")
+        XCTAssertTrue(app.staticTexts["systems.chatgpt.tools"].waitForExistence(timeout: 20), "ChatGPT tools discovered")
+        XCTAssertEqual([health("arc"), health("claude"), health("chatgpt")], ["CONNECTED", "OFFLINE", "CONNECTED"], "each system has its own health")
+        step("reconnected: \(arcTools.label)")
+
+        let run = app.buttons["systems.fixtureRun"]
+        for _ in 0..<4 where !run.isHittable { app.swipeUp() }
+        run.tap()
+        let r0 = app.staticTexts["systems.result.0"], r1 = app.staticTexts["systems.result.1"]
+        let r2 = app.staticTexts["systems.result.2"], r3 = app.staticTexts["systems.result.3"]
+        XCTAssertTrue(r3.waitForExistence(timeout: 30), "coordinated run finished")
+        XCTAssertTrue(r0.label.hasPrefix("[AGENT RESULT] [arc] objective_status"), "ARC result labelled with its system: \(r0.label)")
+        XCTAssertTrue(r1.label.hasPrefix("[UNKNOWN] [claude] unavailable"), "offline Claude reported, not invented: \(r1.label)")
+        XCTAssertTrue(r2.label.contains("needs review, which did not complete"), "ChatGPT not asked to summarise a missing review: \(r2.label)")
+        XCTAssertTrue(r3.label.contains("chatgpt does not offer deploy; it is offered by arc"), "misrouted call refused: \(r3.label)")
+        step("coordinated run: \(r0.label) | \(r1.label) | \(r2.label) | \(r3.label)")
+
+        for _ in 0..<4 where !app.switches["systems.chatgpt.enabled"].isHittable { app.swipeDown() }
+        app.switches["systems.chatgpt.enabled"].tap()
+        XCTAssertEqual([health("arc"), health("claude"), health("chatgpt")], ["CONNECTED", "OFFLINE", "DISABLED"], "disabling ChatGPT touches nothing else")
+        step("ChatGPT disabled; ARC and Claude unchanged")
+    }
+
     /// Pillar journey (device/hardware surface): Settings -> Devices & Hardware.
     func testOpensDevicesHardwareSettings() throws {
         openSettingsPane("Devices & Hardware", navBar: "Devices & Hardware")

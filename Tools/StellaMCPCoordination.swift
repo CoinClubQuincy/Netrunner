@@ -138,6 +138,10 @@ final class StellaMCPCoordinator: @unchecked Sendable {
         guard let adapter = endpoints.adapters[c.endpoint] else {
             return result(c, .refused("\(c.endpoint) is not connected"))
         }
+        guard await directory.isFresh(adapter.connection) else {
+            // Discovery has not succeeded: its tools are unknown, which is not the same as absent.
+            return result(c, .unavailable("\(c.endpoint) has not been reached; its tools are unknown"))
+        }
         let offering = await endpoints(offering: c.tool)
         guard offering.contains(c.endpoint) else {
             let other = offering.isEmpty ? "no connected system offers it" : "it is offered by \(offering.joined(separator: ", "))"

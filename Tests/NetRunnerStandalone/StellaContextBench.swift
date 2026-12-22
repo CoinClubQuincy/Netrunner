@@ -415,9 +415,12 @@ enum StellaContextBenchMain {
             _ = await c3.discover(now: at(0))
             let mixed = await c3.run([StellaMCPCall(id: "a", endpoint: "arc", tool: "objective_status"),
                                       StellaMCPCall(id: "b", endpoint: "claude", tool: "review_code")], now: at(5))
+            b.check("an unreachable system is reported as unavailable with unknown tools, never as lacking the tool", "mcp recovery",
+                    expected: "[UNKNOWN] [arc] unavailable for objective_status: arc has not been reached; its tools are unknown",
+                    actual: mixed[0].statement.rendered)
             b.check("one MCP offline: the others complete and the outage is recorded", "mcp recovery",
-                    expected: "refused completed unavailable",
-                    actual: "\(mixed[0].outcome == .refused("arc is not connected") || { if case .refused = mixed[0].outcome { return true }; return false }() ? "refused" : "\(mixed[0].outcome)") \({ if case .completed = mixed[1].outcome { return "completed" }; return "\(mixed[1].outcome)" }()) \(s3.belief(nr, "mcp.arc", now: at(5)).value ?? "")")
+                    expected: "unavailable completed unavailable",
+                    actual: "\({ if case .unavailable = mixed[0].outcome { return "unavailable" }; return "\(mixed[0].outcome)" }()) \({ if case .completed = mixed[1].outcome { return "completed" }; return "\(mixed[1].outcome)" }()) \(s3.belief(nr, "mcp.arc", now: at(5)).value ?? "")")
 
             // Read call recovers from a transient failure with one retry; consequential never auto-retries.
             let s4 = StellaTruthStore()

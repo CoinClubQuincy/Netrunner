@@ -139,10 +139,21 @@ final class StellaMCPProfileRegistry: @unchecked Sendable {
         } catch {
             try mutate(id) { q in
                 q.connection = .offline; q.lastChecked = now; q.failures += 1
-                q.lastError = String(describing: error).prefix(120).description
+                q.lastError = Self.plain(error)
             }
         }
         return profile(id)!
+    }
+
+    static func plain(_ error: Error) -> String {
+        switch error as? StellaContinuityError {
+        case .transport?: return "Could not be reached."
+        case .incomplete?: return "Its tool list was incomplete."
+        case .invalid?, .duplicate?: return "It returned a tool list NetRunner could not accept."
+        case .capacity?: return "It offers more tools than NetRunner accepts."
+        case .scope?: return "Its address or identity did not match this profile."
+        default: return "Could not connect."
+        }
     }
 
     /// Record that an endpoint refused the credential (e.g. HTTP 401) without touching others.

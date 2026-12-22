@@ -71,6 +71,10 @@ final class StellaTruthRuntime: ObservableObject {
         return "Intelligence Object \(source.rawValue). " + store.contextBlock(Self.defaultScope, now: now, maxBeliefs: 10, maxChars: 1400)
     }
 
+    /// Persist after something wrote to the store directly (the MCP coordinator records
+    /// attributed receipts and claims itself).
+    func saveAfterExternalRecording() { guard loadError == nil else { return }; persist() }
+
     private func persist() {
         do { try StellaTruthPersistence.save(store, to: url) } catch { loadError = "Stella's state could not be saved: \(error)" }
         revision += 1
