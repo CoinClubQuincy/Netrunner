@@ -311,6 +311,12 @@ extension AgentEngine {
                 phase: .accepted
             )
         }
+        // Direct execution requests bypass the multi-skill planner. The planner is
+        // intentionally reserved for explicit plan creation; otherwise a command
+        // such as "deploy this and verify it" can become another planning turn
+        // whenever two skills happen to match the wording.
+        let executionIntent = !requiresMultimodal && QuickDialogueAct.isExecutionIntent(normalizedText)
+
         // T2 (2026-04-17): 把 Planner 入口从 matched>=2 降到 matched>=1.
         //
         // 动机: Router 的 substring trigger 命中存在大量边界 fail (e.g. 用户说
@@ -325,7 +331,9 @@ extension AgentEngine {
         // matched=2 返回子集 (比 Router 更差). 收益 < 0, 风险 = jetsam.
         //
         // 回到 >=2: 单 skill 直接 agent 路径, 不进 Planner, 不跑 Selection.
-        let shouldUsePlanner = !requiresMultimodal && matchedSkillIdsForTurn.count >= 2
+        let shouldUsePlanner = !requiresMultimodal
+            && matchedSkillIdsForTurn.count >= 2
+            && !executionIntent
         let shouldUseFullAgentPrompt =
             !requiresMultimodal
             && !matchedSkillIdsForTurn.isEmpty
@@ -659,7 +667,7 @@ extension AgentEngine {
             log("[Agent] KV cache delta mode: \(streamingPrompt.count) chars (vs full \(lightPrompt.count) chars)")
         }
         await prepareSessionGroupTransitionIfNeeded(for: textPromptPlan)
-        log("[Agent] text prompt mode=\(shouldUseFullAgentPrompt ? "agent" : "light"), planner-input-chars=\(plannerInputPrompt.count), streaming-chars=\(streamingPrompt.count), skills=\(activeSkillInfos.count)")
+        log("[Agent] text prompt mode=\(shouldUseFullAgentPrompt ? "agent" : "light"), execution-intent=\(executionIntent), planner-input-chars=\(plannerInputPrompt.count), streaming-chars=\(streamingPrompt.count), skills=\(activeSkillInfos.count)")
         logPromptDiagnostics(
             label: shouldUseFullAgentPrompt ? "processInput.agent" : "processInput.light",
             prompt: streamingPrompt

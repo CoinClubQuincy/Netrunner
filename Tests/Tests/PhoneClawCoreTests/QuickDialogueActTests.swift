@@ -42,6 +42,24 @@ final class QuickDialogueActTests: XCTestCase {
         XCTAssertFalse(QuickDialogueAct.planRequestOwnsTurn("What's on my calendar tomorrow?"))
     }
 
+    func testExecutionIntentBypassesPlanning() {
+        for command in [
+            "Deploy the reviewed candidate now",
+            "Push the fix and test it",
+            "Keep working on the app",
+            "Execute this workflow",
+            "Write the code right now"
+        ] {
+            XCTAssertTrue(QuickDialogueAct.isExecutionIntent(command), command)
+        }
+
+        XCTAssertFalse(
+            QuickDialogueAct.isExecutionIntent("Make a plan called Release checklist. Deploy the app."),
+            "explicit plan requests must retain the planner"
+        )
+        XCTAssertFalse(QuickDialogueAct.isExecutionIntent("What does the deployment workflow do?"))
+    }
+
     func testClaimsExecution() {
         for claim in ["Activated 'Morning check'.", "I've sent the email to Alice.", "Done. Created the reminder.",
                       "The event has been scheduled for 3 pm.", "I ran the checks and all passed.",

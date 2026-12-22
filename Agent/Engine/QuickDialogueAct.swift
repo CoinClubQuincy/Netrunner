@@ -59,6 +59,32 @@ enum QuickDialogueAct {
         return phrases.contains { t.contains($0) }
     }
 
+    /// Explicit execution requests must not be converted into another planning turn.
+    ///
+    /// The multi-skill planner is useful when the owner explicitly asks Stella to
+    /// design a Cyberdeck plan. It is the wrong route for commands such as
+    /// "deploy this", "fix it now", or "keep working": those requests need the
+    /// tool-capable agent path immediately. This gate is deliberately deterministic
+    /// so a model cannot reclassify a direct command as a request for more planning.
+    static func isExecutionIntent(_ text: String) -> Bool {
+        let normalized = text
+            .lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !normalized.isEmpty, !planRequestOwnsTurn(normalized) else { return false }
+
+        let actionPhrases = [
+            "do it", "do this", "do that", "execute", "run it", "run this", "run that",
+            "start it", "start this", "continue", "keep working", "keep going", "proceed",
+            "fix it", "fix this", "implement", "build it", "build this", "test it", "test this",
+            "deploy", "push", "merge", "release", "ship", "launch", "install", "send it",
+            "make the change", "make these changes", "write the code", "right now", "immediately"
+        ]
+
+        return actionPhrases.contains { normalized.contains($0) }
+    }
+
     /// A reply that says an action was carried out ("Activated X.", "I've sent the email",
     /// "The reminder has been created") on a turn where no tool ran. Simulator Journey 4
     /// (11-30): the model answered "Activated 'Morning check'" with tools off.
