@@ -483,8 +483,8 @@ def main() -> int:
     lanes = set(args.lanes.split(","))
 
     commit = out(["git", "rev-parse", "HEAD"])
-    dirty = [l[3:] for l in out(["git", "status", "--porcelain", "--untracked-files=no"]).splitlines()
-             if l[3:] not in ALLOWED_DIRTY]
+    changed = out(["git", "diff", "--name-only", "HEAD"]).splitlines()
+    dirty = [p for p in changed if p and p not in ALLOWED_DIRTY]
     if dirty and not args.allow_dirty:
         print(f"refused: tracked files differ from {commit[:9]}: {dirty}. Commit first (or --allow-dirty, reported as such).")
         return 2
