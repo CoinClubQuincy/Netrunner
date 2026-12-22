@@ -155,6 +155,16 @@ enum PairOriginPolicy {
 
 // MARK: - 网关
 
+/// How isolated a gateway instance is. `.standard` is the installed app. `.developer` (DEBUG
+/// developer mode only) listens on loopback without Bonjour, uses an in-memory Mac identity and
+/// in-memory device/session stores, and persists nothing.
+enum GatewayIsolation {
+    case standard
+    case developer(identityKey: P256.KeyAgreement.PrivateKey)
+
+    var isDeveloper: Bool { if case .developer = self { return true } else { return false } }
+}
+
 final class MacGateway {
     let port: UInt16
     private let macID: String
@@ -173,20 +183,23 @@ final class MacGateway {
     /// Lazily-created on first sealed/pair request so the legacy token path (and its tests) never
     /// touch the Mac identity key. Pillar-5 sealed transport; see SealedGateway.swift.
     private var _sealed: SealedChannelService?
+    private let isolation: GatewayIsolation
 
     init(
         port: UInt16, macID: String, name: String,
         providers: [GatewayProvider], defaultProviderID: String,
         onPairRequest: (@Sendable (String) async -> Bool)? = nil,
         onPairedChanged: (@Sendable () -> Void)? = nil,
-        onRuntimeEvent: (@Sendable (String) -> Void)? = nil
+        onRuntimeEvent: (@Sendable (String) -> Void)? = nil,
+        isolation: GatewayIsolation = .standard
     ) {
+        self.isolation = isolation
         self.port = port; self.macID = macID; self.name = name
         self.providers = providers; self.defaultProviderID = defaultProviderID
         self.onPairRequest = onPairRequest
         self.onPairedChanged = onPairedChanged
         self.onRuntimeEvent = onRuntimeEvent
-        self.paired = Self.loadPaired(macID: macID)
+        self.paired = isolation.isDeveloper ? [] : Self.loadPaired(macID: macID)
     }
 
     private var stopped = false
@@ -200,18 +213,23 @@ final class MacGateway {
         }
         stopped = false
         try listen(attempt: 0)
-        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · advertising \(LANService.type) id=\(macID)")
+        let advert = isolation.isDeveloper ? "loopback only, not advertised" : "advertising \(LANService.type)"
+        print("[gateway] serving :\(port) · providers=[\(providers.map { $0.id }.joined(separator: ","))] · \(advert) id=\(macID)")
     }
 
     private func listen(attempt: Int) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
+        if isolation.isDeveloper { params.requiredInterfaceType = .loopback }
         let listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
         // 同一个 listener 既 serve HTTP 又广播 Bonjour —— 不能再开第二个 listener 抢同端口。
-        listener.service = NWListener.Service(
-            name: name, type: LANService.type, domain: nil,
-            txtRecord: LANService.txtData(macID: macID)
-        )
+        // Developer mode never advertises: only this Mac's simulator can reach it.
+        if !isolation.isDeveloper {
+            listener.service = NWListener.Service(
+                name: name, type: LANService.type, domain: nil,
+                txtRecord: LANService.txtData(macID: macID)
+            )
+        }
         listener.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
         let runtimeEvent = onRuntimeEvent
         let port = port
@@ -245,6 +263,8 @@ final class MacGateway {
     // MARK: - 每连接: 收完整请求 → 代理 → 流式回 → 关
 
     private func accept(_ conn: NWConnection) {
+        // Defense in depth: a developer-mode gateway refuses anything that is not loopback.
+        if isolation.isDeveloper, !Self.isLoopback(conn.endpoint) { conn.cancel(); return }
         conn.start(queue: .global())
         receive(conn, buffer: Data())
     }
@@ -409,14 +429,28 @@ final class MacGateway {
         lock.lock()
         if let s = _sealed { lock.unlock(); return s }
         lock.unlock()
-        let macKey = try MacIdentityKey.load(macID: macID)
+        let macKey: P256.KeyAgreement.PrivateKey
+        let store: SealedDeviceStore?
+        switch isolation {
+        case .standard: macKey = try MacIdentityKey.load(macID: macID); store = nil
+        case .developer(let key): macKey = key; store = SealedDeviceStore(macID: macID, inMemory: true)
+        }
         lock.lock(); defer { lock.unlock() }
         let cap = onPairRequest
         let approve: (@Sendable (String, String) async -> Bool)? = cap.map { cb in
             { @Sendable name, code in await cb("\(name) — pairing code \(code)") }
         }
         let s = SealedChannelService(macID: macID, providers: providers,
-                                     defaultProviderID: defaultProviderID, macKey: macKey, approve: approve)
+                                     defaultProviderID: defaultProviderID, macKey: macKey, store: store,
+                                     approve: approve)
+        // One owner approval: the code-comparison approval also authorizes this device's session.
+        s.issueSession = { [weak self] name in
+            guard let self else { return nil }
+            let token = GatewayCredentialStore.randomToken()
+            guard self.recordPairedDevice(name: name, token: token) else { return nil }
+            self.onPairedChanged?()
+            return token
+        }
         _sealed = s
         return s
     }
@@ -595,7 +629,18 @@ final class MacGateway {
         return true
     }
 
+    static func isLoopback(_ endpoint: NWEndpoint) -> Bool {
+        guard case .hostPort(let host, _) = endpoint else { return false }
+        switch host {
+        case .ipv4(let a): return a.isLoopback
+        case .ipv6(let a): return a.isLoopback || "\(a)".hasPrefix("::ffff:127.")
+        case .name(let n, _): return n == "localhost"
+        @unknown default: return false
+        }
+    }
+
     private func persistPairedLocked() {
+        guard !isolation.isDeveloper else { return }   // developer sessions are in-memory only
         Self.savePaired(paired, macID: macID)
     }
 

@@ -330,3 +330,5 @@ cpal UI/NetRunnerTerminusScreen.swift
 other NetRunner.xcworkspace/contents.xcworkspacedata
 other NetRunner.xcworkspace/xcshareddata/swiftpm/Package.resolved
 other PhoneClaw.xcodeproj/xcshareddata/xcschemes/NetRunner.xcscheme
+cpal MacGateway/Sources/PhoneClawGateway/DeveloperMode.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/DeveloperModeTests.swift

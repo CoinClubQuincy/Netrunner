@@ -41,7 +41,22 @@ struct RemoteMacSettingsView: View {
     /// A paired Mac the owner chose to set up secure unlock for (sealed pairing + enrollment).
     private struct UnlockTarget: Identifiable { let id: String; let name: String }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Developer Validation Mode (DEBUG simulator builds only; launch argument -NRDeveloperGateway <port>):
+    /// connect automatically to the loopback developer gateway, which auto-approves only this simulator.
+    private var developerGatewayPort: Int? {
+        let p = UserDefaults.standard.integer(forKey: "NRDeveloperGateway")
+        return (1024...65535).contains(p) ? p : nil
+    }
+    private var simulatorMarker: String? {
+        ProcessInfo.processInfo.environment["SIMULATOR_UDID"].map { "[simulator \($0.uppercased())]" }
+    }
+    #endif
+
     private var deviceName: String {
+        #if DEBUG && targetEnvironment(simulator)
+        if developerGatewayPort != nil, let marker = simulatorMarker { return "\(UIDevice.current.name) \(marker)" }
+        #endif
         #if canImport(UIKit)
         return UIDevice.current.name
         #else
@@ -97,6 +112,18 @@ struct RemoteMacSettingsView: View {
             // Discovery serves pairing for Claude Code sessions; it only needs isolation off.
             guard !NetRunnerNetworkPolicy.isolated else { return }
             engine.lan.startDiscovery()
+            #if DEBUG && targetEnvironment(simulator)
+            if let port = developerGatewayPort, let root = URL(string: "http://127.0.0.1:\(port)") {
+                // Each developer gateway run has a fresh identity: drop stale developer bindings first.
+                for b in engine.lan.bindings.all() where b.endpoint == root.absoluteString {
+                    engine.lan.bindings.remove(macID: b.macID)
+                }
+                bindingsRevision += 1
+                pairingKey = root.absoluteString
+                status = "Connecting to NetRunner Dev Mac…"
+                Task { await connectVerified(root: root, name: "NetRunner Dev Mac") }
+            }
+            #endif
             Task { await verifyBindings() }
             Task { await engine.refreshRemoteModels() }
         }

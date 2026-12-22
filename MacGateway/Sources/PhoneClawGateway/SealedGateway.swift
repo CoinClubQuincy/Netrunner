@@ -41,21 +41,26 @@ final class SealedDeviceStore: @unchecked Sendable {
     private let macID: String
     private let defaults: UserDefaults
     private let lock = NSLock()
+    /// Developer mode: records live only in this process (nil = persisted in `defaults`).
+    private var memory: [String: SealedDeviceRecord]?
 
-    init(macID: String, defaults: UserDefaults = .standard) {
+    init(macID: String, defaults: UserDefaults = .standard, inMemory: Bool = false) {
         self.macID = macID
         self.defaults = defaults
+        self.memory = inMemory ? [:] : nil
     }
 
     private var key: String { "PhoneClaw.gateway.sealedDevices.\(macID)" }
 
     private func loadLocked() -> [String: SealedDeviceRecord] {
+        if let memory { return memory }
         guard let data = defaults.data(forKey: key),
               let map = try? JSONDecoder().decode([String: SealedDeviceRecord].self, from: data) else { return [:] }
         return map
     }
 
     private func saveLocked(_ map: [String: SealedDeviceRecord]) {
+        if memory != nil { memory = map; return }
         if let data = try? JSONEncoder().encode(map) { defaults.set(data, forKey: key) }
     }
 

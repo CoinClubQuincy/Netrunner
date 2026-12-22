@@ -10,8 +10,7 @@ import Security
 // UI:主窗口(状态 · Providers · 已配对设备 · 配置 · 事件) + MenuBarExtra 快捷入口。
 // 网关核心 (MacGateway / GatewayProviders / LANService) 经 symlink 复用主工程同一份。
 
-@main
-struct PhoneClawGatewayApp: App {
+struct PhoneClawGatewayApp: App {   // entry: GatewayEntry (DeveloperMode.swift)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = GatewayModel()
 

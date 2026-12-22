@@ -917,9 +917,9 @@ final class NRSmokeJourneyTests: NRJourney {
     /// Setup → allow network → Settings → Connect a computer (shared by the live pairing journeys).
     /// The connection approval on the phone uses the simulator-only, owner-approved biometric confirm
     /// (-NRTestBiometricConfirm, compiled out of device builds); the Mac-side approvals stay manual.
-    private func openMacRemote() {
+    private func openMacRemote(_ extra: [String] = []) {
         launch(["-NRAutoUnlock", "YES", "-NRNewConversation", "YES", "-PhoneClaw.selectedModelID", "none",
-                "-NRTestBiometricConfirm", "YES"])
+                "-NRTestBiometricConfirm", "YES"] + extra)
         let network = app.switches["Allow network connections"]
         XCTAssertTrue(network.waitForExistence(timeout: 50), "setup shows the network toggle")
         // A Toggle row in a List ignores a tap at its centre: tap the switch knob area (right edge).
@@ -956,6 +956,21 @@ final class NRSmokeJourneyTests: NRJourney {
         app.buttons["connection.advanced"].tap()
         XCTAssertTrue(app.textFields["mac.address"].waitForExistence(timeout: 5), "manual address lives under Advanced")
         step("Advanced · Connection details holds the manual address")
+    }
+
+    /// Developer Validation Mode: the loopback developer gateway (DEBUG, ephemeral, echo fixture)
+    /// auto-approves only this simulator, so the full connect flow (sealed code handshake,
+    /// phone approval, sealed session issue, authenticated check) runs with nobody at the Mac.
+    /// Needs `PhoneClawGateway --developer-mode --auto-pair-simulator <this UDID> --port 18081`.
+    func testDeveloperModeConnectsUnattended() throws {
+        let port = ProcessInfo.processInfo.environment["NR_DEVELOPER_GATEWAY_PORT"].flatMap { $0.isEmpty ? nil : $0 } ?? "18081"
+        openMacRemote(["-NRDeveloperGateway", port])
+        XCTAssertTrue(app.staticTexts["Connect a computer"].waitForExistence(timeout: 20), "connection screen open")
+        let code = app.staticTexts["mac.address.code"]
+        if code.waitForExistence(timeout: 30) { step("connection code \(code.label) auto-approved by the developer gateway") }
+        XCTAssertTrue(app.staticTexts["NetRunner Dev Mac"].waitForExistence(timeout: 60), "developer Mac saved")
+        XCTAssertTrue(app.staticTexts["Connected"].firstMatch.waitForExistence(timeout: 30), "connected with nobody at the Mac")
+        step("connected unattended (SIMULATED approval, FIXTURE gateway)")
     }
 
     /// Pairs the simulated Duo with the running NetRunner Gateway over the LAN.
