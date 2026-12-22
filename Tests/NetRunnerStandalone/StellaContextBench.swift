@@ -76,17 +76,59 @@ struct FixtureSupervisor: StellaSupervisor {
 
 struct FixtureAgent: StellaAgent {
     let id = "codex"
-    func perform(_ handoff: StellaHandoff) -> StellaAgentReceipt {
+    func perform(_ handoff: StellaHandoff) async throws -> StellaAgentReceipt {
         StellaAgentReceipt(agent: id, handoffID: handoff.id, summary: "published build 1.4.0",
                            claims: handoff.acceptance)
     }
 }
 
+// MARK: fixture MCP endpoints (JSON-RPC over the real StellaMCPDirectoryAdapter)
+
+struct FixtureMCP: StellaMCPExchange {
+    let connection: StellaConnection
+    let tools: [String: String]           // tool → output text
+    var offline = false
+    var delay: UInt64 = 0                 // nanoseconds before answering a call
+    var failCallsUntil = 0                // transient failures before success (per process)
+    final class Counter: @unchecked Sendable { private var count = 0; private let lock = NSLock()
+        func next() -> Int { lock.lock(); defer { lock.unlock() }; count += 1; return count }
+        var n: Int { lock.lock(); defer { lock.unlock() }; return count } }
+    let calls = Counter()
+    func request(method: String, paramsJSON: String, requestID: UUID) async throws -> Data {
+        if offline { throw StellaContinuityError.transport }
+        var result: [String: Any]
+        if method == "tools/list" {
+            result = ["tools": tools.keys.sorted().map { ["name": $0, "description": "fixture \($0)", "inputSchema": ["type": "object"]] }]
+        } else {
+            let n = calls.next()
+            if n <= failCallsUntil { throw StellaContinuityError.transport }
+            if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+            let params = try JSONSerialization.jsonObject(with: Data(paramsJSON.utf8)) as? [String: Any] ?? [:]
+            let name = params["name"] as? String ?? ""
+            let args = (params["arguments"] as? [String: Any]).map { String(decoding: try! JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) } ?? "{}"
+            result = ["content": [["type": "text", "text": (tools[name] ?? "?") + (args == "{}" ? "" : " args=\(args)")]]]
+        }
+        return try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": requestID.uuidString, "result": result])
+    }
+}
+
+final class MemoryProfileStorage: StellaMCPProfileStorage, @unchecked Sendable {
+    var data: Data?; func load() throws -> Data? { data }; func save(_ d: Data) throws { data = d }
+}
+final class MemoryVault: StellaMCPCredentialVault, @unchecked Sendable {
+    var tokens: [String: String] = [:]
+    func store(_ token: String, profile: String) throws { tokens[profile] = token }
+    func forget(profile: String) throws { tokens[profile] = nil }
+    func has(profile: String) -> Bool { tokens[profile] != nil }
+}
+
+func mcpConn(_ id: String) -> StellaConnection { .init(id: id, project: "netrunner", account: "founder", endpoint: "fixture://\(id)") }
+
 // MARK: scenarios
 
 @main
 enum StellaContextBenchMain {
-    static func main() throws {
+    static func main() async throws {
         let args = CommandLine.arguments
         func arg(_ f: String) -> String? { args.firstIndex(of: f).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         let b = Bench()
@@ -187,8 +229,8 @@ enum StellaContextBenchMain {
         // 10. Authority boundaries: an agent cannot complete owner-gated work; the supervisor can stop it.
         do {
             let s = StellaTruthStore()
-            let c = StellaCoordinator(store: s, planner: FixturePlanner(), supervisor: FixtureSupervisor(requireOwner: true), agents: [FixtureAgent()])
-            let r = c.handle("publish the OTA build for the Duo", scope: nr, now: at(0))
+            let c = await StellaCoordinator(store: s, planner: FixturePlanner(), supervisor: FixtureSupervisor(requireOwner: true), agents: [FixtureAgent()])
+            let r = await c.handle("publish the OTA build for the Duo", scope: nr, now: at(0))
             b.check("consequential step stops at owner approval; nothing executed", "authority boundaries",
                     expected: "OPEN SUPERVISOR DECISION: Prepared, not executed", actual: "\(r.status?.rawValue ?? "-") \(r.statements.last.map { "\($0.label.rawValue): \($0.text.prefix(22))" } ?? "")")
             let receipts = s.history(nr).filter { $0.kind == .receipt }.count
@@ -220,11 +262,11 @@ enum StellaContextBenchMain {
         // 13. Outcome reconciliation through the full coordinator flow.
         do {
             let s = StellaTruthStore()
-            let ok = StellaCoordinator(store: s, planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
+            let ok = await StellaCoordinator(store: s, planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
                 .handle("publish the OTA build for the Duo", scope: nr, now: at(0))
             b.check("agent claim + independent verification → DONE_VERIFIED", "outcome reconciliation", expected: "DONE_VERIFIED", actual: ok.status?.rawValue ?? "-")
             let s2 = StellaTruthStore()
-            let unverified = StellaCoordinator(store: s2, planner: FixturePlanner(), supervisor: FixtureSupervisor(verifiedValue: nil), agents: [FixtureAgent()])
+            let unverified = await StellaCoordinator(store: s2, planner: FixturePlanner(), supervisor: FixtureSupervisor(verifiedValue: nil), agents: [FixtureAgent()])
                 .handle("publish the OTA build for the Duo", scope: nr, now: at(0))
             b.check("agent claim without verification is not done", "outcome reconciliation", expected: "CLAIMED_NOT_VERIFIED", actual: unverified.status?.rawValue ?? "-")
             let labels = Set(ok.statements.map(\.label.rawValue))
@@ -242,8 +284,8 @@ enum StellaContextBenchMain {
                     expected: "build is passed, but deploy is still blocked.", actual: msgs.first { $0.contains("blocked") } ?? "none")
             let r = StellaTruthStore()
             r.record(.decision, scope: nr, subject: "rule.freeze", value: "freeze deploys until the Duo checks pass", source: "founder", authority: .owner, evidence: .owner, observedAt: at(0))
-            let c = StellaCoordinator(store: r, planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
-            let res = c.handle("deploy the gateway build now", scope: nr, now: at(1))
+            let c = await StellaCoordinator(store: r, planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
+            let res = await c.handle("deploy the gateway build now", scope: nr, now: at(1))
             b.check("standing ground: a request that breaks an owner rule is challenged, not executed", "proactive warnings",
                     expected: "QUESTION no-receipt", actual: "\(res.statements.last?.label.rawValue ?? "") \(r.history(nr).contains { $0.kind == .receipt } ? "receipt" : "no-receipt")")
         }
@@ -266,7 +308,7 @@ enum StellaContextBenchMain {
         }
         // 16. Clarifying questions for ambiguous requests.
         do {
-            let r = StellaCoordinator(store: StellaTruthStore(), planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
+            let r = await StellaCoordinator(store: StellaTruthStore(), planner: FixturePlanner(), supervisor: FixtureSupervisor(), agents: [FixtureAgent()])
                 .handle("fix it", scope: nr, now: at(0))
             b.check("ambiguous request → one clarifying question, no action", "clarifying questions",
                     expected: "QUESTION nil", actual: "\(r.statements.last?.label.rawValue ?? "") \(r.intent.map { _ in "intent" } ?? "nil")")
@@ -284,6 +326,185 @@ enum StellaContextBenchMain {
             let x = s.belief(nr, "pref.voice", now: at(6))
             b.check("remote proposal does not overwrite the owner's local decision", "intelligence source routing",
                     expected: "Zoe history=2 disputed=remote.io", actual: "\(x.value ?? "") history=\(s.history(nr, subject: "pref.voice").count) disputed=\(x.disputedBy.map(\.source).joined())")
+        }
+        // 17b. Remote Intelligence Object boundary (fixtures; no real remote is configured).
+        do {
+            struct Remote: StellaRemoteIntelligenceObject {
+                let id: String; let failure: StellaRemoteError?; let facts: [StellaRemoteFact]
+                func fetch(scope: StellaScope, since: Date?) async throws -> [StellaRemoteFact] {
+                    if let failure { throw failure }; return facts
+                }
+            }
+            let s = StellaTruthStore()
+            s.record(.decision, scope: nr, subject: "pref.voice", value: "Zoe", source: "founder", authority: .owner, evidence: .owner, observedAt: at(0))
+            let facts = [StellaRemoteFact(subject: "pref.voice", attribute: "status", value: "Ava", observedAt: at(5), provenance: "bureauify io record 7", validFor: nil),
+                         StellaRemoteFact(subject: "bureauify.release", attribute: "status", value: "shipped", observedAt: at(5), provenance: "bureauify io record 9", validFor: hour)]
+            let ok = await StellaRemoteSync.sync(s, remote: Remote(id: "fixture-io", failure: nil, facts: facts), scope: nr, developerMode: false, now: at(6))
+            let voice = s.belief(nr, "pref.voice", now: at(6))
+            b.check("reachable remote → REMOTE; facts imported attributed; owner decision not overwritten", "intelligence source routing",
+                    expected: "REMOTE Zoe remote.fixture-io CURRENT history=2",
+                    actual: "\(ok.source.rawValue) \(voice.value ?? "") \(s.belief(nr, "bureauify.release", now: at(6)).basis?.source ?? "") \(s.belief(nr, "bureauify.release", now: at(6)).status.rawValue) history=\(s.history(nr, subject: "pref.voice").count)")
+            let down = await StellaRemoteSync.sync(s, remote: Remote(id: "fixture-io", failure: .unreachable, facts: []), scope: nr, developerMode: false, now: at(7))
+            let denied = await StellaRemoteSync.sync(StellaTruthStore(), remote: Remote(id: "fixture-io", failure: .unauthorized, facts: []), scope: nr, developerMode: false, now: at(7))
+            b.check("unreachable or unauthorized remote → FALLBACK; local answers remain; outage recorded", "intelligence source routing",
+                    expected: "FALLBACK FALLBACK Zoe unavailable",
+                    actual: "\(down.source.rawValue) \(denied.source.rawValue) \(s.belief(nr, "pref.voice", now: at(7)).value ?? "") \(s.belief(nr, "io.remote.fixture-io", now: at(7)).value ?? "")")
+            let dev = await StellaRemoteSync.sync(s, remote: Remote(id: "fixture-io", failure: nil, facts: facts), scope: nr, developerMode: true, now: at(8))
+            let none = await StellaRemoteSync.sync(s, remote: nil, scope: nr, developerMode: false, now: at(8))
+            b.check("Developer Mode and no configured remote → LOCAL, nothing fetched", "intelligence source routing",
+                    expected: "LOCAL LOCAL", actual: "\(dev.source.rawValue) \(none.source.rawValue)")
+        }
+        // 19. MCP coordination across ARC, Claude and ChatGPT (fixture endpoints, real adapter + directory).
+        do {
+            func coordinator(_ fixtures: [FixtureMCP], store: StellaTruthStore, approve: Bool = false) -> StellaMCPCoordinator {
+                StellaMCPCoordinator(directory: StellaCapabilityDirectory(), endpoints: StellaMCPEndpoints(fixtures.map { StellaMCPDirectoryAdapter(exchange: $0) }),
+                                     store: store, scope: nr, approve: { _ in approve })
+            }
+            let arc = FixtureMCP(connection: mcpConn("arc"), tools: ["objective_status": "ob-1 verified", "deploy": "deployed 1.4.0"])
+            let claude = FixtureMCP(connection: mcpConn("claude"), tools: ["review_code": "2 findings"])
+            let chatgpt = FixtureMCP(connection: mcpConn("chatgpt"), tools: ["summarize": "summary ready"])
+            let s = StellaTruthStore()
+            let c = coordinator([arc, claude, chatgpt], store: s)
+            let found = await c.discover(now: at(0))
+            b.check("discovers tools from all three MCPs", "mcp coordination",
+                    expected: "arc:2 chatgpt:1 claude:1", actual: found.map { "\($0.connection.id):\($0.count)" }.joined(separator: " "))
+            let routed = await c.endpoints(offering: "review_code")
+            b.check("chooses the system that actually offers a tool", "mcp coordination", expected: "claude", actual: routed.joined(separator: ","))
+
+            // Parallel wave, then a dependent call that receives earlier results as context.
+            let calls = [StellaMCPCall(id: "status", endpoint: "arc", tool: "objective_status"),
+                         StellaMCPCall(id: "review", endpoint: "claude", tool: "review_code"),
+                         StellaMCPCall(id: "sum", endpoint: "chatgpt", tool: "summarize", after: ["status", "review"],
+                                       arguments: { inputs in
+                                           String(decoding: try! JSONSerialization.data(withJSONObject: ["arc": inputs["status"] ?? "", "claude": inputs["review"] ?? ""], options: [.sortedKeys]), as: UTF8.self)
+                                       })]
+            let t = Date()
+            let rs = await c.run(calls, now: at(1))
+            let labels = rs.map { $0.statement.rendered }
+            b.check("every result is labelled with its originating system", "mcp coordination",
+                    expected: "true true true", actual: "\(labels[0].contains("[AGENT RESULT] [arc]")) \(labels[1].contains("[AGENT RESULT] [claude]")) \(labels[2].contains("[AGENT RESULT] [chatgpt]"))")
+            b.check("context passes from ARC and Claude to ChatGPT", "mcp coordination",
+                    expected: "true", actual: "\(labels[2].contains("ob-1 verified") && labels[2].contains("2 findings"))")
+            b.check("all three receipts are recorded in Stella's state, attributed", "mcp coordination",
+                    expected: "mcp.arc,mcp.chatgpt,mcp.claude", actual: Set(s.history(nr).filter { $0.kind == .receipt }.map(\.source)).sorted().joined(separator: ","))
+            _ = t
+
+            // Wrong endpoint is refused, not sent.
+            let wrong = await c.run([StellaMCPCall(id: "w", endpoint: "chatgpt", tool: "deploy")], now: at(2))
+            b.check("a task is never sent to an endpoint that lacks the tool", "mcp coordination",
+                    expected: "[SUPERVISOR DECISION] [chatgpt] deploy not run: chatgpt does not offer deploy; it is offered by arc",
+                    actual: wrong[0].statement.rendered)
+
+            // Consequential call without approval is refused; with approval it runs and is only a claim.
+            let denied = await c.run([StellaMCPCall(id: "d", endpoint: "arc", tool: "deploy", effect: .consequential,
+                                                    records: { _ in .init(subject: "gateway.deploy", attribute: "status", expected: "deployed") })], now: at(3))
+            let s2 = StellaTruthStore()
+            let c2 = coordinator([arc], store: s2, approve: true)
+            _ = await c2.discover(now: at(0))
+            _ = await c2.run([StellaMCPCall(id: "d", endpoint: "arc", tool: "deploy", effect: .consequential,
+                                            records: { _ in .init(subject: "gateway.deploy", attribute: "status", expected: "deployed") })], now: at(3))
+            let claim = s2.belief(nr, "gateway.deploy", now: at(4))
+            b.check("consequential call: refused without biometric approval; with it, the result is only UNVERIFIED", "mcp authority",
+                    expected: "needs your approval UNVERIFIED mcp.arc",
+                    actual: "\(denied[0].statement.text.contains("needs your approval") ? "needs your approval" : denied[0].statement.text) \(claim.status.rawValue) \(claim.basis?.source ?? "")")
+
+            // One endpoint offline: others still answer; the outage is recorded.
+            let s3 = StellaTruthStore()
+            var arcDown = arc; arcDown.offline = true
+            let c3 = coordinator([arcDown, claude], store: s3)
+            _ = await c3.discover(now: at(0))
+            let mixed = await c3.run([StellaMCPCall(id: "a", endpoint: "arc", tool: "objective_status"),
+                                      StellaMCPCall(id: "b", endpoint: "claude", tool: "review_code")], now: at(5))
+            b.check("one MCP offline: the others complete and the outage is recorded", "mcp recovery",
+                    expected: "refused completed unavailable",
+                    actual: "\(mixed[0].outcome == .refused("arc is not connected") || { if case .refused = mixed[0].outcome { return true }; return false }() ? "refused" : "\(mixed[0].outcome)") \({ if case .completed = mixed[1].outcome { return "completed" }; return "\(mixed[1].outcome)" }()) \(s3.belief(nr, "mcp.arc", now: at(5)).value ?? "")")
+
+            // Read call recovers from a transient failure with one retry; consequential never auto-retries.
+            let s4 = StellaTruthStore()
+            var flaky = FixtureMCP(connection: mcpConn("claude"), tools: ["review_code": "2 findings"]); flaky.failCallsUntil = 1
+            let c4 = coordinator([flaky], store: s4)
+            _ = await c4.discover(now: at(0))
+            let retried = await c4.run([StellaMCPCall(id: "r", endpoint: "claude", tool: "review_code")], now: at(6))
+            var flakyArc = FixtureMCP(connection: mcpConn("arc"), tools: ["deploy": "deployed 1.4.0"]); flakyArc.failCallsUntil = 1
+            let c5 = coordinator([flakyArc], store: StellaTruthStore(), approve: true)
+            _ = await c5.discover(now: at(0))
+            let noRetry = await c5.run([StellaMCPCall(id: "x", endpoint: "arc", tool: "deploy", effect: .consequential)], now: at(6))
+            b.check("read call retried once and recovered; consequential call reported as unknown effect, not resubmitted", "mcp recovery",
+                    expected: "completed(2) unknownEffect calls=1",
+                    actual: "\({ if case .completed(_, let n) = retried[0].outcome { return "completed(\(n))" }; return "\(retried[0].outcome)" }()) \({ if case .unknownEffect = noRetry[0].outcome { return "unknownEffect" }; return "\(noRetry[0].outcome)" }()) calls=\(flakyArc.calls.n)")
+
+            // Timeout and cancellation of an in-flight call.
+            var slow = FixtureMCP(connection: mcpConn("chatgpt"), tools: ["summarize": "summary ready"]); slow.delay = 3_000_000_000
+            let c6 = coordinator([slow], store: StellaTruthStore(), approve: true)
+            _ = await c6.discover(now: at(0))
+            let timed = await c6.run([StellaMCPCall(id: "t", endpoint: "chatgpt", tool: "summarize", effect: .consequential, timeout: 0.2)], now: at(7))
+            let inflight = Task { await c6.run([StellaMCPCall(id: "k", endpoint: "chatgpt", tool: "summarize", timeout: 10)], now: at(8)) }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            let cancelStart = Date()
+            inflight.cancel()
+            let cancelled = await inflight.value
+            let cancelMs = Int(Date().timeIntervalSince(cancelStart) * 1000)
+            b.check("in-flight calls time out and cancel promptly", "mcp recovery",
+                    expected: "unknownEffect cancelled fast",
+                    actual: "\({ if case .unknownEffect = timed[0].outcome { return "unknownEffect" }; return "\(timed[0].outcome)" }()) \(cancelled[0].outcome == .cancelled ? "cancelled" : "\(cancelled[0].outcome)") \(cancelMs < 1000 ? "fast" : "\(cancelMs)ms")")
+
+            // Two endpoints disagree about the same fact → CONFLICTED? No: both are agent claims (UNVERIFIED),
+            // and the disagreement is visible rather than one silently winning.
+            let s7 = StellaTruthStore()
+            let arcSays = FixtureMCP(connection: mcpConn("arc"), tools: ["build_status": "passed"])
+            let codexSays = FixtureMCP(connection: mcpConn("chatgpt"), tools: ["build_status": "failed"])
+            let c7 = coordinator([arcSays, codexSays], store: s7)
+            _ = await c7.discover(now: at(0))
+            _ = await c7.run([StellaMCPCall(id: "1", endpoint: "arc", tool: "build_status", records: { .init(subject: "build", attribute: "status", expected: $0.contains("passed") ? "passed" : "failed") }),
+                              StellaMCPCall(id: "2", endpoint: "chatgpt", tool: "build_status", records: { .init(subject: "build", attribute: "status", expected: $0.contains("passed") ? "passed" : "failed") })], now: at(9))
+            let build = s7.belief(nr, "build", now: at(10))
+            b.check("two MCPs contradict each other → CONFLICTED, both named, nothing claimed done", "mcp contradiction",
+                    expected: "CONFLICTED 2", actual: "\(build.status.rawValue) \(1 + build.competing.count)")
+        }
+        // 20. Multiple MCP endpoint profiles, each independent.
+        do {
+            let storage = MemoryProfileStorage(), vault = MemoryVault()
+            let reg = try StellaMCPProfileRegistry(storage: storage, vault: vault)
+            let fixtureToken = UUID().uuidString + UUID().uuidString   // generated per run, never a literal
+            try reg.add(id: "arc", name: "ARC", endpoint: "https://arc.example/mcp", project: "netrunner", account: "founder", token: fixtureToken)
+            try reg.add(id: "claude", name: "Claude", endpoint: "https://claude.example/mcp", project: "netrunner", account: "founder")
+            try reg.add(id: "chatgpt", name: "ChatGPT", endpoint: "https://chatgpt.example/mcp", project: "netrunner", account: "founder")
+            let dup = (try? reg.add(id: "arc", name: "ARC 2", endpoint: "https://x.example/mcp", project: "netrunner", account: "founder")) == nil
+            let plain = (try? reg.add(id: "bad", name: "Bad", endpoint: "http://bad.example/mcp", project: "netrunner", account: "founder")) == nil
+            let stored = String(decoding: storage.data ?? Data(), as: UTF8.self)
+            b.check("three profiles side by side; duplicate and plain-HTTP endpoints refused; token kept out of the profile file", "mcp profiles",
+                    expected: "arc,chatgpt,claude true true false true",
+                    actual: "\(reg.profiles.map(\.id).sorted().joined(separator: ",")) \(dup) \(plain) \(stored.contains(fixtureToken)) \(vault.has(profile: "arc"))")
+
+            let dir = StellaCapabilityDirectory()
+            let arcF = FixtureMCP(connection: reg.profile("arc")!.stellaConnection, tools: ["objective_status": "ok"])
+            var claudeDown = FixtureMCP(connection: reg.profile("claude")!.stellaConnection, tools: ["review_code": "ok"]); claudeDown.offline = true
+            let gptF = FixtureMCP(connection: reg.profile("chatgpt")!.stellaConnection, tools: ["summarize": "ok"])
+            try await reg.reconnect("arc", directory: dir, source: StellaMCPDirectoryAdapter(exchange: arcF), now: at(0))
+            try await reg.reconnect("claude", directory: dir, source: StellaMCPDirectoryAdapter(exchange: claudeDown), now: at(0))
+            try await reg.reconnect("chatgpt", directory: dir, source: StellaMCPDirectoryAdapter(exchange: gptF), now: at(0))
+            try reg.setEnabled("chatgpt", false)
+            let health = reg.profiles.sorted { $0.id < $1.id }.map { "\($0.id)=\($0.health.rawValue)" }.joined(separator: " ")
+            b.check("reconnect and disable act on one profile only; each has its own health", "mcp profiles",
+                    expected: "arc=healthy chatgpt=disabled claude=offline", actual: health)
+            b.check("a disabled profile is never offered to the coordinator", "mcp profiles",
+                    expected: "arc,claude", actual: reg.active().map(\.id).sorted().joined(separator: ","))
+            b.check("discovered capabilities are kept per profile", "mcp profiles",
+                    expected: "objective_status", actual: reg.profile("arc")!.capabilities.joined(separator: ","))
+
+            claudeDown.offline = false
+            try await reg.reconnect("claude", directory: dir, source: StellaMCPDirectoryAdapter(exchange: claudeDown), now: at(1))
+            try reg.remove("arc")
+            vault.tokens["missing-check"] = nil
+            let reloaded = try StellaMCPProfileRegistry(storage: storage, vault: vault)
+            b.check("reconnect recovers one; removing one forgets only its credential; profiles survive a restart", "mcp profiles",
+                    expected: "chatgpt=disabled claude=healthy vault-arc=false",
+                    actual: reloaded.profiles.sorted { $0.id < $1.id }.map { "\($0.id)=\($0.health.rawValue)" }.joined(separator: " ") + " vault-arc=\(vault.has(profile: "arc"))")
+            storage.data = Data("not json".utf8)
+            b.check("an unreadable profile file is refused, never silently replaced", "mcp profiles",
+                    expected: "refused", actual: (try? StellaMCPProfileRegistry(storage: storage, vault: vault)) == nil ? "refused" : "replaced")
+        } catch {
+            b.check("mcp profiles scenario ran", "mcp profiles", expected: "no error", actual: "\(error)")
         }
         // 18. The store refuses raw credentials.
         do {

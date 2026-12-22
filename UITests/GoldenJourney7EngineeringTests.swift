@@ -302,6 +302,18 @@ final class NRSmokeJourneyTests: NRJourney {
         step("terminus host-key self-test passed")
     }
 
+    /// Voice benchmark on the speech path the app uses (system voice; SIMULATOR evidence): first
+    /// audio, synthesis time, real-time factor per phrase, streaming sentence delivery through the
+    /// real splitter, barge-in on the real speaker, and cancellation latency. Artifacts (JSON + one
+    /// .caf per phrase) are written to the app's Documents/voice-benchmark for the swarm to collect.
+    func testVoiceBenchmark() throws {
+        launch(["-NRVoiceBenchmark", "YES"])
+        let done = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'first audio'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 150), "voice benchmark finished on the lock terminal")
+        step("voice benchmark: \(done.label)")
+        XCTAssertTrue(done.label.contains("PASS"), "voice benchmark passed: \(done.label)")
+    }
+
     /// Pillar journey (Terminus / live SSH, END-TO-END): a real Citadel SSH server is stood up in
     /// the simulator on 127.0.0.1; the Terminus transport connects to it through the Vault broker —
     /// real TCP + SSH handshake + host-key verification (pinned accepted, unknown refused) +

@@ -546,3 +546,58 @@ enum StellaIntelligenceSource: String, Codable, Sendable {
         return localAvailable ? .fallback : .unavailable
     }
 }
+
+// MARK: - Remote Intelligence Object boundary
+
+/// Adapter contract for a remote Intelligence Object. None is configured on this branch: a real
+/// adapter (endpoint, credentials, schema) needs the owner's authorization. Until then routing
+/// reports LOCAL, and these types are exercised only with fixtures.
+protocol StellaRemoteIntelligenceObject: Sendable {
+    var id: String { get }
+    func fetch(scope: StellaScope, since: Date?) async throws -> [StellaRemoteFact]
+}
+
+struct StellaRemoteFact: Codable, Equatable, Sendable {
+    let subject: String
+    let attribute: String
+    let value: String
+    let observedAt: Date
+    let provenance: String
+    let validFor: TimeInterval?
+}
+
+enum StellaRemoteError: Error, Equatable { case unreachable, unauthorized, malformed }
+
+struct StellaRemoteSyncResult: Sendable {
+    let source: StellaIntelligenceSource
+    let imported: [(key: String, verdict: StellaReconciliation)]
+    let note: String
+}
+
+enum StellaRemoteSync {
+    /// Brings a remote object's facts into the local store. They are appended as attributed
+    /// observations from `remote.<id>` and reconciled; nothing local is overwritten or deleted,
+    /// and the owner's decisions still outrank them. Failure falls back to the local object.
+    static func sync(_ store: StellaTruthStore, remote: StellaRemoteIntelligenceObject?, scope: StellaScope,
+                     developerMode: Bool, now: Date) async -> StellaRemoteSyncResult {
+        guard let remote, !developerMode else {
+            return .init(source: .local, imported: [], note: developerMode ? "Developer Mode: local only" : "no remote Intelligence Object configured")
+        }
+        do {
+            let facts = try await remote.fetch(scope: scope, since: store.history(scope).last?.observedAt)
+            var verdicts: [(String, StellaReconciliation)] = []
+            for f in facts {
+                let e = StellaTruthEvent(id: UUID(), sequence: 0, kind: .observation, scope: scope, subject: f.subject,
+                                         attribute: f.attribute, value: f.value, source: "remote.\(remote.id)",
+                                         authority: .system, evidence: .live, observedAt: f.observedAt, recordedAt: now,
+                                         validFor: f.validFor, causedBy: [], intentID: nil, retracts: nil, note: f.provenance)
+                verdicts.append(("\(f.subject).\(f.attribute)", store.reconcile(e, now: now)))
+            }
+            return .init(source: .remote, imported: verdicts.map { (key: $0.0, verdict: $0.1) }, note: "\(facts.count) fact(s) from \(remote.id)")
+        } catch {
+            store.record(.observation, scope: scope, subject: "io.remote.\(remote.id)", value: "unavailable", source: "stella",
+                         authority: .system, evidence: .automated, observedAt: now, validFor: 900, note: "\(error)")
+            return .init(source: .fallback, imported: [], note: "\(remote.id) unavailable (\(error)); answering from the local object")
+        }
+    }
+}

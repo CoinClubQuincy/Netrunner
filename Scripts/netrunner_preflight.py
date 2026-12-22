@@ -328,7 +328,7 @@ def main():
             ledger = ["Tools/StellaAuthorityLedger.swift"]
             continuity = ledger + ["Tools/StellaCapabilityDirectory.swift", "Tools/StellaContinuityContext.swift", "Tools/StellaDelegatedStreams.swift", "Tools/StellaMCPDirectoryAdapter.swift", "Tools/StellaHTTPSAdapters.swift", "Tools/StellaNativeRegistrySource.swift"]
             executive = continuity + ["Tools/StellaExecutiveReview.swift"]
-            suites = [("stella-context-bench", ["Tools/StellaTruth.swift", "Tools/StellaCoordinator.swift"], "StellaContextBench.swift"),
+            suites = [("stella-context-bench", ["Tools/StellaTruth.swift", "Tools/StellaCoordinator.swift", "Tools/StellaMCPCoordination.swift", "Tools/StellaMCPProfiles.swift"] + continuity, "StellaContextBench.swift"),
                       ("authority-ledger", ledger, "StellaAuthorityLedgerTests.swift"), ("continuity", continuity, "StellaContinuityTests.swift"), ("executive", executive, "StellaExecutiveReviewTests.swift"), ("journal-review", ["Tools/NetRunnerGoalGraph.swift", "Tools/NetRunnerGraphExecutor.swift", "Tools/StellaWorkspaceReview.swift"], "StellaBoardJournalTests.swift")]
             for label, sources, test in suites:
                 binary = Path(tmp) / label

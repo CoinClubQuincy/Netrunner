@@ -340,3 +340,7 @@ cpal Scripts/netrunner-swarm.sh
 cpal Docs/STELLA_CONTEXT_BENCH.md
 cpal Scripts/stella_context_bench.py
 cpal Tools/StellaTruthRuntime.swift
+cpal Tools/StellaVoiceBenchmark.swift
+cpal Tools/StellaMCPCoordination.swift
+cpal Docs/NETRUNNER_ARCHITECTURE.md
+cpal Tools/StellaMCPProfiles.swift

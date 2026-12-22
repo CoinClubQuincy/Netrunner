@@ -158,6 +158,16 @@ final class LockTerminalProbe: ObservableObject {
                                 level: outcome.ok ? .ok : .fail,
                                 label: "EPISTEMIC", value: outcome.summary))
         }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "NRVoiceBenchmark") {
+            result.append(.init(id: "voice-bench", level: .wait, label: "VOICE", value: "RUNNING"))
+            Task { @MainActor [weak self] in
+                let outcome = await StellaVoiceBenchmark.run()
+                guard let self, let i = self.lines.firstIndex(where: { $0.id == "voice-bench" }) else { return }
+                self.lines[i] = .init(id: "voice-bench", level: outcome.ok ? .ok : .fail, label: "VOICE", value: outcome.summary)
+            }
+        }
+        #endif
         if UserDefaults.standard.bool(forKey: "NRVaultBridgeSelfTest") {
             let outcome = NetRunnerVaultBridgeSelfTest.run()
             result.append(.init(id: "vault-bridge",

@@ -8,7 +8,7 @@ Runs every automated lane against the exact HEAD commit and writes one report:
 Lanes (bounded parallelism; an 8 GB Mac):
   phase 1 (parallel)  security, core, gateway       security failure aborts the run (fail-fast)
   phase 2 (alone)     build                         iOS simulator build-for-testing
-  phase 3 (parallel)  sim-a (Face ID simulator):    UI journeys + Developer Mode fixture gateway
+  phase 3 (serial)    sim-a (Face ID simulator):    UI journeys + Developer Mode fixture gateway
                       sim-b (Touch ID simulator):   host-driven biometric match/nonmatch journeys
 
 Result categories (never inferred from a push, assignment or earlier run):
@@ -208,8 +208,12 @@ def lane_continuity(r: Report) -> bool:
     log = r.out / "lanes" / "continuity.log"
     binary = r.out / "lanes" / "stella-context-bench"
     t = time.time()
-    rc = sh(["swiftc", "-swift-version", "6", "Tools/StellaTruth.swift", "Tools/StellaCoordinator.swift",
-             "Tests/NetRunnerStandalone/StellaContextBench.swift", "-o", str(binary)], log, timeout=1200)
+    sources = ["Tools/StellaTruth.swift", "Tools/StellaCoordinator.swift", "Tools/StellaMCPCoordination.swift", "Tools/StellaMCPProfiles.swift",
+               "Tools/StellaAuthorityLedger.swift", "Tools/StellaCapabilityDirectory.swift", "Tools/StellaContinuityContext.swift",
+               "Tools/StellaDelegatedStreams.swift", "Tools/StellaMCPDirectoryAdapter.swift", "Tools/StellaHTTPSAdapters.swift",
+               "Tools/StellaNativeRegistrySource.swift"]
+    rc = sh(["swiftc", "-swift-version", "6", *sources, "Tests/NetRunnerStandalone/StellaContextBench.swift", "-o", str(binary)],
+            log, timeout=1200)
     if rc == 0:
         rc = sh([str(binary), "--out", str(r.out / "stella-context-bench.json"), "--commit", r.commit], log)
     detail = ""
@@ -350,6 +354,21 @@ def export_attachments(r: Report, xr: Path, label: str):
             pass
 
 
+def collect_voice(r: Report, udid: str):
+    """Copy the voice benchmark's JSON and audio out of the app container into the report."""
+    data = out(["xcrun", "simctl", "get_app_container", udid, BUNDLE, "data"])
+    src = Path(data) / "Documents/voice-benchmark" if data else None
+    if not src or not src.is_dir():
+        return
+    dest = r.out / "audio"
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in src.iterdir():
+        if f.suffix in (".caf", ".json") and f.stat().st_mtime >= time.mktime(time.strptime(r.started[:19], "%Y-%m-%dT%H:%M:%S")):
+            shutil.copy2(f, dest / f.name)
+    if (dest / "voice-benchmark.json").exists():
+        shutil.copy2(dest / "voice-benchmark.json", r.out / "voice-benchmark.json")
+
+
 class Recorder:
     def __init__(self, udid: str, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -394,6 +413,7 @@ def lane_sim_a(r: Report, udid: str, live: bool) -> bool:
                 continue
             (fixture if t in FIXTURE_GATEWAY else plain).append(f"{cls}/{t}")
         ok &= run_tests(r, "sim-a", udid, plain, "journeys", "SIMULATOR PASS")
+        collect_voice(r, udid)
         # Developer Mode fixture gateway: loopback, ephemeral, echo provider, auto-approves only this UDID.
         gw_log = open(r.out / "gateway.log", "a")
         gw_log.write(f"\n[{now()}] starting Developer Mode gateway for {udid}\n")
@@ -491,6 +511,7 @@ def main() -> int:
     outdir = ROOT / "reports/netrunner" / commit
     outdir.mkdir(parents=True, exist_ok=True)
     r = Report(commit, dirty, outdir, f"{os.uname().nodename.split('.')[0]} (macOS host)")
+    (outdir / "tested-sha.txt").write_text(commit + "\n")
     print(f"swarm {commit[:9]} -> {outdir}")
 
     with cf.ThreadPoolExecutor(3) as ex:
@@ -510,14 +531,13 @@ def main() -> int:
 
     built = timed(r, "build", lane_build) if "build" in lanes else True
     if built:
-        with cf.ThreadPoolExecutor(2) as ex:
-            futs = []
-            if "sim-a" in lanes:
-                futs.append(ex.submit(timed, r, "sim-a", lane_sim_a, args.sim_a, args.live))
-            if "sim-b" in lanes:
-                futs.append(ex.submit(timed, r, "sim-b", lane_sim_b, args.sim_b))
-            for f in futs:
-                f.result()
+        # One simulator at a time: two iOS 27 simulators exhaust an 8 GB Mac (observed 2026-12-21:
+        # load 50+, both test runs stalled 30 min with no test started). Each lane shuts its
+        # simulator down when done.
+        for name, fn, extra in (("sim-a", lane_sim_a, (args.sim_a, args.live)), ("sim-b", lane_sim_b, (args.sim_b,))):
+            if name in lanes:
+                timed(r, name, fn, *extra)
+                subprocess.run(["xcrun", "simctl", "shutdown", extra[0]], capture_output=True)
 
     # Requirements this run cannot verify, listed so nothing is mistaken for done.
     for cls, t in journeys():

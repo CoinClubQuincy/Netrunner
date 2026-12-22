@@ -60,7 +60,7 @@ struct StellaVerifiedObservation: Sendable {
 /// Execution agents and tools: bounded operations that return a receipt with claimed effects.
 protocol StellaAgent: Sendable {
     var id: String { get }
-    func perform(_ handoff: StellaHandoff) -> StellaAgentReceipt
+    func perform(_ handoff: StellaHandoff) async throws -> StellaAgentReceipt
 }
 
 struct StellaAgentReceipt: Sendable {
@@ -92,7 +92,7 @@ final class StellaCoordinator: @unchecked Sendable {
         self.agents = Dictionary(uniqueKeysWithValues: agents.map { ($0.id, $0) }); self.prohibited = prohibited
     }
 
-    func handle(_ request: String, scope: StellaScope, now: Date) -> StellaCoordinationResult {
+    func handle(_ request: String, scope: StellaScope, now: Date) async -> StellaCoordinationResult {
         var said: [StellaStatement] = []
         // 1. Intelligence Object: what do we know, from where, and is it current?
         let context = store.contextBlock(scope, now: now)
@@ -140,7 +140,15 @@ final class StellaCoordinator: @unchecked Sendable {
             said.append(.init(label: .supervisorDecision, text: "Routed to \(agentID) with tools \(tools.joined(separator: ", "))."))
         }
         // 4. Agent: bounded work. Its claims are recorded as claims, never as facts.
-        let receipt = agent.perform(handoff)
+        let receipt: StellaAgentReceipt
+        do {
+            receipt = try await agent.perform(handoff)
+        } catch {
+            store.record(.observation, scope: scope, subject: "agent.\(agent.id)", value: "unavailable", source: "stella",
+                         authority: .system, evidence: .live, observedAt: now, validFor: 900, note: "\(error)")
+            said.append(.init(label: .unknown, text: "\(agent.id) did not complete the work (\(error)). Nothing is recorded as done."))
+            return .init(statements: said, intent: intent, status: store.report(intent, now: now).status, handoff: handoff)
+        }
         let receiptEvent = store.record(.receipt, scope: scope, subject: "handoff.\(agent.id)", attribute: "receipt",
                                         value: receipt.summary, source: "agent.\(agent.id)", authority: .agent,
                                         evidence: .reported, observedAt: now, intentID: intent.id)

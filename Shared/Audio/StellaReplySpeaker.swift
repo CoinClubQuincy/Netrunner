@@ -36,27 +36,34 @@ final class StellaReplySpeaker: NSObject, ObservableObject, AVSpeechSynthesizerD
             if final { armed = false }
             return
         }
-        let start = clean.index(clean.startIndex, offsetBy: spokenUpTo)
-        let rest = clean[start...]
-        var cut: String.Index?
-        if final {
-            cut = rest.endIndex
-        } else {
-            // Last sentence end that is followed by whitespace (the sentence is complete).
-            var i = rest.startIndex
-            while i < rest.endIndex {
-                let c = rest[i]
-                let next = rest.index(after: i)
-                if ".!?\n".contains(c), next < rest.endIndex, rest[next].isWhitespace { cut = next }
-                i = next
-            }
-        }
-        if let cut {
-            let piece = rest[rest.startIndex..<cut].trimmingCharacters(in: .whitespacesAndNewlines)
-            spokenUpTo += rest.distance(from: rest.startIndex, to: cut)
-            if !piece.isEmpty { say(piece) }
-        }
+        let (pieces, next) = Self.completeSentences(clean, from: spokenUpTo, final: final)
+        spokenUpTo = next
+        for piece in pieces { say(piece) }
         if final { armed = false }
+    }
+
+    /// The sentences of `clean` after character `offset` that are complete (end mark followed by
+    /// whitespace), or everything when `final`; one utterance per sentence, in order, each once.
+    /// Returns the new offset. Pure, so the voice benchmark checks the exact splitter in use.
+    static func completeSentences(_ clean: String, from offset: Int, final: Bool) -> ([String], Int) {
+        guard clean.count > offset else { return ([], offset) }
+        let rest = clean[clean.index(clean.startIndex, offsetBy: offset)...]
+        var cuts: [String.Index] = []
+        var i = rest.startIndex
+        while i < rest.endIndex {
+            let next = rest.index(after: i)
+            if ".!?\n".contains(rest[i]), next < rest.endIndex, rest[next].isWhitespace { cuts.append(next) }
+            i = next
+        }
+        if final { cuts.append(rest.endIndex) }
+        var pieces: [String] = []
+        var from = rest.startIndex
+        for cut in cuts where cut > from {
+            let piece = rest[from..<cut].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !piece.isEmpty { pieces.append(piece) }
+            from = cut
+        }
+        return (pieces, offset + rest.distance(from: rest.startIndex, to: from))
     }
 
     /// Barge-in: stop speaking now and drop the rest of this reply.

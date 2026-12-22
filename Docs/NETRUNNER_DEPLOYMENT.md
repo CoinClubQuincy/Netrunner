@@ -13,6 +13,19 @@ blocked), and it **cannot** `git push` (no auth). Every step below runs on the *
 Mac**. Nothing here is "verified" until it passes on that Mac and the physical Duo; record outcomes in
 `Docs/NETRUNNER_ACCEPTANCE_LEDGER.md` (hardware-unavailable = BLOCKED, never PASS).
 
+> **UPDATE 2026-12-16 (verified on this Mac).** The "cannot build/sign/install" limitation above is
+> a *sandbox* limitation, not a capability limitation. With the OS sandbox disabled for the command,
+> this machine runs the full path end to end: the Metal toolchain resolves (`xcrun metal` works,
+> toolchain at `~/code/metal-toolchain-mnt/`), the `PhoneClaw`/NetRunner app target
+> compiles to a device `arm64` `.app` + LiveActivity widget, `--swift-tests` passes (exit 0),
+> automatic signing with `-allowProvisioningUpdates DEVELOPMENT_TEAM=4LU2RYBLDG` signs both the app
+> and the widget with the Duo (`00008160-00123D102250000A`) in both embedded profiles, and
+> `devicectl` installs to the Duo over its `localNetwork` tunnel. Still genuinely owner-gated:
+> launching requires the **Duo physically unlocked** (`FBSOpenApplicationErrorDomain error 7: Locked`),
+> and all §6 functional acceptance needs a human at the device. See §1b for the isolated-build
+> procedure that MUST be used, because the default `~/Library/Developer/Xcode/DerivedData` was wiped
+> mid-install by a concurrent session.
+
 ## 0. Source state to build from
 - Branch `feature/stella-reach-20261215` @ `9a335f6` — 15 commits off baseline `6dd36ce`, tree clean.
 - NetRunner additions are pure-logic Swift under `Tools/NetRunner*.swift` + `Tests/NetRunnerStandalone/`.
@@ -30,6 +43,37 @@ Mac**. Nothing here is "verified" until it passes on that Mac and the physical D
   modes actually used). Personal/free signing works for a 7-day device install.
 - The Duo paired and trusted. Per prior device work: **`ios-deploy` installs to the Duo without a
   mounted Developer Disk Image**; `xcrun devicectl` needs the DDI. Prefer the proven `ios-deploy` path.
+
+## 1b. Isolated build directory — MANDATORY (prevents concurrent-session artifact loss)
+Multiple Claude/engineering sessions share this machine, and the default
+`~/Library/Developer/Xcode/DerivedData` is not safe: on 2026-12-16 the whole tree (signed `.app`
+plus every cached SPM framework) was deleted out from under an in-progress install. **Do not build a
+release/install candidate into the default DerivedData.** Build into a dedicated, user-owned path and
+preserve the signed app in a durable location before installing.
+
+```sh
+BASE=$HOME/NetRunnerRelease              # durable, user-owned, outside DerivedData
+mkdir -p "$BASE/DerivedData" "$BASE/SourcePackages" "$BASE/signed"
+
+# Signed device build into the isolated paths (reuses the global SwiftPM clone cache; ~2 min warm).
+xcodebuild -workspace PhoneClaw.xcworkspace -scheme PhoneClaw -configuration Debug \
+  -destination 'generic/platform=iOS' \
+  -derivedDataPath "$BASE/DerivedData" \
+  -clonedSourcePackagesDirPath "$BASE/SourcePackages" \
+  -allowProvisioningUpdates DEVELOPMENT_TEAM=4LU2RYBLDG \
+  build          # Debug + get-task-allow dev profile; use `-configuration Release ... archive` for §3
+
+# Preserve the signed artifact BEFORE install (install reads this copy, not DerivedData).
+rm -rf "$BASE/signed/PhoneClaw.app"; cp -R \
+  "$BASE/DerivedData/Build/Products/Debug-iphoneos/PhoneClaw.app" "$BASE/signed/"
+codesign --verify --deep --strict "$BASE/signed/PhoneClaw.app"   # must pass
+```
+Notes: a custom `-derivedDataPath` also isolates the clang `ModuleCache.noindex` (so the
+`Session.modulevalidation: no such file` error from a half-run default-path build cannot occur here).
+`CODE_SIGN_STYLE` is already `Automatic` in the project with an empty team, so pass
+`DEVELOPMENT_TEAM=4LU2RYBLDG` on the command line — no `project.pbxproj` edit, nothing to commit.
+Targeting `-destination 'id=<DUO_UDID>'` once is what first added the Duo to the widget's managed
+profile; afterwards `generic/platform=iOS` reuses the Duo-inclusive profiles.
 
 ## 2. Verify before building
 ```
@@ -56,11 +100,16 @@ Scripts/validate-ipa.sh build/ipa/NetRunner.ipa        # existing IPA validator
 
 ## 5. Install on the Duo
 ```
-# Preferred (no DDI required):
-ios-deploy --bundle build/ipa/Payload/NetRunner.app --id <DUO_UDID> --justlaunch
-# Or, with the Developer Disk Image mounted:
-xcrun devicectl device install app --device <DUO_UDID> build/ipa/Payload/NetRunner.app
+# VERIFIED 2026-12-16: the Q Duo is a localNetwork device (no USB), so `ios-deploy` just prints
+# "Waiting for iOS device to be connected" and times out. Use devicectl, installing from the
+# PRESERVED durable copy (§1b), never straight from DerivedData.
+xcrun devicectl device info details --device <DUO_UDID>          # wakes the idle network tunnel
+xcrun devicectl device install app --device <DUO_UDID> "$BASE/signed/PhoneClaw.app"
+xcrun devicectl device process launch --device <DUO_UDID> --terminate-existing com.coinclubquincy.netrunner
 ```
+Install succeeds headless. **Launch requires the Duo physically unlocked** — a locked device returns
+`FBSOpenApplicationErrorDomain error 7: Locked`. Unlock the Duo, then re-run the launch line (or just
+tap the app on the Home screen).
 
 ## 6. Verify on device → record in the acceptance ledger
 Exercise and record (PASS/FAIL/BLOCKED) in `Docs/NETRUNNER_ACCEPTANCE_LEDGER.md`:
