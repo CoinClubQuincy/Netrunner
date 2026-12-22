@@ -96,6 +96,26 @@ extension NetRunnerGoalGraph {
         .map { String($0.prefix(120)) }
     }
 
+    /// One part of a dictated plan in the owner's own words, for when the model's call left it
+    /// out: the name after "called" / "named" / "titled", or the text after a spoken label
+    /// ("Steps:", "Done when:"). Nil when the owner did not say it that way. Nothing is guessed.
+    static func spokenPlanField(_ field: String, in said: String) -> String? {
+        let labels = "title|start|steps|evaluation|done when"
+        let pattern: String
+        switch field {
+        case "title": pattern = #"(?:\b(?:called|named|titled)\s+|\btitle\s*:\s*)["“'‘]?(.+?)["”'’]?\s*(?:[.!?](?:\s|$)|\n|$)"#
+        case "steps": pattern = #"\bsteps\s*:\s*(.+?)\s*(?=\b(?:"# + labels + #")\s*:|$)"#
+        case "done_when": pattern = #"\bdone when\s*:\s*(.+?)\s*(?=\b(?:"# + labels + #")\s*:|$)"#
+        default: return nil
+        }
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]),
+              let m = re.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)),
+              let r = Range(m.range(at: 1), in: said) else { return nil }
+        let value = said[r].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;")))
+        guard !value.isEmpty, field != "title" || value.count <= 120 else { return nil }
+        return value
+    }
+
     /// A plan dictated to Stella: starting conditions, ordered middle plans, an independent
     /// evaluation and protected end conditions. Failed evaluation returns to the last step;
     /// a failed end check reassesses from the start.

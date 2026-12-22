@@ -363,9 +363,25 @@ enum NetRunnerAgentSessionTools {
         registry.register(RegisteredTool(name: "stella-cyberdeck-plan",
             description: "Create a Cyberdeck plan from what the owner said: starting conditions, ordered steps, how it will be independently evaluated, and the protected end condition. Saves a local draft shown on the Board and Map; it does not run anything.",
             parameters: "title: plan name; start: what is true now; steps: the middle plans in order (one per line or 'then'); evaluation: how an independent check verifies the work; done_when: the end condition",
-            requiredParameters: ["title", "steps", "done_when"], skipFollowUp: true, execute: { args in
+            requiredParameters: ["title", "steps", "done_when"], skipFollowUp: true,
+            contextResolver: { args, said in planArguments(args, ownerSaid: said) },
+            execute: { args in
                 try await savePlan(args)
             }))
+    }
+
+    /// Required parts the model's call left out, taken from the owner's own message when they
+    /// said them outright ("called …", "Steps: …", "Done when: …"). The on-device model left the
+    /// title out of six calls in a row on 2026-12-22 although the owner had named the plan.
+    /// A part the owner did not say stays missing, and the call is still refused.
+    static func planArguments(_ args: [String: Any], ownerSaid said: String) -> [String: Any] {
+        var out = args
+        for field in ["title", "steps", "done_when"] {
+            let given = (out[field] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let list = (out[field] as? [String])?.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            if given.isEmpty, !list, let spoken = NetRunnerGoalGraph.spokenPlanField(field, in: said) { out[field] = spoken }
+        }
+        return out
     }
 
     @MainActor

@@ -49,5 +49,23 @@ enum NetRunnerGoalGraphTests {
         try nested.validate()
         do { try nested.removeNode(start.id); fatalError("Anchor removed") }
         catch { print("PASS: start anchor protected") }
+
+        // A dictated plan's parts in the owner's own words, for a model call that left one out.
+        let said = "Make a Cyberdeck plan called Task Library 5215. Start: inspect the repository and record the failing baseline. "
+            + "Steps: implement the task model and creation, then implement completion, deletion and persistence. "
+            + "Evaluation: run independent tests including edge cases. Done when: all acceptance tests pass."
+        check(NetRunnerGoalGraph.spokenPlanField("title", in: said) == "Task Library 5215", "plan title from 'called …'")
+        check(NetRunnerGoalGraph.spokenPlanField("steps", in: said)
+              == "implement the task model and creation, then implement completion, deletion and persistence", "plan steps from 'Steps: …'")
+        check(NetRunnerGoalGraph.spokenPlanField("done_when", in: said) == "all acceptance tests pass", "end condition from 'Done when: …'")
+        check(NetRunnerGoalGraph.spokenPlanField("title", in: "Save a plan named \u{201C}Release v1.2 notes\u{201D}.") == "Release v1.2 notes",
+              "a quoted name keeps the full stop inside its version number")
+        check(NetRunnerGoalGraph.spokenPlanField("title", in: "Title: Night shift handover\nSteps: count stock") == "Night shift handover", "plan title from 'Title: …'")
+        check(NetRunnerGoalGraph.spokenPlanField("title", in: "What is my project called?") == nil, "no title when the owner named none")
+        check(NetRunnerGoalGraph.spokenPlanField("title", in: "Make me a plan for the release") == nil, "no title is invented")
+        check(NetRunnerGoalGraph.spokenPlanField("steps", in: "Make a plan called Alpha") == nil, "no steps are invented")
+        check(NetRunnerGoalGraph.spokenPlanField("done_when", in: "Make a plan called Alpha. Steps: one, then two") == nil, "no end condition is invented")
+        check(NetRunnerGoalGraph.spokenPlanField("title", in: "A plan called " + String(repeating: "x", count: 130)) == nil, "an over-long name is not taken as a title")
+        check(NetRunnerGoalGraph.spokenPlanField("start", in: said) == nil, "only required parts are filled")
     }
 }
