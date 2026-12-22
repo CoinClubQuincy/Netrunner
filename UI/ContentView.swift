@@ -340,10 +340,15 @@ struct ContentView: View {
                 }
                 return
             }
+            // Timings of each step taken on the way out, so a stall here can be traced to its step.
+            NRPerf.mark("leave.start", newPhase == .background ? "phase=background" : "phase=inactive")
             engine.flushPendingSessionSave()
+            NRPerf.mark("leave.saved", since: "leave.start")
             if newPhase == .background {
                 stopReplyOnLeaving()
+                NRPerf.mark("leave.reply_stopped", since: "leave.start")
                 _ = audioCapture.stopCapture()
+                NRPerf.mark("leave.audio_released", since: "leave.start")
                 stopLiveLand()
                 showLiveMode = false
                 pendingLiveLandEntryAfterModelLoad = false
@@ -362,7 +367,9 @@ struct ContentView: View {
                 return
             }
             stopReplyOnLeaving()
+            NRPerf.mark("leave.reply_stopped", since: "leave.start")
             _ = audioCapture.stopCapture()
+            NRPerf.mark("leave.audio_released", since: "leave.start")
         }
         .onOpenURL { url in
             handleExternalLaunchURL(url)
