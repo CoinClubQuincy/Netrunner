@@ -66,6 +66,9 @@ BIOMETRIC = set(BIO_UNENROLLED + BIO_MODALITY + BIO_NOMATCH + BIO_MATCH)
 FIXTURE_GATEWAY = ["testDeveloperModeConnectsUnattended"]
 # Need the owner at the Mac (real pairing approval) or real accounts / tokens.
 OWNER_REQUIRED_CLASSES = {"PairMacTests"}
+# Journeys that talk to the model provider selected in the app (a real account, e.g. Claude Code
+# on the paired Mac) or need the real Face ID sensor: owner-run, never run unattended.
+LIVE_MODEL = {"testFirstRunSelectsSystemModelAndReplies", "testGoldenSubset", "testStellaJourney"}
 
 
 def now() -> str:
@@ -336,6 +339,9 @@ def run_tests(r: Report, lane: str, udid: str, tests: list[str], label: str, cat
             r.add(name, "FAILED: CURRENT COMMIT", lane, dev, f"xcresult/{xr.name}", "no result recorded")
             ok = False
             continue
+        if res["result"] == "Skipped":
+            r.add(name, "SKIPPED: NOT CONFIGURED", lane, dev, f"xcresult/{xr.name}", res.get("failure") or "skipped by the test", res.get("duration"))
+            continue
         passed = res["result"] == "Passed"
         ok &= passed
         r.add(name, category if passed else "FAILED: CURRENT COMMIT", lane, dev, f"xcresult/{xr.name}",
@@ -448,7 +454,7 @@ def lane_sim_a(r: Report, udid: str, live: bool) -> bool:
     try:
         plain, fixture = [], []
         for cls, t in journeys():
-            if t in BIOMETRIC or cls in OWNER_REQUIRED_CLASSES or "Live" in t or t in ("testFirstRunSelectsSystemModelAndReplies",):
+            if t in BIOMETRIC or cls in OWNER_REQUIRED_CLASSES or "Live" in t or t in LIVE_MODEL:
                 continue
             (fixture if t in FIXTURE_GATEWAY else plain).append(f"{cls}/{t}")
         ok &= run_tests(r, "sim-a", udid, plain, "journeys", "SIMULATOR PASS")
@@ -582,7 +588,7 @@ def main() -> int:
 
     # Requirements this run cannot verify, listed so nothing is mistaken for done.
     for cls, t in journeys():
-        if "Live" in t or cls in OWNER_REQUIRED_CLASSES or t == "testFirstRunSelectsSystemModelAndReplies":
+        if "Live" in t or cls in OWNER_REQUIRED_CLASSES or t in LIVE_MODEL:
             r.add(t, "BLOCKED: PRODUCTION AUTHORIZATION", "live", "owner-run", "not run by the swarm",
                   "needs the owner's Mac approval, real ARC/provider tokens, or a downloaded on-device model")
     for c in PHYSICAL_DUO_CHECKS:

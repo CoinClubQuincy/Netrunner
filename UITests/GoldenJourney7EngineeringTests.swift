@@ -164,6 +164,10 @@ final class GoldenJourney7EngineeringTests: NRJourney {
 final class NRSmokeJourneyTests: NRJourney {
     /// A "Set up Stella" entry by label. The setup list renders lazily, so on a short screen (iPhone SE)
     /// an entry below the fold does not exist until scrolled to: wait for setup, then scroll to it.
+    /// Setup journeys start from "setup not completed" regardless of what earlier journeys in the
+    /// same simulator did (argument-domain override; the stored value is untouched).
+    static let freshSetup = ["-netrunner.setup.completed", "NO"]
+
     private func setupEntry(_ label: String, timeout: TimeInterval = 50) -> XCUIElement? {
         guard app.navigationBars["Set up Stella"].waitForExistence(timeout: timeout) else { return nil }
         let entry = app.buttons[label]
@@ -179,7 +183,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// integrated setup interface. Asserts the "Connect ARC" entry -- a present element -- rather
     /// than the chat mic, which only exists once a model is configured.
     func testTapUnlockReachesSetup() throws {
-        launch()   // -NRTestUnlock YES, no auto-unlock: stays on the lock terminal until tapped
+        launch(Self.freshSetup)   // -NRTestUnlock YES, no auto-unlock: stays on the lock terminal until tapped
         let auth = app.buttons["lock.authenticate"]
         XCTAssertTrue(auth.waitForExistence(timeout: 45), "the lock terminal is present")
         auth.tap()
@@ -205,7 +209,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// proves the app unlocks and renders the integrated config interface, with no under-load UI
     /// interaction. Exercises the lock -> unlocked -> integrated-setup journey.
     func testAutoUnlockReachesIntegratedSetup() throws {
-        launch(["-NRAutoUnlock", "YES"])   // + default -NRTestUnlock YES
+        launch(["-NRAutoUnlock", "YES"] + Self.freshSetup)   // + default -NRTestUnlock YES
         XCTAssertNotNil(setupEntry("Connect ARC"),
                         "the integrated Set up Stella interface rendered with its ARC/Intelligence/model entries")
         step("integrated setup interface reached")
@@ -214,7 +218,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// Pillar journey: unlock -> setup -> open ARC connectivity. Taps "Connect ARC" and asserts the
     /// ARC settings view (navigation bar "ARC", which hosts the gateway connection check) rendered.
     func testOpensARCConnectivity() throws {
-        launch(["-NRAutoUnlock", "YES"])
+        launch(["-NRAutoUnlock", "YES"] + Self.freshSetup)
         let arc = try XCTUnwrap(setupEntry("Connect ARC"), "Connect ARC entry present")
         arc.tap()
         XCTAssertTrue(app.navigationBars["ARC"].waitForExistence(timeout: 30), "the ARC connectivity view opened")
@@ -224,9 +228,8 @@ final class NRSmokeJourneyTests: NRJourney {
     /// Pillar journey: unlock -> setup -> open the Intelligence Object. Taps "Connect or review
     /// intelligence" and asserts the Intelligence Object view (navigation bar) rendered.
     func testOpensIntelligenceObject() throws {
-        launch(["-NRAutoUnlock", "YES"])
-        let intel = app.buttons["Connect or review intelligence"]
-        XCTAssertTrue(intel.waitForExistence(timeout: 50), "Intelligence entry present")
+        launch(["-NRAutoUnlock", "YES"] + Self.freshSetup)
+        let intel = try XCTUnwrap(setupEntry("Connect or review intelligence"), "Intelligence entry present")
         intel.tap()
         XCTAssertTrue(app.navigationBars["Intelligence Object"].waitForExistence(timeout: 30),
                       "the Intelligence Object view opened")
@@ -664,7 +667,7 @@ final class NRSmokeJourneyTests: NRJourney {
     /// computer" connection (the Mac gateway that Reach remote-desktop/computer-control rides on)
     /// and assert its setup view rendered. Live remote control still needs a paired Mac.
     func testOpensComputerModelConnection() throws {
-        launch(["-NRAutoUnlock", "YES"])
+        launch(["-NRAutoUnlock", "YES"] + Self.freshSetup)
         let computer = app.buttons["Model on your computer"]
         XCTAssertTrue(computer.waitForExistence(timeout: 50), "the computer (Mac gateway / Reach) connection entry is present")
         computer.tap()
