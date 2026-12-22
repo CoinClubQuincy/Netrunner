@@ -41,6 +41,14 @@ final class AudioCaptureService: NSObject, @preconcurrency AVAudioRecorderDelega
     override init() {
         super.init()
         refreshPermissionStatus()
+        Self.removeLeftoverDebugRecording()
+    }
+
+    /// Earlier builds kept a copy of the owner's last microphone recording in Documents, which is
+    /// also where device backups read from. Nothing ever read it back. Remove one if it is still there.
+    private static func removeLeftoverDebugRecording() {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        try? FileManager.default.removeItem(at: docs.appendingPathComponent("debug_mic.wav"))
     }
 
     // MARK: - 旧接口兼容属性 (UI 仍然读这些)
@@ -174,13 +182,7 @@ final class AudioCaptureService: NSObject, @preconcurrency AVAudioRecorderDelega
                 let snapshot = try Self.decodeAudioFile(url: url)
                 decodedSnapshot = snapshot
 
-                // debug: 保存一份 WAV 到 Documents 方便验证
-                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-                let debugFile = docs.appendingPathComponent("debug_mic.wav")
-                let wavData = AudioInput.from(snapshot: snapshot).wavData
-                try? wavData.write(to: debugFile)
-                print("[AudioCapture] Recording decoded: \(snapshot.pcm.count) samples @ \(Int(snapshot.sampleRate))Hz, \(String(format: "%.1f", snapshot.duration))s, wavBytes=\(wavData.count)")
-                print("[AudioCapture] 🔊 Debug WAV saved: \(debugFile.path)")
+                print("[AudioCapture] Recording decoded: \(snapshot.pcm.count) samples @ \(Int(snapshot.sampleRate))Hz, \(String(format: "%.1f", snapshot.duration))s")
 
                 statusText = String(
                     format: tr(
