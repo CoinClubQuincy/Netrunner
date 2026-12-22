@@ -346,3 +346,8 @@ cpal Docs/NETRUNNER_ARCHITECTURE.md
 cpal Tools/StellaMCPProfiles.swift
 cpal Tools/StellaConnectedSystems.swift
 cpal Skills/Library/stella-connected-systems/SKILL.md
+
+# Stella's ring as a Live Activity (Dynamic Island and Lock Screen)
+cpal LiveLand/Activity/StellaRingActivityAttributes.swift
+cpal LiveLand/Activity/StellaRingActivityBridge.swift
+cpal LiveLand/Widget/StellaRingLiveActivityWidget.swift
