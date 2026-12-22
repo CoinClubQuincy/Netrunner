@@ -1091,10 +1091,17 @@ final class NRSmokeJourneyTests: NRJourney {
         XCTAssertTrue(app.staticTexts["Connect a computer"].waitForExistence(timeout: 20), "titled Connect a computer")
         sleep(3)
         let banned = ["gateway", "port", "18080", "tailscale", "bonjour", "endpoint", "token", "lan", "pair"]
+        // Only what the owner can see and touch on this screen. It is opened in a sheet, and the
+        // Set up Stella list underneath stays in the accessibility tree; on a simulator with a
+        // short list its ARC footer ("... checks the gateway ...") was read as if it were here.
         func visibleWords() -> [String] {
-            app.staticTexts.allElementsBoundByIndex.map(\.label) + app.buttons.allElementsBoundByIndex.map(\.label)
+            (app.staticTexts.allElementsBoundByIndex + app.buttons.allElementsBoundByIndex)
+                .filter { $0.exists && $0.isHittable }.map(\.label)
         }
         let normal = visibleWords()
+        XCTAssertTrue(normal.contains("Connect a computer"), "the connection screen's own words were read: \(normal)")
+        XCTAssertGreaterThan(normal.count, 3, "more than the title was read: \(normal)")
+        log.append("words checked on the connection screen: \(normal)")
         let offenders = normal.filter { label in
             let words = label.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
             return banned.contains { b in words.contains { $0 == b || $0.hasPrefix("gateway") || $0.hasPrefix("tailscale") } }
