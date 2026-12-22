@@ -40,8 +40,8 @@ final class DeveloperModeTests: XCTestCase {
     func testLoopbackOnly() {
         XCTAssertTrue(MacGateway.isLoopback(.hostPort(host: "127.0.0.1", port: 1)))
         XCTAssertTrue(MacGateway.isLoopback(.hostPort(host: "::1", port: 1)))
-        XCTAssertFalse(MacGateway.isLoopback(.hostPort(host: "192.168.1.9", port: 1)))  // secret-scan: allow: synthetic LAN address for the loopback filter
-        XCTAssertFalse(MacGateway.isLoopback(.hostPort(host: "100.64.1.2", port: 1)))  // secret-scan: allow: synthetic CGNAT address for the loopback filter
+        XCTAssertFalse(MacGateway.isLoopback(.hostPort(host: "192.168.1.9", port: 1)))  // secret-scan: allow private-address: synthetic LAN address for the loopback filter
+        XCTAssertFalse(MacGateway.isLoopback(.hostPort(host: "100.64.1.2", port: 1)))  // secret-scan: allow private-address: synthetic CGNAT address for the loopback filter
     }
 
     func testDeveloperStoreIsInMemory() {

@@ -7,11 +7,14 @@ paths, private network addresses or tailnet host names.
 
     python3 secret_scan.py                 # tracked files in the working tree (CI gate)
     python3 secret_scan.py --history       # every blob reachable from any ref (periodic audit)
+    python3 secret_scan.py --commit HEAD   # exactly the blobs of one commit (release evidence)
     python3 secret_scan.py --self-test
 
 Findings print with the value masked, so the report itself exposes nothing. A line that must keep
-a deliberate example (for instance a redaction test) carries the marker "secret-scan: allow" with
-a reason. Whole files that must keep such examples (vendored third-party docs, validation tests
+a deliberate example carries the marker "secret-scan: allow <rule>: <reason>", which exempts only
+that one exposure rule (home-directory-path, private-address or tailnet-host) on that one line and
+needs a reason of at least 10 characters; a malformed marker exempts nothing, and credentials can
+never be exempted by a marker. Whole files that must keep such examples (vendored third-party docs, validation tests
 of private-address handling) are listed in .secret-scan-allow, one "<path-glob> <rule> <reason>"
 per line. Neither mechanism ever exempts private keys or secret-bearing file types.
 """
@@ -28,6 +31,8 @@ from pathlib import Path
 
 MAX_BYTES = 4 * 1024 * 1024
 ALLOW = "secret-scan: allow"
+MARKABLE = {"home-directory-path", "private-address", "tailnet-host"}
+MARKER = re.compile(r"secret-scan: allow ([a-z-]+): (\S.{8,})")
 ALLOW_FILE = ".secret-scan-allow"
 NEVER_ALLOWED = {"private-key", "secret-bearing-file"}
 # Values published by vendors as non-working documentation examples.
@@ -90,9 +95,10 @@ def scan_text(path: str, text: str) -> list[tuple[str, str, int, str]]:
         if PRIVATE_KEY.search(line):
             found.append((path, "private-key", i, "-----BEGIN … PRIVATE KEY-----"))
             continue
-        if ALLOW in line:
-            continue
+        marked = {m.group(1) for m in MARKER.finditer(line) if m.group(1) in MARKABLE}
         for name, rx in RULES:
+            if name in marked:
+                continue
             for m in rx.finditer(line):
                 value = m.group(m.lastindex) if m.lastindex else m.group(0)
                 if value in DOC_EXAMPLES:
@@ -116,6 +122,21 @@ def tracked() -> list[tuple[str, bytes]]:
         p = Path(name)
         if name and p.is_file() and not p.is_symlink():
             out.append((name, p.read_bytes()[:MAX_BYTES] if p.stat().st_size <= MAX_BYTES else b""))
+    return out
+
+
+def at_commit(rev: str) -> list[tuple[str, bytes]]:
+    """Every blob of one commit, read from git (independent of working-tree edits)."""
+    out = []
+    for row in git("ls-tree", "-r", "-z", "--full-tree", rev).decode().split("\0"):
+        if not row:
+            continue
+        meta, _, path = row.partition("\t")
+        mode, otype, oid = meta.split()
+        if otype != "blob" or mode == "120000":  # skip symlinks, like the working-tree scan
+            continue
+        size = int(git("cat-file", "-s", oid).decode())
+        out.append((path, git("cat-file", "blob", oid) if size <= MAX_BYTES else b""))
     return out
 
 
@@ -191,9 +212,17 @@ def self_test() -> int:
         if rule not in hit:
             print(f"self-test: {rule} NOT detected"); ok = False
     for text in ['("AKIAIOSFODNN7EXAMPLE", "x")', 'api_key = "your-api-key-here-please"',
-                 "path = '/home/runner/work'", f"k = '{k}'  # {ALLOW}: test fixture"]:
+                 "path = '/home/runner/work'",
+                 "h = '192.168." + "4.20'  # " + ALLOW + " private-address: synthetic test network"]:
         if scan_text("t", text):
             print(f"self-test: false positive on {text!r}"); ok = False
+    # Markers are exact: credentials are never exempt, the rule must match, a reason is required.
+    for text in [f"k = '{k}'  # {ALLOW}: test fixture", f"k = '{k}'  # {ALLOW} aws-access-key-id: test fixture key",
+                 "h = '192.168." + "4.20'  # " + ALLOW + " tailnet-host: wrong rule named",
+                 "h = '192.168." + "4.20'  # " + ALLOW + " private-address: short",
+                 "h = '192.168." + "4.20'  # " + ALLOW]:
+        if not scan_text("t", text):
+            print(f"self-test: marker wrongly exempted {text!r}"); ok = False
     if not allowed(("vendor/a.md", "private-address", 1, ""), [("vendor/*", "private-address")]) \
             or allowed(("vendor/a.pem", "secret-bearing-file", 0, ""), [("vendor/*", "secret-bearing-file")]):
         print("self-test: allowlist"); ok = False
@@ -204,12 +233,13 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--history", action="store_true", help="scan every blob reachable from any ref")
+    ap.add_argument("--commit", metavar="REV", help="scan exactly the blobs of this commit")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
     allowlist = load_allowlist(Path(ALLOW_FILE))
-    findings = [f for f in run(history() if a.history else tracked()) if not allowed(f, allowlist)]
+    findings = [f for f in run(history() if a.history else at_commit(a.commit) if a.commit else tracked()) if not allowed(f, allowlist)]
     for path, rule, line, value in findings:
         print(f"{path}:{line}: {rule}: {value}")
     print(f"secret scan: {len(findings)} finding(s)")

@@ -332,3 +332,8 @@ other NetRunner.xcworkspace/xcshareddata/swiftpm/Package.resolved
 other PhoneClaw.xcodeproj/xcshareddata/xcschemes/NetRunner.xcscheme
 cpal MacGateway/Sources/PhoneClawGateway/DeveloperMode.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/DeveloperModeTests.swift
+cpal Tools/StellaTruth.swift
+cpal Tools/StellaCoordinator.swift
+cpal Tests/NetRunnerStandalone/StellaContextBench.swift
+cpal Scripts/netrunner_swarm.py
+cpal Scripts/netrunner-swarm.sh

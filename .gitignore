@@ -94,3 +94,6 @@ credentials.json
 # ─── PhoneClawCLI (本地开发测试工具, 不入仓库) ───────────────────
 PhoneClawCLI/
 MacGateway/*.app/
+
+# Validation swarm reports (local evidence; may hold screenshots)
+/reports/

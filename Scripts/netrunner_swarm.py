@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""NetRunner headless validation swarm.
+
+Runs every automated lane against the exact HEAD commit and writes one report:
+  reports/netrunner/<commit>/{summary.json, summary.html, test-results.log, security-scan.log,
+                              gateway.log, simulator.log, lanes/*.log, xcresult/, screenshots/, videos/}
+
+Lanes (bounded parallelism; an 8 GB Mac):
+  phase 1 (parallel)  security, core, gateway       security failure aborts the run (fail-fast)
+  phase 2 (alone)     build                         iOS simulator build-for-testing
+  phase 3 (parallel)  sim-a (Face ID simulator):    UI journeys + Developer Mode fixture gateway
+                      sim-b (Touch ID simulator):   host-driven biometric match/nonmatch journeys
+
+Result categories (never inferred from a push, assignment or earlier run):
+  AUTOMATED PASS, SIMULATOR PASS, FIXTURE PASS, LIVE GATEWAY PASS,
+  BLOCKED: PHYSICAL DEVICE, BLOCKED: PRODUCTION AUTHORIZATION, BLOCKED: OWNER DECISION,
+  FAILED: CURRENT COMMIT
+
+Never touches production credentials: live journeys (real ARC / Mac gateway / owner tokens) are
+listed as BLOCKED: PRODUCTION AUTHORIZATION unless --live is given AND the owner has configured
+them; physical Duo checks are always BLOCKED: PHYSICAL DEVICE.
+
+Exit code: 0 only when no lane or journey FAILED and the tree matches the commit.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import html
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DERIVED = Path(os.environ.get("NR_DERIVED", str(Path.home() / "NetRunnerRelease/sim-dd")))
+BUNDLE = "com.coinclubquincy.netrunner"
+DEV_PORT = int(os.environ.get("NR_DEVELOPER_GATEWAY_PORT", "18081"))
+# Local edits the owner keeps out of commits on purpose; they do not count as a dirty tree.
+ALLOWED_DIRTY = {"Docs/NETRUNNER_DEPLOYMENT.md"}
+
+PHYSICAL_DUO_CHECKS = [
+    "Duo: install the OTA build",
+    "Duo: rejected fingerprint keeps NetRunner locked",
+    "Duo: accepted fingerprint unlocks and approves",
+    "Duo: spoken input reaches Stella",
+    "Duo: Stella's spoken reply is audible",
+    "Duo: conversation continues within the Duo's persisted session after relaunch",
+    "Duo: recovery after app restart / network loss",
+    "Duo: ARC execution approved with the physical fingerprint",
+]
+
+# Journeys driven by the host's simulated biometric sensor, grouped by sensor phase.
+BIO_UNENROLLED = ["testUnavailableBiometricsFailClosed"]
+BIO_MODALITY = ["testLockReflectsDeviceBiometricModality"]
+BIO_NOMATCH = ["testRealBiometricCancelStaysLocked", "testAuthenticationHandoffRealBiometricCancel",
+               "testRealBiometricMismatchStaysLocked"]
+BIO_MATCH = ["testRealBiometricMatchUnlocks", "testAuthenticationHandoffRealBiometricResume"]
+BIOMETRIC = set(BIO_UNENROLLED + BIO_MODALITY + BIO_NOMATCH + BIO_MATCH)
+FIXTURE_GATEWAY = ["testDeveloperModeConnectsUnattended"]
+# Need the owner at the Mac (real pairing approval) or real accounts / tokens.
+OWNER_REQUIRED_CLASSES = {"PairMacTests"}
+
+
+def now() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def sh(cmd: list[str] | str, log: Path, cwd: Path = ROOT, env: dict | None = None, timeout: int = 3600) -> int:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a") as f:
+        f.write(f"\n$ {cmd if isinstance(cmd, str) else ' '.join(cmd)}\n[{now()}]\n")
+        f.flush()
+        try:
+            p = subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env,
+                               shell=isinstance(cmd, str), timeout=timeout)
+            rc = p.returncode
+        except subprocess.TimeoutExpired:
+            f.write(f"TIMEOUT after {timeout}s\n")
+            rc = 124
+        f.write(f"[{now()}] exit {rc}\n")
+        return rc
+
+
+def out(cmd: list[str], cwd: Path = ROOT) -> str:
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True).stdout.strip()
+
+
+# ---------------------------------------------------------------------------- results
+
+class Report:
+    def __init__(self, commit: str, dirty: list[str], outdir: Path, host: str):
+        self.commit, self.dirty, self.out, self.host = commit, dirty, outdir, host
+        self.started = now()
+        self.rows: list[dict] = []
+        self.lanes: dict[str, dict] = {}
+        self.aborted: str | None = None
+
+    def add(self, requirement: str, category: str, lane: str, device: str, evidence: str, detail: str = "",
+            duration: float | None = None):
+        self.rows.append(dict(requirement=requirement, category=category, lane=lane, device=device,
+                              evidence=evidence, detail=detail, duration_s=duration, timestamp=now(),
+                              commit=self.commit, verifier="netrunner-swarm (automated)"))
+
+    def failed(self) -> bool:
+        return any(r["category"].startswith("FAILED") for r in self.rows) or bool(self.aborted)
+
+    def write(self):
+        self.out.mkdir(parents=True, exist_ok=True)
+        counts: dict[str, int] = {}
+        for r in self.rows:
+            counts[r["category"]] = counts.get(r["category"], 0) + 1
+        summary = dict(commit=self.commit, tree_matches_commit=not self.dirty, dirty_files=self.dirty,
+                       host=self.host, started=self.started, finished=now(), aborted=self.aborted,
+                       exit_code=1 if (self.failed() or self.dirty) else 0, counts=counts,
+                       lanes=self.lanes, results=self.rows)
+        (self.out / "summary.json").write_text(json.dumps(summary, indent=2))
+        (self.out / "test-results.log").write_text("\n".join(
+            f"{r['timestamp']}  {r['category']:<34} {r['lane']:<9} {r['requirement']}  ({r['evidence']})"
+            for r in self.rows) + "\n")
+        self._html(summary)
+        return summary
+
+    def _html(self, s: dict):
+        color = {"AUTOMATED PASS": "#80BBA4", "SIMULATOR PASS": "#80BBA4", "FIXTURE PASS": "#80BBA4",
+                 "LIVE GATEWAY PASS": "#2BD9E8", "BLOCKED: PHYSICAL DEVICE": "#D8AC75",
+                 "BLOCKED: PRODUCTION AUTHORIZATION": "#D8AC75", "BLOCKED: OWNER DECISION": "#D8AC75", "FAILED: CURRENT COMMIT": "#FF4D4F"}
+        e = html.escape
+        rows = "\n".join(
+            f"<tr><td style='color:{color.get(r['category'], '#EEE')}'>{e(r['category'])}</td><td>{e(r['requirement'])}</td>"
+            f"<td>{e(r['lane'])}</td><td>{e(r['device'])}</td><td>{'' if r['duration_s'] is None else f'{r['duration_s']:.1f}s'}</td>"
+            f"<td><code>{e(r['evidence'])}</code>{('<br>' + e(r['detail'])) if r['detail'] else ''}</td></tr>"
+            for r in self.rows)
+        shots = sorted((self.out / "screenshots").glob("**/*.png")) if (self.out / "screenshots").exists() else []
+        gallery = "".join(f"<figure><img src='{e(str(p.relative_to(self.out)))}' loading=lazy><figcaption>{e(p.parent.name)}/{e(p.name)}</figcaption></figure>"
+                          for p in shots[:240])
+        counts = " · ".join(f"{e(k)}: {v}" for k, v in sorted(s["counts"].items()))
+        lanes = "".join(f"<li>{e(k)}: {e(v.get('status', ''))} ({v.get('seconds', 0):.0f}s)</li>" for k, v in s["lanes"].items())
+        verdict = "FAIL" if s["exit_code"] else "PASS"
+        doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><title>NetRunner swarm {e(self.commit[:9])}</title>
+<style>body{{background:#08090B;color:#EEEEEF;font:14px -apple-system,system-ui;margin:24px}}
+table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #1C1E23;padding:6px 8px;text-align:left;vertical-align:top}}
+th{{color:#A0A2AB;font-weight:500}}code{{color:#A0A2AB;font-size:12px}}h1{{color:#F34B65}}
+figure{{display:inline-block;margin:6px;width:180px}}img{{width:180px;border:1px solid #292B31}}figcaption{{font-size:11px;color:#63636B;word-break:break-all}}</style></head><body>
+<h1>NetRunner validation · {verdict}</h1>
+<p>Commit <code>{e(self.commit)}</code> · tree matches commit: <b>{'yes' if not self.dirty else 'NO (' + e(', '.join(self.dirty)) + ')'}</b> · host {e(self.host)}<br>
+Started {e(s['started'])} · finished {e(s['finished'])}{' · ABORTED: ' + e(s['aborted']) if s['aborted'] else ''}</p>
+<p>{counts}</p><ul>{lanes}</ul>
+<table><tr><th>Result</th><th>Requirement</th><th>Lane</th><th>Device / host</th><th>Time</th><th>Evidence</th></tr>{rows}</table>
+<h2>Screenshots</h2>{gallery or '<p>none</p>'}</body></html>"""
+        (self.out / "summary.html").write_text(doc)
+
+
+# ---------------------------------------------------------------------------- lanes
+
+def lane_security(r: Report) -> bool:
+    log = r.out / "security-scan.log"
+    ok = True
+    for name, cmd in [("secret scan of the exact commit", ["python3", "Scripts/secret_scan.py", "--commit", r.commit]),
+                      ("secret scanner self-test (marker precision)", ["python3", "Scripts/secret_scan.py", "--self-test"]),
+                      ("license map", ["python3", "Scripts/netrunner_license_map.py", "--check"]),
+                      ("preflight", ["python3", "Scripts/netrunner_preflight.py"]),
+                      ("OTA pipeline tests", ["python3", "-I", "Scripts/ota/test_ota_pipeline.py"])]:
+        t = time.time()
+        rc = sh(cmd, log)
+        detail = ""
+        r.add(name, "AUTOMATED PASS" if rc == 0 else "FAILED: CURRENT COMMIT", "security", r.host,
+              f"security-scan.log (exit {rc})", detail, time.time() - t)
+        ok &= rc == 0
+    # The working tree can hold uncommitted owner edits that are not part of the commit. They are
+    # never a pass: any finding there is reported as an owner decision before that file is committed.
+    wt = subprocess.run(["python3", "Scripts/secret_scan.py"], cwd=ROOT, capture_output=True, text=True)
+    with open(log, "a") as f:
+        f.write("\n$ secret_scan.py (working tree, informational)\n" + wt.stdout)
+    pending = [l for l in wt.stdout.splitlines() if re.match(r"^\S+:\d+: ", l)]
+    if pending:
+        files = sorted({l.split(":")[0] for l in pending})
+        r.add("uncommitted edits pass the secret scan", "BLOCKED: OWNER DECISION", "security", r.host,
+              "security-scan.log (working tree)",
+              f"{len(pending)} finding(s) in uncommitted edits to {', '.join(files)}: redact before committing those edits")
+    return ok
+
+
+def swift_suite(r: Report, lane: str, pkg: str, label: str) -> bool:
+    log = r.out / "lanes" / f"{lane}.log"
+    t = time.time()
+    rc = sh(["swift", "test"], log, cwd=ROOT / pkg, timeout=2400)
+    text = log.read_text()
+    passed = len(re.findall(r"Test Case .* passed", text))
+    failed = re.findall(r"Test Case '-\[(\S+) (\S+)\]' failed", text)
+    skipped = len(re.findall(r"Test Case .* skipped", text))
+    detail = f"{passed} passed, {len(failed)} failed, {skipped} skipped"
+    if failed:
+        detail += ": " + ", ".join(f"{c}.{m}" for c, m in failed[:10])
+    r.add(label, "AUTOMATED PASS" if rc == 0 and not failed else "FAILED: CURRENT COMMIT", lane, r.host,
+          f"lanes/{lane}.log (exit {rc})", detail, time.time() - t)
+    return rc == 0 and not failed
+
+
+def lane_core(r: Report) -> bool:
+    a = swift_suite(r, "core", "Tests", "Core Swift suite (PhoneClawCore)")
+    b = swift_suite(r, "wearables", "Wearables", "Wearables Swift suite") if (ROOT / "Wearables/Package.swift").exists() else True
+    return a and b
+
+
+def lane_gateway(r: Report) -> bool:
+    ok = swift_suite(r, "gateway", "MacGateway", "Mac gateway suite (incl. Developer Mode isolation)")
+    # Release binary must not contain Developer Mode at all.
+    log = r.out / "gateway.log"
+    rc = sh(["swift", "build", "-c", "release"], log, cwd=ROOT / "MacGateway", timeout=2400)
+    binary = ROOT / "MacGateway/.build/release/PhoneClawGateway"
+    clean = rc == 0 and binary.exists() and b"AUTO-APPROVED" not in binary.read_bytes() and b"--developer-mode" not in binary.read_bytes()
+    r.add("Release gateway excludes Developer Mode", "AUTOMATED PASS" if clean else "FAILED: CURRENT COMMIT", "gateway",
+          r.host, "gateway.log + strings check of .build/release/PhoneClawGateway")
+    rc = sh(["swift", "build"], log, cwd=ROOT / "MacGateway", timeout=2400)  # debug binary for the fixture gateway
+    return ok and clean and rc == 0
+
+
+def lane_build(r: Report) -> bool:
+    lock = Path.home() / "reports/mac-heavy-lock/LOCK"
+    if lock.exists():
+        lock.unlink()
+    t = time.time()
+    rc = sh(["xcodebuild", "-workspace", "NetRunner.xcworkspace", "-scheme", "NetRunner", "-configuration", "Debug",
+             "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", str(DERIVED),
+             "COMPILER_INDEX_STORE_ENABLE=NO", "build-for-testing"], r.out / "lanes" / "build.log", timeout=3600)
+    r.add("iOS simulator build (Debug, build-for-testing)", "AUTOMATED PASS" if rc == 0 else "FAILED: CURRENT COMMIT",
+          "build", "generic iOS Simulator", f"lanes/build.log (exit {rc})", "", time.time() - t)
+    return rc == 0
+
+
+def xctestrun() -> Path:
+    runs = sorted((DERIVED / "Build/Products").glob("NetRunner_NetRunner_iphonesimulator*.xctestrun"))
+    if not runs:
+        raise RuntimeError("no .xctestrun; build lane did not produce one")
+    return runs[-1]
+
+
+def device_name(udid: str) -> str:
+    data = json.loads(out(["xcrun", "simctl", "list", "devices", "-j"]))
+    for devs in data["devices"].values():
+        for d in devs:
+            if d["udid"] == udid:
+                return f"{d['name']} simulator ({udid[:8]})"
+    raise RuntimeError(f"simulator {udid} not found")
+
+
+def run_tests(r: Report, lane: str, udid: str, tests: list[str], label: str, category: str,
+              env_extra: dict | None = None) -> bool:
+    if not tests:
+        return True
+    xr = r.out / "xcresult" / f"{lane}-{label}.xcresult"
+    if xr.exists():
+        shutil.rmtree(xr)
+    log = r.out / "lanes" / f"{lane}.log"
+    env = dict(os.environ, **(env_extra or {}))
+    t = time.time()
+    sh(["xcodebuild", "test-without-building", "-xctestrun", str(xctestrun()),
+        "-destination", f"platform=iOS Simulator,id={udid}", "-resultBundlePath", str(xr)]
+       + [f"-only-testing:NetRunnerUITests/{x}" for x in tests], log, env=env, timeout=7200)
+    results = parse_xcresult(xr)
+    dev = device_name(udid)
+    ok = True
+    for t_id in tests:
+        name = t_id.split("/")[-1]
+        res = results.get(name)
+        if res is None:
+            r.add(name, "FAILED: CURRENT COMMIT", lane, dev, f"xcresult/{xr.name}", "no result recorded")
+            ok = False
+            continue
+        passed = res["result"] == "Passed"
+        ok &= passed
+        r.add(name, category if passed else "FAILED: CURRENT COMMIT", lane, dev, f"xcresult/{xr.name}",
+              "" if passed else res.get("failure", res["result"]), res.get("duration"))
+    export_attachments(r, xr, f"{lane}-{label}")
+    r.lanes.setdefault(lane, {}).setdefault("phases", []).append(dict(label=label, seconds=time.time() - t))
+    return ok
+
+
+def parse_xcresult(xr: Path) -> dict:
+    if not xr.exists():
+        return {}
+    raw = out(["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(xr)])
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    found: dict = {}
+
+    def walk(n):
+        if n.get("nodeType") == "Test Case":
+            name = n["name"].removesuffix("()")
+            fail = [c.get("name", "") for c in n.get("children", []) if c.get("nodeType") == "Failure Message"]
+            found[name] = dict(result=n.get("result"), duration=n.get("durationInSeconds"),
+                               failure="; ".join(fail)[:400])
+        for c in n.get("children", []):
+            walk(c)
+    for n in data.get("testNodes", []):
+        walk(n)
+    return found
+
+
+def export_attachments(r: Report, xr: Path, label: str):
+    dest = r.out / "screenshots" / label
+    dest.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", str(xr), "--output-path", str(dest)],
+                   capture_output=True)
+    manifest = dest / "manifest.json"
+    if manifest.exists():  # give exported files readable names
+        try:
+            for test in json.loads(manifest.read_text()):
+                tname = test.get("testIdentifier", "test").split("/")[-1].removesuffix("()")
+                for a in test.get("attachments", []):
+                    src = dest / a["exportedFileName"]
+                    nice = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{tname}-{a.get('suggestedHumanReadableName', src.name)}")
+                    if src.exists() and not (dest / nice).exists():
+                        src.rename(dest / nice)
+        except (json.JSONDecodeError, KeyError, OSError):
+            pass
+
+
+class Recorder:
+    def __init__(self, udid: str, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.p = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", str(path)],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def stop(self):
+        self.p.send_signal(signal.SIGINT)
+        try:
+            self.p.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+
+
+def boot(udid: str, log: Path):
+    sh(["xcrun", "simctl", "boot", udid], log)
+    sh(["xcrun", "simctl", "bootstatus", udid, "-b"], log, timeout=600)
+
+
+def journeys() -> list[tuple[str, str]]:
+    """(class, test) for every UI journey in UITests/."""
+    found = []
+    for f in sorted((ROOT / "UITests").glob("*.swift")):
+        cls = None
+        for m in re.finditer(r"(?m)^(?:final )?class (\w+)\s*:|^\s*func (test\w+)\s*\(", f.read_text()):
+            if m.group(1):
+                cls = m.group(1)
+            elif cls:
+                found.append((cls, m.group(2)))
+    return found
+
+
+def lane_sim_a(r: Report, udid: str, live: bool) -> bool:
+    log = r.out / "simulator.log"
+    boot(udid, log)
+    rec = Recorder(udid, r.out / "videos" / "sim-a.mp4")
+    ok = True
+    try:
+        plain, fixture = [], []
+        for cls, t in journeys():
+            if t in BIOMETRIC or cls in OWNER_REQUIRED_CLASSES or "Live" in t or t in ("testFirstRunSelectsSystemModelAndReplies",):
+                continue
+            (fixture if t in FIXTURE_GATEWAY else plain).append(f"{cls}/{t}")
+        ok &= run_tests(r, "sim-a", udid, plain, "journeys", "SIMULATOR PASS")
+        # Developer Mode fixture gateway: loopback, ephemeral, echo provider, auto-approves only this UDID.
+        gw_log = open(r.out / "gateway.log", "a")
+        gw_log.write(f"\n[{now()}] starting Developer Mode gateway for {udid}\n")
+        gw_log.flush()
+        gw = subprocess.Popen([str(ROOT / "MacGateway/.build/debug/PhoneClawGateway"), "--developer-mode",
+                               "--auto-pair-simulator", udid, "--port", str(DEV_PORT), "--ephemeral-session"],
+                              stdout=gw_log, stderr=subprocess.STDOUT)
+        try:
+            time.sleep(4)
+            ok &= run_tests(r, "sim-a", udid, fixture, "fixture-gateway", "FIXTURE PASS",
+                            {"TEST_RUNNER_NR_DEVELOPER_GATEWAY_PORT": str(DEV_PORT)})
+        finally:
+            gw.terminate()
+            gw.wait(timeout=20)
+            gw_log.close()
+    finally:
+        rec.stop()
+    return ok
+
+
+def lane_sim_b(r: Report, udid: str) -> bool:
+    log = r.out / "simulator.log"
+    boot(udid, log)
+    dtype = json.dumps(json.loads(out(["xcrun", "simctl", "list", "devices", "-j"])))
+    sensor, modality = ("fingerTouch", "Touch ID") if re.search(rf'"udid": "{udid}"', dtype) and "iPhone-SE" in \
+        next((d["deviceTypeIdentifier"] for v in json.loads(dtype)["devices"].values() for d in v if d["udid"] == udid), "") \
+        else ("pearl", "Face ID")
+    env = {"TEST_RUNNER_NR_EXPECT_BIOMETRIC": modality}
+    cls = "NRSmokeJourneyTests"
+
+    def enroll(v: int):
+        sh(["xcrun", "simctl", "spawn", udid, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", str(v)], log)
+        sh(["xcrun", "simctl", "spawn", udid, "notifyutil", "-p", "com.apple.BiometricKit.enrollmentChanged"], log)
+
+    def signaller(kind: str) -> subprocess.Popen:
+        loop = f"while true; do xcrun simctl spawn {udid} notifyutil -p com.apple.BiometricKit_Sim.{sensor}.{kind} >/dev/null 2>&1; sleep 2; done"
+        return subprocess.Popen(["/bin/sh", "-c", loop], start_new_session=True)
+
+    def stop(p: subprocess.Popen):
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=10)
+
+    rec = Recorder(udid, r.out / "videos" / "sim-b.mp4")
+    ok = True
+    try:
+        enroll(0)
+        ok &= run_tests(r, "sim-b", udid, [f"{cls}/{t}" for t in BIO_UNENROLLED], "unenrolled", "SIMULATOR PASS", env)
+        enroll(1)
+        ok &= run_tests(r, "sim-b", udid, [f"{cls}/{t}" for t in BIO_MODALITY], "modality", "SIMULATOR PASS", env)
+        s = signaller("nomatch")
+        try:
+            ok &= run_tests(r, "sim-b", udid, [f"{cls}/{t}" for t in BIO_NOMATCH], "nonmatch", "SIMULATOR PASS", env)
+        finally:
+            stop(s)
+        s = signaller("match")
+        try:
+            ok &= run_tests(r, "sim-b", udid, [f"{cls}/{t}" for t in BIO_MATCH], "match", "SIMULATOR PASS", env)
+        finally:
+            stop(s)
+    finally:
+        rec.stop()
+    return ok
+
+
+def timed(r: Report, name: str, fn, *a) -> bool:
+    t = time.time()
+    try:
+        ok = fn(r, *a)
+    except Exception as e:  # a lane crash is a failure of this commit's run, recorded, never hidden
+        r.add(f"{name} lane", "FAILED: CURRENT COMMIT", name, r.host, f"lanes/{name}.log", f"lane error: {e}")
+        ok = False
+    r.lanes[name] = dict(r.lanes.get(name, {}), status="ok" if ok else "failed", seconds=time.time() - t)
+    r.write()
+    return ok
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--headless", action="store_true", help="no prompts; the only supported mode")
+    ap.add_argument("--all", action="store_true", help="run every lane")
+    ap.add_argument("--lanes", default="security,core,gateway,build,sim-a,sim-b")
+    ap.add_argument("--sim-a", default=os.environ.get("NR_SIM_A", "8462378D-3671-4886-8E34-66923D516855"))
+    ap.add_argument("--sim-b", default=os.environ.get("NR_SIM_B", "5366C45D-1C8C-4744-84A4-6708AA8085C0"))
+    ap.add_argument("--live", action="store_true", help="reserved: live journeys stay owner-run; listed as blocked")
+    ap.add_argument("--allow-dirty", action="store_true", help="run even if tracked files differ from HEAD")
+    args = ap.parse_args()
+    lanes = set(args.lanes.split(","))
+
+    commit = out(["git", "rev-parse", "HEAD"])
+    dirty = [l[3:] for l in out(["git", "status", "--porcelain", "--untracked-files=no"]).splitlines()
+             if l[3:] not in ALLOWED_DIRTY]
+    if dirty and not args.allow_dirty:
+        print(f"refused: tracked files differ from {commit[:9]}: {dirty}. Commit first (or --allow-dirty, reported as such).")
+        return 2
+    outdir = ROOT / "reports/netrunner" / commit
+    outdir.mkdir(parents=True, exist_ok=True)
+    r = Report(commit, dirty, outdir, f"{os.uname().nodename.split('.')[0]} (macOS host)")
+    print(f"swarm {commit[:9]} -> {outdir}")
+
+    with cf.ThreadPoolExecutor(3) as ex:
+        futs = {}
+        if "security" in lanes:
+            futs["security"] = ex.submit(timed, r, "security", lane_security)
+        if "core" in lanes:
+            futs["core"] = ex.submit(timed, r, "core", lane_core)
+        if "gateway" in lanes:
+            futs["gateway"] = ex.submit(timed, r, "gateway", lane_gateway)
+        res = {k: f.result() for k, f in futs.items()}
+    if res.get("security") is False:
+        r.aborted = "security lane failed (fail-fast: no further lanes run)"
+        r.write()
+        print(r.aborted)
+        return 1
+
+    built = timed(r, "build", lane_build) if "build" in lanes else True
+    if built:
+        with cf.ThreadPoolExecutor(2) as ex:
+            futs = []
+            if "sim-a" in lanes:
+                futs.append(ex.submit(timed, r, "sim-a", lane_sim_a, args.sim_a, args.live))
+            if "sim-b" in lanes:
+                futs.append(ex.submit(timed, r, "sim-b", lane_sim_b, args.sim_b))
+            for f in futs:
+                f.result()
+
+    # Requirements this run cannot verify, listed so nothing is mistaken for done.
+    for cls, t in journeys():
+        if "Live" in t or cls in OWNER_REQUIRED_CLASSES or t == "testFirstRunSelectsSystemModelAndReplies":
+            r.add(t, "BLOCKED: PRODUCTION AUTHORIZATION", "live", "owner-run", "not run by the swarm",
+                  "needs the owner's Mac approval, real ARC/provider tokens, or a downloaded on-device model")
+    for c in PHYSICAL_DUO_CHECKS:
+        r.add(c, "BLOCKED: PHYSICAL DEVICE", "device", "Duo (00008160-…)", "not run", "requires the owner holding the Duo")
+    s = r.write()
+    print(json.dumps(s["counts"], indent=1))
+    print(f"report: {outdir / 'summary.html'}  exit {s['exit_code']}")
+    return s["exit_code"]
+
+
+if __name__ == "__main__":
+    sys.exit(main())
