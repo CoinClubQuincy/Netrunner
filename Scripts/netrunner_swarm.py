@@ -3,22 +3,33 @@
 
 Runs every automated lane against the exact HEAD commit and writes one report:
   reports/netrunner/<commit>/{summary.json, summary.html, test-results.log, security-scan.log,
-                              gateway.log, simulator.log, lanes/*.log, xcresult/, screenshots/, videos/}
+                              gateway.log, simulator.log, lanes/*.log, xcresult/, screenshots/, videos/,
+                              acceptance-ledger.json, mcp-coordination.json, netrunner-simulator.json}
+
+acceptance-ledger.json sets the owner's completion criteria for Stella against this commit's own
+results: PASS, FAILED or INCOMPLETE per criterion, with the checks behind each and what no
+unattended run can show. Lanes run in separate invocations at the same clean commit are combined
+into the one summary; every row keeps its own time and the summary lists each invocation.
 
 Lanes (bounded parallelism; an 8 GB Mac):
   phase 1 (parallel)  security, core, gateway       security failure aborts the run (fail-fast)
   phase 2 (alone)     build                         iOS simulator build-for-testing
   phase 3 (serial)    sim-a (Face ID simulator):    UI journeys + Developer Mode fixture gateway
                       sim-b (Touch ID simulator):   host-driven biometric match/nonmatch journeys
+                      (--sim-b may name the sim-a simulator: the lane then uses its Face ID sensor
+                      in the same boot)
 
 Result categories (never inferred from a push, assignment or earlier run):
   AUTOMATED PASS, SIMULATOR PASS, FIXTURE PASS, LIVE GATEWAY PASS,
+  (FIXTURE: the journey launches with injected state, a stand-in endpoint or a simulated
+  approval, read from its own source; SIMULATOR: the app's real path on a simulator)
   BLOCKED: PHYSICAL DEVICE, BLOCKED: PRODUCTION AUTHORIZATION, BLOCKED: OWNER DECISION,
   FAILED: CURRENT COMMIT, NOT RUN: HOST NOT READY (a simulator never settled; says nothing
   about the commit, and nothing in that lane was verified)
 
 Simulators: each simulator lane boots its simulator once, waits until iOS's own start-up work
-has finished (two quiet CPU samples in a row; NR_SIM_QUIET_CAP seconds at most), then runs all
+has finished (three quiet samples in a row of simulator CPU and of the Mac's own load, none in
+the first two minutes after a boot; NR_SIM_QUIET_CAP seconds at most), then runs all
 of its journeys in that one boot. A simulator that has never finished NetRunner's first run is
 taken through it first, on its own on-device model. Every unattended journey is pinned to that
 on-device model for its launch, so none can send a question to an account. Each xcodebuild run
@@ -93,11 +104,25 @@ LIVE_MODEL = {"testFirstRunSelectsSystemModelAndReplies", "testGoldenSubset", "t
 FIRST_RUN = "NRSmokeJourneyTests/testFirstRunSelectsSystemModelAndReplies"
 # Ring journeys that hold a state with the Debug-simulator fixture (-NRRingDemo).
 RING_FIXTURE = "testRingShows"
+# Launch arguments that put injected state, a stand-in endpoint or a simulated approval in place
+# of the real thing. A journey that passes one of them is FIXTURE evidence, never SIMULATOR.
+FIXTURE_MARK = re.compile(r'"-NR\w*Fixture\w*"|"-NRRingDemo"|"-NRDeveloperGateway"|"-NRTestBiometricConfirm"'
+                          r"|DEVELOPER_VALIDATION_MODE")
+# Result-row lanes each lane of this script writes (the core lane reports three suites).
+ROW_LANES = {"core": {"core", "continuity", "wearables"}}
+ALL_LANES = ["security", "core", "gateway", "release", "build", "sim-a", "sim-b"]
 # A booted simulator is ready when all simulator processes together use less than this (percent
 # of one core) in two samples in a row; it is given this long to get there.
 SIM_QUIET_CPU = int(os.environ.get("NR_SIM_QUIET_CPU", "100"))
 SIM_QUIET_STEP = int(os.environ.get("NR_SIM_QUIET_STEP", "30"))
 SIM_QUIET_CAP = int(os.environ.get("NR_SIM_QUIET_CAP", "2700"))
+SIM_QUIET_LOAD = int(os.environ.get("NR_SIM_QUIET_LOAD", "25"))
+# Free disk a simulator lane needs before it starts. A boot's start-up work makes an 8 GB Mac
+# swap: free disk fell 2.3 GB for ten minutes on 2026-12-22 10:00 and came back by itself. A lane
+# also writes about 2 GB (video, result bundles). The default leaves 10 GB clear for the rest of
+# the Mac. With less, no simulator is booted and the lane is NOT RUN: HOST NOT READY.
+SIM_MIN_FREE_MB = int(os.environ.get("NR_SIM_MIN_FREE_MB", "15000"))
+SIM_BOOT_SWAP_MB = 2500
 
 
 def now() -> str:
@@ -133,6 +158,32 @@ class Report:
         self.rows: list[dict] = []
         self.lanes: dict[str, dict] = {}
         self.aborted: str | None = None
+        self.asked: list[str] = []
+        self.earlier: list[dict] = []
+
+    def carry_over(self, lanes: set[str]) -> list[str]:
+        """Keep what an earlier run of this exact commit found in the lanes this run does not repeat.
+
+        Only when both trees matched the commit. Each kept row keeps its own timestamp, and the
+        summary lists every invocation, so one commit has one summary however its lanes were run.
+        """
+        self.asked = sorted(lanes)
+        prior = self.out / "summary.json"
+        if self.dirty or not prior.exists():
+            return []
+        try:
+            old = json.loads(prior.read_text())
+        except ValueError:
+            return []
+        if old.get("commit") != self.commit or not old.get("tree_matches_commit"):
+            return []
+        again = {"live", "device"}.union(*(ROW_LANES.get(x, {x}) for x in lanes))
+        kept = [row for row in old.get("results", []) if row.get("lane") not in again]
+        self.rows.extend(kept)
+        self.lanes.update({k: v for k, v in old.get("lanes", {}).items() if k not in lanes})
+        self.earlier = old.get("invocations") or [dict(started=old.get("started"), finished=old.get("finished"),
+                                                       lanes=sorted(old.get("lanes", {})))]
+        return sorted({row["lane"] for row in kept})
 
     def add(self, requirement: str, category: str, lane: str, device: str, evidence: str, detail: str = "",
             duration: float | None = None):
@@ -151,6 +202,7 @@ class Report:
         summary = dict(commit=self.commit, tree_matches_commit=not self.dirty, dirty_files=self.dirty,
                        host=self.host, started=self.started, finished=now(), aborted=self.aborted,
                        exit_code=1 if (self.failed() or self.dirty) else 0, counts=counts,
+                       invocations=self.earlier + [dict(started=self.started, finished=now(), lanes=self.asked)],
                        lanes=self.lanes, results=self.rows)
         (self.out / "summary.json").write_text(json.dumps(summary, indent=2))
         (self.out / "test-results.log").write_text("\n".join(
@@ -398,8 +450,14 @@ def run_tests(r: Report, lane: str, udid: str, tests: list[str], label: str, cat
             continue
         passed = res["result"] == "Passed"
         ok &= passed
-        r.add(name, category if passed else "FAILED: CURRENT COMMIT", lane, dev, f"xcresult/{xr.name}",
-              "" if passed else res.get("failure", res["result"]), res.get("duration"))
+        fixture = fixture_arguments().get(name)
+        if not passed:
+            r.add(name, "FAILED: CURRENT COMMIT", lane, dev, f"xcresult/{xr.name}", res.get("failure", res["result"]),
+                  res.get("duration"))
+        elif fixture:
+            r.add(name, "FIXTURE PASS", lane, dev, f"xcresult/{xr.name}", "fixture: " + ", ".join(fixture), res.get("duration"))
+        else:
+            r.add(name, category, lane, dev, f"xcresult/{xr.name}", "", res.get("duration"))
     export_attachments(r, xr, f"{lane}-{label}")
     r.lanes.setdefault(lane, {}).setdefault("phases", []).append(dict(label=label, seconds=time.time() - t))
     return ok
@@ -521,24 +579,36 @@ def boot(udid: str, log: Path):
     # (`simctl boot` exits 0 for one that is already booted, so its exit code cannot tell; on
     # 2026-12-22 that shut down another session's quiet simulator at the end of a run.)
     booted = any(d.get("state") == "Booted" for v in devices for d in v if d["udid"] == udid)
+    free, need = shutil.disk_usage(Path.home()).free // (1 << 20), SIM_MIN_FREE_MB - (SIM_BOOT_SWAP_MB if booted else 0)
+    if free < need:
+        raise HostNotReady(f"{free} MB of disk is free and this lane needs {need} MB "
+                           f"({'the simulator is already booted' if booted else 'start-up swap, then'} "
+                           "about 2 GB of results, with 10 GB left clear); no simulator was started")
     if not booted and sh(["xcrun", "simctl", "boot", udid], log) == 0:
         BOOTED_HERE.add(udid)
     sh(["xcrun", "simctl", "bootstatus", udid, "-b"], log, timeout=600)
-    wait_quiet(log, "after boot")
+    wait_quiet(log, "after boot", settle=120 if udid in BOOTED_HERE else 0)
 
 
-def wait_quiet(log: Path, what: str):
-    """Two quiet samples in a row, or HostNotReady once SIM_QUIET_CAP has passed."""
+def wait_quiet(log: Path, what: str, settle: int = 0):
+    """Three quiet samples in a row, or HostNotReady once SIM_QUIET_CAP has passed.
+
+    Quiet means the simulator's processes AND the Mac itself: for the first minute after a boot
+    the simulator's CPU reads low while the Mac's load is over 100 (2026-12-22 09:58: 37% at
+    31 s, 585% a minute later). `settle` seconds must pass before a sample can count.
+    """
     start, quiet = time.time(), 0
     while True:
-        cpu, waited = sim_cpu(), int(time.time() - start)
+        cpu, load, waited = sim_cpu(), os.getloadavg()[0], int(time.time() - start)
         with open(log, "a") as f:
-            f.write(f"[{now()}] simulator cpu {cpu:.0f}% {waited}s {what} (quiet is under {SIM_QUIET_CPU}%)\n")
-        quiet = quiet + 1 if cpu < SIM_QUIET_CPU else 0
-        if quiet >= 2:
+            f.write(f"[{now()}] simulator cpu {cpu:.0f}% load {load:.0f} {waited}s {what} "
+                    f"(quiet is under {SIM_QUIET_CPU}% and load {SIM_QUIET_LOAD})\n")
+        quiet = quiet + 1 if cpu < SIM_QUIET_CPU and load < SIM_QUIET_LOAD and waited >= settle else 0
+        if quiet >= 3:
             return
         if waited >= SIM_QUIET_CAP:
-            raise HostNotReady(f"the simulator was still busy ({cpu:.0f}% CPU) {waited}s {what}; no journey was started")
+            raise HostNotReady(f"the simulator was still busy ({cpu:.0f}% CPU, load {load:.0f}) {waited}s {what}; "
+                               "no journey was started")
         time.sleep(SIM_QUIET_STEP)
 
 
@@ -574,6 +644,41 @@ def journeys() -> list[tuple[str, str]]:
             elif cls:
                 found.append((cls, m.group(2)))
     return found
+
+
+def fixture_arguments() -> dict[str, list[str]]:
+    """Journey -> the fixture arguments it launches with, its own or those of a helper it calls.
+
+    Read from the journeys' source with comments left out. A function nested in a journey counts
+    as part of that journey.
+    """
+    global _FIXTURES
+    if _FIXTURES is None:
+        _FIXTURES = {}
+        for f in sorted((ROOT / "UITests").glob("*.swift")):
+            text = "\n".join(line for line in f.read_text().splitlines() if not line.lstrip().startswith("//"))
+            funcs = [(len(m.group(1).expandtabs(4)), m.group(2), m.start(), m.end()) for m in re.finditer(
+                r"(?m)^([ \t]*)(?:(?:private|fileprivate|static|@MainActor)\s+)*func (\w+)\s*[(<]", text)]
+            if not funcs:
+                continue
+            level = min(indent for indent, *_ in funcs)
+            members = [x for x in funcs if x[0] == level]
+            body = {name: text[end:(members[i + 1][2] if i + 1 < len(members) else len(text))]
+                    for i, (_, name, _, end) in enumerate(members)}
+            own = {name: {m.strip('"') for m in FIXTURE_MARK.findall(b)} for name, b in body.items()}
+            for name, b in body.items():
+                if not name.startswith("test"):
+                    continue
+                marks = set(own[name])
+                for helper, hm in own.items():
+                    if hm and not helper.startswith("test") and re.search(rf"\b{helper}\(", b):
+                        marks |= hm
+                if marks:
+                    _FIXTURES[name] = sorted(marks)
+    return _FIXTURES
+
+
+_FIXTURES: dict[str, list[str]] | None = None
 
 
 def lane_sim_a(r: Report, udid: str, live: bool) -> bool:
@@ -691,6 +796,151 @@ def run_under_host_lock(lanes: set[str], argv: list[str]) -> int | None:
     return rc
 
 
+# The owner's completion criteria for Stella, each with the checks of a run that bear on it:
+# ("bench", category) = every StellaContextBench scenario of that category, ("row", name) = one
+# result row, ("lanes", None) = every lane of this script ran. `owed` names what no unattended
+# run can show (owner-run live journeys, the physical Duo, work that waits on an owner decision).
+ACCEPTANCE = [
+    ("coordination", "Connects the planning system, Intelligence Object, supervisor and execution agents",
+     [("bench", "mcp coordination"), ("bench", "mcp recovery"), ("bench", "entity relationships / causality"),
+      ("row", "testConnectedSystemsCoordinate"), ("row", "testConnectedSystemsFromConversation"),
+      ("row", "testAIPGovernedDelegation")],
+     ["testConfigureArcExecutionLive", "testArcExecutionApprovedLive",
+      "One live run in which Stella coordinates real endpoints from one conversation (no Gateway or ARC MCP "
+      "surface exists; both wait on owner decisions)"],
+     "The connected systems here are in-process stand-ins for ARC, Claude and ChatGPT."),
+    ("io-routing", "Local and remote Intelligence Object routing works",
+     [("bench", "intelligence source routing"), ("row", "testIntelligenceObjectRoundTrip"),
+      ("row", "testMultipleIntelligenceObjects")],
+     ["testStellaIntelligenceObjectsViaMacLive", "testStellaIntelligenceRetrievalStaysLocalViaMacLive"],
+     "The remote source is a stand-in inside the benchmark; no remote endpoint is deployed."),
+    ("restarts", "Continuity survives app, gateway and agent restarts",
+     [("bench", "cross-session recall"), ("bench", "agent restart"), ("bench", "interruption and resume"),
+      ("row", "testAskAfterRelaunch"), ("row", "testStellaStatePersistsAcrossSessions"),
+      ("row", "testAutonomyLedgerRecovery"), ("row", "testOperationalIntelligence")],
+     ["testStellaRepliesViaPairedMacRelaunchLive", "testStellaRecoversAfterRouteOutageViaMacLive",
+      "testStellaContinuityOnMacBrainLive", "Duo: recovery after app restart / network loss"],
+     "A gateway restart with a paired phone is an owner-run live journey."),
+    ("state-vs-history", "Distinguishes history from current state",
+     [("bench", "state vs history"), ("bench", "long-term continuity"), ("bench", "stale evidence")], [], ""),
+    ("isolation", "Context stays isolated by project and authority",
+     [("bench", "project isolation"), ("bench", "authority boundaries"), ("bench", "mcp profiles"),
+      ("row", "testMultipleIntelligenceObjects")], [], ""),
+    ("contradictions", "Contradictions are detected and surfaced",
+     [("bench", "contradiction detection"), ("bench", "cross-system reconciliation"), ("bench", "mcp contradiction"),
+      ("row", "testEpistemicDiscipline")], [], ""),
+    ("labels", "Stale or unsupported claims are labelled",
+     [("bench", "stale evidence"), ("bench", "uncertainty"), ("bench", "outcome reconciliation"),
+      ("row", "testEpistemicDiscipline"), ("row", "testStellaStatePersistsAcrossSessions")], [], ""),
+    ("intent", "Intent, plans, blockers and acceptance criteria persist",
+     [("bench", "intent tracking"), ("bench", "long-term continuity"), ("bench", "interruption and resume"),
+      ("bench", "proactive warnings"), ("row", "testStellaStatePersistsAcrossSessions")], [], ""),
+    ("clarifying", "Asks a clarifying question instead of acting on an ambiguous request",
+     [("bench", "clarifying questions")], [], ""),
+    ("handoffs", "Handoffs carry the right context and restrictions",
+     [("bench", "correct handoff"), ("row", "testAgentDelegationLifecycle"), ("row", "testAIPGovernedDelegation"),
+      ("row", "testAuthenticationHandoff"), ("row", "testAuthenticationHandoffResume"),
+      ("row", "testAuthenticationHandoffDecline")],
+     ["testArcExecutionDeclinedLive", "testArcExecutionApprovedLive"], ""),
+    ("receipts", "Results return with receipts and are reconciled",
+     [("bench", "outcome reconciliation"), ("bench", "agent restart"), ("row", "testAgentDelegationLifecycle"),
+      ("row", "testOperationalIntelligence"), ("row", "testConnectedSystemsCoordinate")], [], ""),
+    ("one-stella", "Base, Commentary and Agent Stella share the same state",
+     [("row", "testCommentaryStellaConversation"), ("row", "testAgentStellaBadge")], [],
+     "Speech comes from a recorded phrase and the background work is injected."),
+    ("voice", "Voice supports natural streaming, cancellation, interruption and continuity",
+     [("row", "testVoiceBenchmark"), ("row", "testStellaVoiceSession"), ("row", "testCommentaryStellaConversation"),
+      ("row", "testEntersStellaVoiceInterface"), ("row", "testRingFollowsARealTurn")],
+     ["Duo: spoken input reaches Stella", "Duo: Stella's spoken reply is audible"],
+     "Simulator speech path with the system voice."),
+    ("authority", "Does not originate unsupported authority or intelligence",
+     [("bench", "authority boundaries"), ("bench", "mcp authority"), ("bench", "uncertainty"),
+      ("row", "testEpistemicDiscipline"), ("row", "testConnectedSystemsFromConversation"),
+      ("row", "testIMLGovernedExecution"), ("row", "testAttentionInterpretation")], [], ""),
+    ("unattended", "Developer Mode runs the complete software suite unattended",
+     [("lanes", None), ("row", "testDeveloperModeConnectsUnattended"),
+      ("row", "Mac gateway suite (incl. Developer Mode isolation)")], [], ""),
+    ("no-bypass", "No test bypass can authorize real production actions",
+     [("row", "Release app excludes test hooks and Developer Mode"), ("row", "Release gateway excludes Developer Mode"),
+      ("row", "Mac gateway suite (incl. Developer Mode isolation)"),
+      ("row", "testAuthenticationHandoffExpiredNeverResumes"), ("row", "testControlAndCommandPolicy"),
+      ("row", "testAutomationsActionGate")]
+     + [("row", t) for t in BIO_UNENROLLED + BIO_NOMATCH + BIO_MATCH],
+     ["Duo: rejected fingerprint keeps NetRunner locked", "Duo: accepted fingerprint unlocks and approves",
+      "Duo: ARC execution approved with the physical fingerprint"],
+     "The biometric journeys use the simulated sensor of the simulator named in their rows."),
+    ("one-commit", "All current results are tied to one verified commit", [("commit", None)], [], ""),
+]
+
+
+def write_acceptance(r: Report) -> dict:
+    """acceptance-ledger.json: each completion criterion against this commit's own results, nothing else."""
+    bench: dict[str, list[dict]] = {}
+    bp = r.out / "stella-context-bench.json"
+    if bp.exists():
+        try:
+            b = json.loads(bp.read_text())
+            if b.get("commit") == r.commit:
+                for x in b.get("results", []):
+                    bench.setdefault(x["category"], []).append(x)
+        except ValueError:
+            pass
+    rows = {row["requirement"]: row for row in r.rows}
+    have = {row["lane"] for row in r.rows if not row["category"].startswith(("BLOCKED", "NOT RUN"))}
+    criteria = []
+    for cid, text, checks, owed, limit in ACCEPTANCE:
+        items = []
+        for kind, key in checks:
+            if kind == "bench":
+                sc = bench.get(key, [])
+                items.append(dict(check=f"benchmark: {key}", evidence="stella-context-bench.json", scenarios=len(sc),
+                                  result="NOT RUN" if not sc else "AUTOMATED PASS" if all(x.get("pass") for x in sc)
+                                  else "FAILED: CURRENT COMMIT"))
+            elif kind == "lanes":
+                missing = [x for x in ALL_LANES if not (ROW_LANES.get(x, {x}) & have)]
+                items.append(dict(check="every lane ran", evidence="summary.json",
+                                  result="AUTOMATED PASS" if not missing else "NOT RUN: " + ", ".join(missing)))
+            elif kind == "commit":
+                same = bool(r.rows) and not r.dirty and all(row.get("commit") == r.commit for row in r.rows)
+                items.append(dict(check="tree matches the commit and every row carries it", evidence="summary.json",
+                                  result="AUTOMATED PASS" if same else "FAILED: CURRENT COMMIT"))
+            else:
+                row = rows.get(key)
+                items.append(dict(check=key, evidence=row["evidence"] if row else "",
+                                  result=row["category"] if row else "NOT RUN"))
+        res = [i["result"] for i in items]
+        status = ("FAILED" if any(x.startswith("FAILED") for x in res)
+                  else "PASS" if all(x.endswith("PASS") for x in res) else "INCOMPLETE")
+        criteria.append(dict(id=cid, criterion=text, status=status,
+                             evidence_classes=sorted({x.split(" ")[0] for x in res if x.endswith("PASS")}),
+                             checks=items, limits=limit,
+                             not_shown_by_this_run=[dict(item=o, state=rows[o]["category"] if o in rows else "NOT BUILT OR NOT RUN")
+                                                    for o in owed]))
+    # A failure anywhere in the run keeps the whole thing open, whichever criterion it sits under.
+    stray = [row["requirement"] for row in r.rows if row["category"].startswith(("FAILED", "NOT RUN"))]
+    open_ = [c["id"] for c in criteria if c["status"] != "PASS"]
+    ledger = dict(commit=r.commit, tree_matches_commit=not r.dirty, written=now(),
+                  basis="Only this commit's results in this directory. Owner-run live journeys and the physical Duo "
+                        "are listed per criterion and never counted as passed here.",
+                  criteria_total=len(criteria), passed=len(criteria) - len(open_), open=open_,
+                  failed_or_not_run_rows=stray, software_complete=not open_ and not stray and not r.aborted,
+                  criteria=criteria)
+    (r.out / "acceptance-ledger.json").write_text(json.dumps(ledger, indent=2))
+    mcp = [x for k, v in bench.items() if k.startswith("mcp ") for x in v]
+    (r.out / "mcp-coordination.json").write_text(json.dumps(dict(
+        commit=r.commit, evidence_class="FIXTURE",
+        note="Every endpoint is an in-process stand-in for ARC, Claude or ChatGPT. No real endpoint was called.",
+        scenarios=mcp, passed=sum(1 for x in mcp if x.get("pass")), total=len(mcp),
+        journeys=[rows[t] for t in ("testConnectedSystemsCoordinate", "testConnectedSystemsFromConversation") if t in rows]),
+        indent=2))
+    sim = [row for row in r.rows if row["lane"] in ("sim-a", "sim-b")]
+    counts: dict[str, int] = {}
+    for row in sim:
+        counts[row["category"]] = counts.get(row["category"], 0) + 1
+    (r.out / "netrunner-simulator.json").write_text(json.dumps(dict(commit=r.commit, counts=counts, results=sim), indent=2))
+    return ledger
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--headless", action="store_true", help="no prompts; the only supported mode")
@@ -719,6 +969,9 @@ def main() -> int:
     r = Report(commit, dirty, outdir, f"{os.uname().nodename.split('.')[0]} (macOS host)")
     (outdir / "tested-sha.txt").write_text(commit + "\n")
     print(f"swarm {commit[:9]} -> {outdir}")
+    kept = r.carry_over(lanes)
+    if kept:
+        print(f"kept from an earlier run of this commit: {', '.join(kept)}")
 
     with cf.ThreadPoolExecutor(3) as ex:
         futs = {}
@@ -732,6 +985,7 @@ def main() -> int:
     if res.get("security") is False:
         r.aborted = "security lane failed (fail-fast: no further lanes run)"
         r.write()
+        write_acceptance(r)
         print(r.aborted)
         return 1
 
@@ -742,14 +996,17 @@ def main() -> int:
         # One simulator at a time: two iOS 27 simulators exhaust an 8 GB Mac (observed 2026-12-21:
         # load 50+, both test runs stalled 30 min with no test started). Each lane shuts down
         # the simulator it booted; one that was already booted is its owner's to shut down.
-        for name, fn, sim, rest in (("sim-a", lane_sim_a, args.sim_a, (args.live,)), ("sim-b", lane_sim_b, args.sim_b, ())):
-            if name in lanes:
-                timed(r, name, lambda rep, fn=fn, sim=sim, rest=rest: fn(rep, resolve_sim(sim), *rest))
-                try:  # only ever a simulator this run booted itself
-                    if resolve_sim(sim) in BOOTED_HERE:
-                        subprocess.run(["xcrun", "simctl", "shutdown", resolve_sim(sim)], capture_output=True)
-                except RuntimeError:
-                    pass
+        todo = [x for x in (("sim-a", lane_sim_a, args.sim_a, (args.live,)), ("sim-b", lane_sim_b, args.sim_b, ()))
+                if x[0] in lanes]
+        for i, (name, fn, sim, rest) in enumerate(todo):
+            timed(r, name, lambda rep, fn=fn, sim=sim, rest=rest: fn(rep, resolve_sim(sim), *rest))
+            try:  # only ever a simulator this run booted itself, and only after the last lane that uses it
+                udid = resolve_sim(sim)
+                later = any(resolve_sim(x[2]) == udid for x in todo[i + 1:])
+                if udid in BOOTED_HERE and not later:
+                    subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
+            except RuntimeError:
+                pass
 
     # Requirements this run cannot verify, listed so nothing is mistaken for done.
     ran = {row["requirement"] for row in r.rows}
@@ -762,7 +1019,10 @@ def main() -> int:
     for c in PHYSICAL_DUO_CHECKS:
         r.add(c, "BLOCKED: PHYSICAL DEVICE", "device", "Duo (00008160-…)", "not run", "requires the owner holding the Duo")
     s = r.write()
+    ledger = write_acceptance(r)
     print(json.dumps(s["counts"], indent=1))
+    print(f"acceptance: {ledger['passed']} of {ledger['criteria_total']} criteria pass on this commit's evidence"
+          + ("" if ledger["software_complete"] else f"; open: {', '.join(ledger['open']) or 'failed rows'}"))
     print(f"report: {outdir / 'summary.html'}  exit {s['exit_code']}")
     return s["exit_code"]
 
