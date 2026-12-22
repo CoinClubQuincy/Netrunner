@@ -337,3 +337,5 @@ cpal Tools/StellaCoordinator.swift
 cpal Tests/NetRunnerStandalone/StellaContextBench.swift
 cpal Scripts/netrunner_swarm.py
 cpal Scripts/netrunner-swarm.sh
+cpal Docs/STELLA_CONTEXT_BENCH.md
+cpal Scripts/stella_context_bench.py
