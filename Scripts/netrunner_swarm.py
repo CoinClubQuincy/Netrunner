@@ -14,13 +14,20 @@ Lanes (bounded parallelism; an 8 GB Mac):
 Result categories (never inferred from a push, assignment or earlier run):
   AUTOMATED PASS, SIMULATOR PASS, FIXTURE PASS, LIVE GATEWAY PASS,
   BLOCKED: PHYSICAL DEVICE, BLOCKED: PRODUCTION AUTHORIZATION, BLOCKED: OWNER DECISION,
-  FAILED: CURRENT COMMIT
+  FAILED: CURRENT COMMIT, NOT RUN: HOST NOT READY (a simulator never settled; says nothing
+  about the commit, and nothing in that lane was verified)
+
+Simulators: each simulator lane boots its simulator once, waits until iOS's own start-up work
+has finished (two quiet CPU samples in a row; NR_SIM_QUIET_CAP seconds at most), then runs all
+of its journeys in that one boot. A simulator that has never finished NetRunner's first run is
+taken through it first, on its own on-device model. Every unattended journey is pinned to that
+on-device model for its launch, so none can send a question to an account.
 
 Never touches production credentials: live journeys (real ARC / Mac gateway / owner tokens) are
 listed as BLOCKED: PRODUCTION AUTHORIZATION unless --live is given AND the owner has configured
 them; physical Duo checks are always BLOCKED: PHYSICAL DEVICE.
 
-Exit code: 0 only when no lane or journey FAILED and the tree matches the commit.
+Exit code: 0 only when no lane or journey FAILED or was NOT RUN, and the tree matches the commit.
 
 Shared Macs: where ~/reports/mac-heavy-lock/heavy-lock exists, any run with a lane other than
 "security" is executed as one holder of that lock (owner NR_SWARM_OWNER, default nr-swarm). It
@@ -36,6 +43,7 @@ import datetime as dt
 import html
 import json
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -79,6 +87,16 @@ OWNER_REQUIRED_CLASSES = {"PairMacTests"}
 # Journeys that talk to the model provider selected in the app (a real account, e.g. Claude Code
 # on the paired Mac) or need the real Face ID sensor: owner-run, never run unattended.
 LIVE_MODEL = {"testFirstRunSelectsSystemModelAndReplies", "testGoldenSubset", "testStellaJourney"}
+# The one of those the swarm does run, and only on a simulator that has never been set up: it
+# selects the simulator's own on-device model, which needs no account.
+FIRST_RUN = "NRSmokeJourneyTests/testFirstRunSelectsSystemModelAndReplies"
+# Ring journeys that hold a state with the Debug-simulator fixture (-NRRingDemo).
+RING_FIXTURE = "testRingShows"
+# A booted simulator is ready when all simulator processes together use less than this (percent
+# of one core) in two samples in a row; it is given this long to get there.
+SIM_QUIET_CPU = int(os.environ.get("NR_SIM_QUIET_CPU", "100"))
+SIM_QUIET_STEP = int(os.environ.get("NR_SIM_QUIET_STEP", "30"))
+SIM_QUIET_CAP = int(os.environ.get("NR_SIM_QUIET_CAP", "2700"))
 
 
 def now() -> str:
@@ -122,7 +140,7 @@ class Report:
                               commit=self.commit, verifier="netrunner-swarm (automated)"))
 
     def failed(self) -> bool:
-        return any(r["category"].startswith("FAILED") for r in self.rows) or bool(self.aborted)
+        return any(r["category"].startswith(("FAILED", "NOT RUN")) for r in self.rows) or bool(self.aborted)
 
     def write(self):
         self.out.mkdir(parents=True, exist_ok=True)
@@ -143,7 +161,8 @@ class Report:
     def _html(self, s: dict):
         color = {"AUTOMATED PASS": "#80BBA4", "SIMULATOR PASS": "#80BBA4", "FIXTURE PASS": "#80BBA4",
                  "LIVE GATEWAY PASS": "#2BD9E8", "BLOCKED: PHYSICAL DEVICE": "#D8AC75",
-                 "BLOCKED: PRODUCTION AUTHORIZATION": "#D8AC75", "BLOCKED: OWNER DECISION": "#D8AC75", "FAILED: CURRENT COMMIT": "#FF4D4F"}
+                 "BLOCKED: PRODUCTION AUTHORIZATION": "#D8AC75", "BLOCKED: OWNER DECISION": "#D8AC75", "FAILED: CURRENT COMMIT": "#FF4D4F",
+                 "NOT RUN: HOST NOT READY": "#FF4D4F"}
         e = html.escape
         rows = "\n".join(
             f"<tr><td style='color:{color.get(r['category'], '#EEE')}'>{e(r['category'])}</td><td>{e(r['requirement'])}</td>"
@@ -275,7 +294,8 @@ def lane_release(r: Report) -> bool:
     t = time.time()
     dd = Path.home() / "NetRunnerRelease/rel-check-dd"
     rc = sh(["xcodebuild", "-workspace", "NetRunner.xcworkspace", "-scheme", "NetRunner", "-configuration", "Release",
-             "-destination", "generic/platform=iOS", "-derivedDataPath", str(dd), "COMPILER_INDEX_STORE_ENABLE=NO",
+             "-destination", "generic/platform=iOS", "-derivedDataPath", str(dd), "-disableAutomaticPackageResolution",
+             "COMPILER_INDEX_STORE_ENABLE=NO",
              "CODE_SIGNING_ALLOWED=NO", "build"], r.out / "lanes" / "release.log", timeout=3600)
     apps = sorted((dd / "Build/Products/Release-iphoneos").glob("*.app"))
     found: dict[str, list[str]] = {}
@@ -302,7 +322,7 @@ def lane_build(r: Report) -> bool:
     t = time.time()
     rc = sh(["xcodebuild", "-workspace", "NetRunner.xcworkspace", "-scheme", "NetRunner", "-configuration", "Debug",
              "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", str(DERIVED),
-             "COMPILER_INDEX_STORE_ENABLE=NO", "build-for-testing"], r.out / "lanes" / "build.log", timeout=3600)
+             "-disableAutomaticPackageResolution", "COMPILER_INDEX_STORE_ENABLE=NO", "build-for-testing"], r.out / "lanes" / "build.log", timeout=3600)
     r.add("iOS simulator build (Debug, build-for-testing)", "AUTOMATED PASS" if rc == 0 else "FAILED: CURRENT COMMIT",
           "build", "generic iOS Simulator", f"lanes/build.log (exit {rc})", "", time.time() - t)
     return rc == 0
@@ -350,8 +370,14 @@ def run_tests(r: Report, lane: str, udid: str, tests: list[str], label: str, cat
     log = r.out / "lanes" / f"{lane}.log"
     env = dict(os.environ, **(env_extra or {}))
     t = time.time()
+    # Unattended journeys never use an account: NRJourney pins the simulator's own on-device
+    # model for each launch when this is set. One hung journey is stopped by its own allowance
+    # and cannot hold the lane for hours.
+    env.setdefault("TEST_RUNNER_NR_ON_DEVICE_MODEL", "1")
     sh(["xcodebuild", "test-without-building", "-xctestrun", str(xctestrun()),
-        "-destination", f"platform=iOS Simulator,id={udid}", "-resultBundlePath", str(xr)]
+        "-destination", f"platform=iOS Simulator,id={udid}", "-resultBundlePath", str(xr),
+        "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "900",
+        "-maximum-test-execution-time-allowance", "1800"]
        + [f"-only-testing:NetRunnerUITests/{x}" for x in tests], log, env=env, timeout=7200)
     results = parse_xcresult(xr)
     dev = device_name(udid)
@@ -452,9 +478,76 @@ class Recorder:
             self.p.kill()
 
 
+# Simulators this run booted itself. Only these are shut down when their lane ends.
+BOOTED_HERE: set[str] = set()
+
+
+class HostNotReady(RuntimeError):
+    """The simulator could not be used. Nothing was verified; the commit is not at fault."""
+
+
+def sim_cpu() -> float:
+    """CPU used by every simulator process on this Mac, in percent of one core."""
+    total = 0.0
+    for line in out(["ps", "-axo", "pcpu=,comm="]).splitlines():
+        cpu, _, comm = line.strip().partition(" ")
+        if "CoreSimulator" in comm:
+            try:
+                total += float(cpu)
+            except ValueError:
+                pass
+    return total
+
+
 def boot(udid: str, log: Path):
-    sh(["xcrun", "simctl", "boot", udid], log)
+    """Boot, then wait until the simulator has finished its own start-up work.
+
+    After a boot (above all a first boot) iOS runs background set-up at several hundred percent
+    CPU: measured on this 8 GB Mac on 2026-12-22 at 14, 19 and 27 minutes, and once over 46.
+    Journeys started in that window stall or lose their taps, and `simctl spawn` hangs. Pausing
+    stock services did not shorten it and starting at once did not work. So: boot once, wait
+    for two quiet samples in a row, and run everything in that boot.
+    """
+    devices = json.loads(out(["xcrun", "simctl", "list", "devices", "-j"]))["devices"].values()
+    others = [d["name"] for v in devices for d in v if d.get("state") == "Booted" and d["udid"] != udid]
+    if others:
+        raise HostNotReady(f"another simulator is already booted ({', '.join(others)}): two at once exhaust "
+                           "this Mac, and it is not this run's to shut down")
+    if sh(["xcrun", "simctl", "boot", udid], log) == 0:
+        BOOTED_HERE.add(udid)  # already booted means someone else's session owns it: left running
     sh(["xcrun", "simctl", "bootstatus", udid, "-b"], log, timeout=600)
+    start, quiet = time.time(), 0
+    while True:
+        cpu, waited = sim_cpu(), int(time.time() - start)
+        with open(log, "a") as f:
+            f.write(f"[{now()}] simulator cpu {cpu:.0f}% {waited}s after boot (quiet is under {SIM_QUIET_CPU}%)\n")
+        quiet = quiet + 1 if cpu < SIM_QUIET_CPU else 0
+        if quiet >= 2:
+            return
+        if waited >= SIM_QUIET_CAP:
+            raise HostNotReady(f"the simulator was still busy ({cpu:.0f}% CPU) {waited}s after boot; no journey was started")
+        time.sleep(SIM_QUIET_STEP)
+
+
+def app_prefs(udid: str) -> dict:
+    """NetRunner's saved settings on a simulator ({} when it is not installed or never ran)."""
+    root = Path.home() / "Library/Developer/CoreSimulator/Devices" / udid / "data/Containers/Data/Application"
+    found = sorted(root.glob(f"*/Library/Preferences/{BUNDLE}.plist"), key=lambda f: f.stat().st_mtime)
+    if not found:
+        return {}
+    try:
+        with open(found[-1], "rb") as f:
+            return plistlib.load(f)
+    except (OSError, plistlib.InvalidFileException):
+        return {}
+
+
+def set_up(r: Report, lane: str, udid: str) -> bool:
+    """Take a simulator that has never finished NetRunner's first run through it once, on its own
+    on-device model (no account; nothing leaves the Mac). The journeys need the main interface."""
+    if app_prefs(udid).get("netrunner.setup.completed"):
+        return True
+    return run_tests(r, lane, udid, [FIRST_RUN], "first-run", "SIMULATOR PASS")
 
 
 def journeys() -> list[tuple[str, str]]:
@@ -476,13 +569,18 @@ def lane_sim_a(r: Report, udid: str, live: bool) -> bool:
     rec = Recorder(udid, r.out / "videos" / "sim-a.mp4")
     ok = True
     try:
-        plain, fixture = [], []
+        ok &= set_up(r, "sim-a", udid)
+        plain, ring, fixture = [], [], []
         for cls, t in journeys():
             if t in BIOMETRIC or cls in OWNER_REQUIRED_CLASSES or "Live" in t or t in LIVE_MODEL:
                 continue
-            (fixture if t in FIXTURE_GATEWAY else plain).append(f"{cls}/{t}")
+            (fixture if t in FIXTURE_GATEWAY else ring if t.startswith(RING_FIXTURE) else plain).append(f"{cls}/{t}")
         ok &= run_tests(r, "sim-a", udid, plain, "journeys", "SIMULATOR PASS")
         collect_voice(r, udid)
+        # Stella's ring held in each state by the Debug-simulator fixture: these prove iOS draws
+        # each state on each surface, not that the app reaches it (the real-turn journey, in
+        # the set above, has no fixture).
+        ok &= run_tests(r, "sim-a", udid, ring, "ring-fixture", "FIXTURE PASS")
         # Developer Mode fixture gateway: loopback, ephemeral, echo provider, auto-approves only this UDID.
         gw_log = open(r.out / "gateway.log", "a")
         gw_log.write(f"\n[{now()}] starting Developer Mode gateway for {udid}\n")
@@ -528,6 +626,7 @@ def lane_sim_b(r: Report, udid: str) -> bool:
     rec = Recorder(udid, r.out / "videos" / "sim-b.mp4")
     ok = True
     try:
+        ok &= set_up(r, "sim-b", udid)
         enroll(0)
         ok &= run_tests(r, "sim-b", udid, [f"{cls}/{t}" for t in BIO_UNENROLLED], "unenrolled", "SIMULATOR PASS", env)
         enroll(1)
@@ -551,6 +650,9 @@ def timed(r: Report, name: str, fn, *a) -> bool:
     t = time.time()
     try:
         ok = fn(r, *a)
+    except HostNotReady as e:  # nothing ran: not a verdict on the commit, and never a pass
+        r.add(f"{name} lane", "NOT RUN: HOST NOT READY", name, r.host, "simulator.log", str(e))
+        ok = False
     except Exception as e:  # a lane crash is a failure of this commit's run, recorded, never hidden
         r.add(f"{name} lane", "FAILED: CURRENT COMMIT", name, r.host, f"lanes/{name}.log", f"lane error: {e}")
         ok = False
@@ -625,18 +727,22 @@ def main() -> int:
     built = timed(r, "build", lane_build) if "build" in lanes else True
     if built:
         # One simulator at a time: two iOS 27 simulators exhaust an 8 GB Mac (observed 2026-12-21:
-        # load 50+, both test runs stalled 30 min with no test started). Each lane shuts its
-        # simulator down when done.
+        # load 50+, both test runs stalled 30 min with no test started). Each lane shuts down
+        # the simulator it booted; one that was already booted is its owner's to shut down.
         for name, fn, sim, rest in (("sim-a", lane_sim_a, args.sim_a, (args.live,)), ("sim-b", lane_sim_b, args.sim_b, ())):
             if name in lanes:
                 timed(r, name, lambda rep, fn=fn, sim=sim, rest=rest: fn(rep, resolve_sim(sim), *rest))
-                try:  # only ever this run's own simulator
-                    subprocess.run(["xcrun", "simctl", "shutdown", resolve_sim(sim)], capture_output=True)
+                try:  # only ever a simulator this run booted itself
+                    if resolve_sim(sim) in BOOTED_HERE:
+                        subprocess.run(["xcrun", "simctl", "shutdown", resolve_sim(sim)], capture_output=True)
                 except RuntimeError:
                     pass
 
     # Requirements this run cannot verify, listed so nothing is mistaken for done.
+    ran = {row["requirement"] for row in r.rows}
     for cls, t in journeys():
+        if t in ran:  # the first-run journey, when this run had to set a simulator up
+            continue
         if "Live" in t or cls in OWNER_REQUIRED_CLASSES or t in LIVE_MODEL:
             r.add(t, "BLOCKED: PRODUCTION AUTHORIZATION", "live", "owner-run", "not run by the swarm",
                   "needs the owner's Mac approval, real ARC/provider tokens, or a downloaded on-device model")

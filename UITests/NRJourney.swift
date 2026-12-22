@@ -16,11 +16,38 @@ class NRJourney: XCTestCase {
     /// Journeys that don't certify Face ID use the debug-simulator test unlock, so an
     /// intermittent simulated Face ID can't fail an unrelated journey. Journey 1 passes
     /// realFaceID: true.
+    ///
+    /// Unattended runs (the swarm sets NR_ON_DEVICE_MODEL=1) pin the simulator's own on-device
+    /// model for the launch, with the feature flag it loads under, so no journey can send a
+    /// question to an account whatever model is saved in the app. A journey that names a
+    /// model itself keeps its choice.
     func launch(_ extra: [String] = [], realFaceID: Bool = false) {
-        app.launchArguments = extra + (realFaceID ? [] : ["-NRTestUnlock", "YES"])
+        var local: [String] = []
+        if ProcessInfo.processInfo.environment["NR_ON_DEVICE_MODEL"] == "1" {
+            local = ["-ENABLE_FOUNDATION_MODELS_INFERENCE_SERVICE", "YES"]
+            if !extra.contains("-PhoneClaw.selectedModelID") {
+                local += ["-PhoneClaw.selectedModelID", "foundation::system-language-model"]
+            }
+        }
+        // The first launch of a test session installs the app. If a copy from an earlier session
+        // is still alive, iOS relaunches it in the background as the install ends, without this
+        // journey's launch arguments, and the session can end up driving that copy (2026-12-22,
+        // two sessions in seven: created with one program argument, so no test unlock, and the
+        // lock screen waited for a real Face ID match). One throwaway launch absorbs the
+        // install; every later launch replaces a copy this session started itself.
+        if !Self.installAbsorbed {
+            Self.installAbsorbed = true
+            app.launchArguments = []
+            app.launch()
+            app.terminate()
+            log.append("first launch of the session: one launch and quit to absorb the install")
+        }
+        app.launchArguments = extra + local + (realFaceID ? [] : ["-NRTestUnlock", "YES"])
         app.launch()
         step("launched")
     }
+
+    private static var installAbsorbed = false
 
     func step(_ name: String) {
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
