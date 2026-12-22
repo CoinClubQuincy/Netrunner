@@ -21,7 +21,8 @@ Simulators: each simulator lane boots its simulator once, waits until iOS's own 
 has finished (two quiet CPU samples in a row; NR_SIM_QUIET_CAP seconds at most), then runs all
 of its journeys in that one boot. A simulator that has never finished NetRunner's first run is
 taken through it first, on its own on-device model. Every unattended journey is pinned to that
-on-device model for its launch, so none can send a question to an account.
+on-device model for its launch, so none can send a question to an account. Each xcodebuild run
+starts only on a quiet simulator. A simulator that was already booted is left booted at the end.
 
 Never touches production credentials: live journeys (real ARC / Mac gateway / owner tokens) are
 listed as BLOCKED: PRODUCTION AUTHORIZATION unless --live is given AND the owner has configured
@@ -374,6 +375,9 @@ def run_tests(r: Report, lane: str, udid: str, tests: list[str], label: str, cat
     # model for each launch when this is set. One hung journey is stopped by its own allowance
     # and cannot hold the lane for hours.
     env.setdefault("TEST_RUNNER_NR_ON_DEVICE_MODEL", "1")
+    # xcodebuild boots a simulator that is shut down, and journeys started in that start-up
+    # work stall; every run starts from a quiet simulator.
+    wait_quiet(r.out / "simulator.log", f"before {lane} {label}")
     sh(["xcodebuild", "test-without-building", "-xctestrun", str(xctestrun()),
         "-destination", f"platform=iOS Simulator,id={udid}", "-resultBundlePath", str(xr),
         "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "900",
@@ -513,19 +517,28 @@ def boot(udid: str, log: Path):
     if others:
         raise HostNotReady(f"another simulator is already booted ({', '.join(others)}): two at once exhaust "
                            "this Mac, and it is not this run's to shut down")
-    if sh(["xcrun", "simctl", "boot", udid], log) == 0:
-        BOOTED_HERE.add(udid)  # already booted means someone else's session owns it: left running
+    # A simulator that is already booted belongs to whoever booted it and is left running.
+    # (`simctl boot` exits 0 for one that is already booted, so its exit code cannot tell; on
+    # 2026-12-22 that shut down another session's quiet simulator at the end of a run.)
+    booted = any(d.get("state") == "Booted" for v in devices for d in v if d["udid"] == udid)
+    if not booted and sh(["xcrun", "simctl", "boot", udid], log) == 0:
+        BOOTED_HERE.add(udid)
     sh(["xcrun", "simctl", "bootstatus", udid, "-b"], log, timeout=600)
+    wait_quiet(log, "after boot")
+
+
+def wait_quiet(log: Path, what: str):
+    """Two quiet samples in a row, or HostNotReady once SIM_QUIET_CAP has passed."""
     start, quiet = time.time(), 0
     while True:
         cpu, waited = sim_cpu(), int(time.time() - start)
         with open(log, "a") as f:
-            f.write(f"[{now()}] simulator cpu {cpu:.0f}% {waited}s after boot (quiet is under {SIM_QUIET_CPU}%)\n")
+            f.write(f"[{now()}] simulator cpu {cpu:.0f}% {waited}s {what} (quiet is under {SIM_QUIET_CPU}%)\n")
         quiet = quiet + 1 if cpu < SIM_QUIET_CPU else 0
         if quiet >= 2:
             return
         if waited >= SIM_QUIET_CAP:
-            raise HostNotReady(f"the simulator was still busy ({cpu:.0f}% CPU) {waited}s after boot; no journey was started")
+            raise HostNotReady(f"the simulator was still busy ({cpu:.0f}% CPU) {waited}s {what}; no journey was started")
         time.sleep(SIM_QUIET_STEP)
 
 
