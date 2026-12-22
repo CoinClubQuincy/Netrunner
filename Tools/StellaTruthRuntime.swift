@@ -36,6 +36,14 @@ final class StellaTruthRuntime: ObservableObject {
                                        remoteReachable: false, localAvailable: loadError == nil)
     }
 
+    /// Status suffix shown only in Developer Validation Mode; the marker is compiled out of release builds.
+    static var developerLabel: String {
+        #if DEBUG && targetEnvironment(simulator)
+        return developerMode ? " · DEVELOPER_VALIDATION_MODE" : ""
+        #else
+        return ""
+        #endif
+    }
     static var developerMode: Bool {
         #if DEBUG && targetEnvironment(simulator)
         return UserDefaults.standard.integer(forKey: "NRDeveloperGateway") > 0 || UserDefaults.standard.bool(forKey: "NRTruthFixture")
@@ -121,7 +129,7 @@ struct StellaStateSettings: View {
         let attention = runtime.store.attention(scope, now: now)
         VStack(alignment: .leading, spacing: 8) {
             Text("What Stella knows").font(.headline).accessibilityIdentifier("stella.state.title")
-            Text("Intelligence Object: \(runtime.source.rawValue)" + (StellaTruthRuntime.developerMode ? " · DEVELOPER_VALIDATION_MODE" : ""))
+            Text("Intelligence Object: \(runtime.source.rawValue)" + StellaTruthRuntime.developerLabel)
                 .font(.caption).foregroundStyle(Theme.textSecondary)
                 .accessibilityIdentifier("stella.state.source")
             if let e = runtime.loadError { Text(e).font(.caption).foregroundStyle(Theme.danger) }

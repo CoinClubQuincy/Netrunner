@@ -251,6 +251,39 @@ def lane_gateway(r: Report) -> bool:
     return ok and clean and rc == 0
 
 
+RELEASE_FORBIDDEN = [b"NRTestBiometricConfirm", b"NRTestUnlock", b"NRTruthFixture", b"NRVoiceBenchmark",
+                     b"NRDeveloperGateway", b"DEVELOPER_VALIDATION_MODE", b"StellaVoiceBenchmark", b"AUTO-APPROVED"]
+RELEASE_CONTROL = [b"What Stella knows", b"Intelligence Object: "]
+
+
+def lane_release(r: Report) -> bool:
+    """Release iOS build (unsigned): test hooks and Developer Mode must be absent from the binary."""
+    t = time.time()
+    dd = Path.home() / "NetRunnerRelease/rel-check-dd"
+    rc = sh(["xcodebuild", "-workspace", "NetRunner.xcworkspace", "-scheme", "NetRunner", "-configuration", "Release",
+             "-destination", "generic/platform=iOS", "-derivedDataPath", str(dd), "COMPILER_INDEX_STORE_ENABLE=NO",
+             "CODE_SIGNING_ALLOWED=NO", "build"], r.out / "lanes" / "release.log", timeout=3600)
+    apps = sorted((dd / "Build/Products/Release-iphoneos").glob("*.app"))
+    found: dict[str, list[str]] = {}
+    for app in apps:
+        for f in app.rglob("*"):
+            if f.is_file() and not f.is_symlink() and f.stat().st_size > 0:
+                data = f.read_bytes()
+                for m in RELEASE_FORBIDDEN:
+                    if m in data:
+                        found.setdefault(m.decode(), []).append(str(f.relative_to(app.parent)))
+    # Positive control: strings known to ship must be found, or the search itself is broken.
+    main = apps[0] / apps[0].stem if apps else None
+    control = {c.decode(): bool(main and main.exists() and c in main.read_bytes()) for c in RELEASE_CONTROL}
+    (r.out / "release-isolation.json").write_text(json.dumps({"apps": [a.name for a in apps], "forbidden": [m.decode() for m in RELEASE_FORBIDDEN],
+                                                               "found": found, "positive_control": control, "build_exit": rc}, indent=2))
+    ok = rc == 0 and bool(apps) and not found and all(control.values())
+    r.add("Release app excludes test hooks and Developer Mode", "AUTOMATED PASS" if ok else "FAILED: CURRENT COMMIT", "release",
+          "generic iOS (Release, unsigned)", f"release-isolation.json; lanes/release.log (exit {rc})",
+          "" if ok else f"found: {found}" if found else "build failed", time.time() - t)
+    return ok
+
+
 def lane_build(r: Report) -> bool:
     lock = Path.home() / "reports/mac-heavy-lock/LOCK"
     if lock.exists():
@@ -358,6 +391,12 @@ def collect_voice(r: Report, udid: str):
     """Copy the voice benchmark's JSON and audio out of the app container into the report."""
     data = out(["xcrun", "simctl", "get_app_container", udid, BUNDLE, "data"])
     src = Path(data) / "Documents/voice-benchmark" if data else None
+    if not src or not src.is_dir():
+        # CoreSimulatorService sometimes drops the connection right after a test run; the
+        # container is still on disk. Take the most recently written benchmark folder.
+        root = Path.home() / "Library/Developer/CoreSimulator/Devices" / udid / "data/Containers/Data/Application"
+        found = sorted(root.glob("*/Documents/voice-benchmark/voice-benchmark.json"), key=lambda f: f.stat().st_mtime)
+        src = found[-1].parent if found else None
     if not src or not src.is_dir():
         return
     dest = r.out / "audio"
@@ -494,7 +533,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--headless", action="store_true", help="no prompts; the only supported mode")
     ap.add_argument("--all", action="store_true", help="run every lane")
-    ap.add_argument("--lanes", default="security,core,gateway,build,sim-a,sim-b")
+    ap.add_argument("--lanes", default="security,core,gateway,release,build,sim-a,sim-b")
     ap.add_argument("--sim-a", default=os.environ.get("NR_SIM_A", "8462378D-3671-4886-8E34-66923D516855"))
     ap.add_argument("--sim-b", default=os.environ.get("NR_SIM_B", "5366C45D-1C8C-4744-84A4-6708AA8085C0"))
     ap.add_argument("--live", action="store_true", help="reserved: live journeys stay owner-run; listed as blocked")
@@ -529,6 +568,8 @@ def main() -> int:
         print(r.aborted)
         return 1
 
+    if "release" in lanes:
+        timed(r, "release", lane_release)
     built = timed(r, "build", lane_build) if "build" in lanes else True
     if built:
         # One simulator at a time: two iOS 27 simulators exhaust an 8 GB Mac (observed 2026-12-21:
