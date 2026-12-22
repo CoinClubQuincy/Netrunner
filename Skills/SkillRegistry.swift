@@ -149,6 +149,7 @@ class SkillRegistry {
         registerBuiltIn(id: "stella-home")
         registerBuiltIn(id: "stella-nfc")
         registerBuiltIn(id: "stella-mcp")
+        registerBuiltIn(id: "stella-connected-systems")
         registerBuiltIn(id: "netrunner-cyberdeck")
         registerBuiltIn(id: "netrunner-claude-code")
         registerBuiltIn(id: "netrunner-quickhack")

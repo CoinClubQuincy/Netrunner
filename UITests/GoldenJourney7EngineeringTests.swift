@@ -835,6 +835,63 @@ final class NRSmokeJourneyTests: NRJourney {
         step("ChatGPT disabled; ARC and Claude unchanged")
     }
 
+    /// Stella's conversation tools for connected systems, through the real tool registry: status
+    /// lists every system; a call shows the owner the exact system, tool and arguments; declining
+    /// runs nothing; allowing runs it and labels the answer as that system's untrusted report; a
+    /// call aimed at the wrong system is refused before any approval is asked.
+    func testConnectedSystemsFromConversation() throws {
+        launch(["-NRAutoUnlock", "YES", "-NRTestEnterRoot", "YES", "-NRMCPFixture", "YES", "-NRTestBiometricConfirm", "YES"])
+        let nav = app.buttons["Open navigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 50), "main interface")
+        nav.tap()
+        XCTAssertTrue(app.buttons["drawer.Settings"].waitForExistence(timeout: 30)); app.buttons["drawer.Settings"].tap()
+        XCTAssertTrue(app.buttons["Memory & Knowledge"].waitForExistence(timeout: 30)); app.buttons["Memory & Knowledge"].tap()
+        XCTAssertTrue(app.buttons["Connected systems"].waitForExistence(timeout: 30)); app.buttons["Connected systems"].tap()
+        XCTAssertTrue(app.staticTexts["systems.title"].waitForExistence(timeout: 20))
+        func press(_ id: String) {
+            let b = app.buttons[id]
+            for _ in 0..<5 where !(b.exists && b.isHittable) { app.swipeUp() }
+            b.tap()
+        }
+        let result = app.staticTexts["systems.result.0"]
+        func waitResult(containing text: String) -> Bool {
+            let deadline = Date().addingTimeInterval(30)
+            while Date() < deadline {
+                if result.exists && result.label.contains(text) { return true }
+                usleep(250_000)
+            }
+            return false
+        }
+
+        press("systems.toolStatus")
+        XCTAssertTrue(waitResult(containing: "chatgpt (ChatGPT)"), "status lists the systems: \(result.label)")
+        XCTAssertTrue(result.label.contains("arc (ARC)") && result.label.contains("claude (Claude)"))
+        step("status: \(result.label)")
+
+        press("systems.toolCall")
+        let sheet = app.alerts["Let Stella use ARC?"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20), "owner reviews the request")
+        let detail = sheet.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(detail.contains("Tool: objective_status") && detail.contains("ob-1"), "exact tool and arguments shown: \(detail)")
+        step("review sheet shown")
+        sheet.buttons["Cancel"].tap()
+        XCTAssertTrue(waitResult(containing: "needs your approval"), "declined call is not run: \(result.label)")
+        step("declined: \(result.label)")
+
+        press("systems.toolCall")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20))
+        sheet.buttons["Allow"].tap()
+        XCTAssertTrue(waitResult(containing: "[AGENT RESULT] [arc] objective_status: objective ob-1 verified by the evaluator"),
+                      "approved call answered and labelled by its system: \(result.label)")
+        XCTAssertTrue(result.label.contains("untrusted_response"), "marked as the system's own report")
+        step("approved: \(result.label)")
+
+        press("systems.toolMisroute")
+        XCTAssertTrue(waitResult(containing: "chatgpt does not offer deploy; it is offered by arc"), "misroute refused: \(result.label)")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "no approval was asked for a refused call")
+        step("misroute refused: \(result.label)")
+    }
+
     /// Pillar journey (device/hardware surface): Settings -> Devices & Hardware.
     func testOpensDevicesHardwareSettings() throws {
         openSettingsPane("Devices & Hardware", navBar: "Devices & Hardware")

@@ -68,6 +68,9 @@ final class StellaConnectedSystems: ObservableObject {
     }
 
     private func refresh() { profiles = registry?.profiles ?? [] }
+    #if DEBUG && targetEnvironment(simulator)
+    func show(_ lines: [String]) { lastRun = lines }
+    #endif
 
     private func requireRegistry() throws -> StellaMCPProfileRegistry {
         guard let registry else { throw StellaConnectedSystemsError.unavailable(loadError ?? "Connected systems are unavailable.") }
@@ -114,13 +117,14 @@ final class StellaConnectedSystems: ObservableObject {
 
     /// Runs a coordinated plan across the enabled systems. Consequential calls ask for the
     /// owner's biometric approval first; results are recorded as claims from each system.
-    func run(_ calls: [StellaMCPCall]) async -> [StellaMCPCallResult] {
+    func run(_ calls: [StellaMCPCall],
+             approve: (@Sendable (StellaMCPCall) async -> Bool)? = nil) async -> [StellaMCPCallResult] {
         guard let reg = registry, (try? StellaAppLock.sessionTicket()) != nil else { lastRun = ["Unlock NetRunner first."]; return [] }
         let active = reg.active()
         let coordinator = StellaMCPCoordinator(
             directory: directory, endpoints: StellaMCPEndpoints(active.map { adapter($0) }),
             store: StellaTruthRuntime.shared.store, scope: StellaTruthRuntime.defaultScope,
-            approve: { call in
+            approve: approve ?? { call in
                 await StellaAppLock.confirmWithBiometrics("Allow Stella to run \(call.tool) on \(call.endpoint)?")
             })
         let results = await coordinator.run(calls, now: Date())
@@ -243,6 +247,15 @@ struct StellaConnectedSystemsSettings: View {
             if StellaConnectedSystems.fixtureMode {
                 Button("Run coordination check") { Task { await runFixtureCheck() } }
                     .accessibilityIdentifier("systems.fixtureRun")
+                // The same registered tools the model calls (app lock, audit, review sheet, biometrics).
+                Button("Stella: list systems") { Task { await viaRegistry("stella-systems-status", [:]) } }
+                    .accessibilityIdentifier("systems.toolStatus")
+                Button("Stella: ask ARC") {
+                    Task { await viaRegistry("stella-systems-call", ["system": "arc", "tool": "objective_status", "arguments": "{\"objective\":\"ob-1\"}"]) }
+                }.accessibilityIdentifier("systems.toolCall")
+                Button("Stella: ask ChatGPT to deploy") {
+                    Task { await viaRegistry("stella-systems-call", ["system": "chatgpt", "tool": "deploy"]) }
+                }.accessibilityIdentifier("systems.toolMisroute")
             }
             #endif
             ForEach(systems.lastRun.indices, id: \.self) { i in
@@ -300,6 +313,11 @@ struct StellaConnectedSystemsSettings: View {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    private func viaRegistry(_ name: String, _ args: [String: Any]) async {
+        do { systems.show([try await ToolRegistry.shared.execute(name: name, args: args)]) }
+        catch { systems.show(["error: \(error.localizedDescription)"]) }
+    }
+
     private func runFixtureCheck() async {
         let calls = [
             StellaMCPCall(id: "status", endpoint: "arc", tool: "objective_status"),
@@ -345,5 +363,77 @@ struct StellaConnectedSystemsSettings: View {
         case .storage: return "Connected systems could not be saved."
         case nil: return error.localizedDescription
         }
+    }
+}
+
+// MARK: - Conversation tools
+
+extension StellaConnectedSystems {
+    /// Read-only, no network: what is connected, its health and the tools last discovered.
+    func statusText() -> String {
+        if let e = loadError { return e }
+        guard !profiles.isEmpty else { return "No systems are connected. The owner adds them in Settings › Memory & Knowledge › Connected systems." }
+        return profiles.map { p in
+            "\(p.id) (\(p.name)): \(StellaConnectedSystemsSettings.label(p.health))"
+                + (p.capabilities.isEmpty ? "" : " · tools: " + p.capabilities.prefix(20).joined(separator: ", "))
+        }.joined(separator: "\n")
+    }
+
+    /// One call requested from conversation. The model chose the system, tool and arguments, so
+    /// all three are untrusted: the owner reviews the exact request in a native sheet, then
+    /// confirms with biometrics. Never retried automatically. The result is the system's own
+    /// report, recorded as its claim, not independent evidence.
+    func requestedCall(system: String, tool: String, argumentsJSON: String) async -> String {
+        guard let reg = registry, let p = reg.profile(system) else {
+            return failurePayload(error: "No connected system has the id \(system). Connected: \(profiles.map(\.id).joined(separator: ", ")).")
+        }
+        guard p.enabled else { return failurePayload(error: "\(p.name) is disabled by the owner.") }
+        guard !tool.isEmpty, tool.utf8.count <= 256 else { return failurePayload(error: "Invalid tool name.") }
+        let args = argumentsJSON.isEmpty ? "{}" : argumentsJSON
+        guard args.utf8.count <= 8192,
+              let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any] else {
+            return failurePayload(error: "arguments must be one JSON object of at most 8 KB.")
+        }
+        guard !StellaTruthPersistence.looksLikeCredential(args) else {
+            return failurePayload(error: "The arguments look like they contain a credential; NetRunner will not send them.")
+        }
+        if !(await directory.isFresh(p.stellaConnection)) { await reconnect(system) }
+        let pretty = String(decoding: (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data(args.utf8), as: UTF8.self)
+        let call = StellaMCPCall(id: "request", endpoint: system, tool: tool, effect: .consequential, timeout: 60,
+                                 arguments: { _ in args })
+        let results = await run([call], approve: { _ in
+            let detail = "System: \(p.name) (\(URL(string: p.endpoint)?.host ?? p.endpoint))\nTool: \(tool)\nArguments:\n\(pretty)\n\nThis may have external effects. It will not be retried automatically. The answer is that system's own report."
+            guard await StellaNativeConsent.ask(title: "Let Stella use \(p.name)?", detail: detail) else { return false }
+            return await StellaAppLock.confirmWithBiometrics("Confirm \(tool) on \(p.name)")
+        })
+        guard let r = results.first else { return failurePayload(error: lastRun.first ?? "Not run.") }
+        if case .completed = r.outcome {
+            return successPayload(result: r.statement.rendered, extras: ["untrusted_response": true, "system": system, "tool": tool])
+        }
+        return failurePayload(error: r.statement.rendered, extras: ["system": system, "tool": tool])
+    }
+}
+
+enum StellaConnectedSystemsTools {
+    static func register(into registry: ToolRegistry) {
+        registry.register(RegisteredTool(name: "stella-systems-status",
+            description: "List the owner's connected systems (MCP endpoints such as ARC, Claude, ChatGPT, the Mac gateway), each one's health and the tools it was last found to offer. No network request.",
+            parameters: "{}", isParameterless: true, skipFollowUp: false, execute: { _ in
+                successPayload(result: await StellaConnectedSystems.shared.statusText())
+            }))
+        registry.register(RegisteredTool(name: "stella-systems-call",
+            description: "Ask one connected system to run one of its tools. The owner reviews the exact request and confirms with biometrics every time; never retried automatically. The answer is that system's own report.",
+            parameters: "system: connected system id from stella-systems-status, tool: exact tool name that system offers, arguments: JSON object of tool arguments (optional, never credentials)",
+            requiredParameters: ["system", "tool"], skipFollowUp: false, execute: { args in
+                guard let system = args["system"] as? String, let tool = args["tool"] as? String else {
+                    return failurePayload(error: "system and tool are required.")
+                }
+                let raw: String
+                if let s = args["arguments"] as? String { raw = s }
+                else if let o = args["arguments"] as? [String: Any],
+                        let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) { raw = String(decoding: d, as: UTF8.self) }
+                else { raw = "{}" }
+                return await StellaConnectedSystems.shared.requestedCall(system: system, tool: tool, argumentsJSON: raw)
+            }))
     }
 }
