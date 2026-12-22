@@ -108,7 +108,7 @@ final class StellaRingPresenceTests: XCTestCase {
             "Can't reach an endpoint. Open NetRunner to reconnect.",
             "The last request failed. Open NetRunner to see why.",
             "Something needs setting up. Open NetRunner.",
-            "Stopped when you spoke", "Finished",
+            "Stopped at your request", "Finished",
         ])
     }
 
@@ -274,6 +274,72 @@ final class StellaRingPresenceTests: XCTestCase {
         XCTAssertEqual(StellaRingReading(approval, isStale: false).count, 1)
         let thinking = StellaRingSnapshot(phase: .processing, detail: "x", agentTasks: 3, approvalsWaiting: 0)
         XCTAssertNil(StellaRingReading(thinking, isStale: false).count)
+    }
+
+    // MARK: How the last turn ended
+
+    func testATypedReplyThatFinishesIsDone() {
+        var turns = StellaRingTurnTracker()
+        turns.update(replying: true, speaking: false, at: t0)
+        XCTAssertTrue(turns.isOpen)
+        XCTAssertNil(turns.lastTurn)
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(5))
+        XCTAssertEqual(turns.lastTurn, .init(.completed, at: t0.addingTimeInterval(5)))
+        XCTAssertFalse(turns.isOpen)
+    }
+
+    func testASpokenReplyIsDoneOnlyWhenSheStopsSpeaking() {
+        var turns = StellaRingTurnTracker()
+        turns.update(replying: true, speaking: false, at: t0)
+        turns.update(replying: true, speaking: true, at: t0.addingTimeInterval(1))
+        turns.update(replying: false, speaking: true, at: t0.addingTimeInterval(4))
+        XCTAssertNil(turns.lastTurn, "the reply is written but she is still reading it out")
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(9))
+        XCTAssertEqual(turns.lastTurn, .init(.completed, at: t0.addingTimeInterval(9)))
+    }
+
+    func testStoppingHerIsInterruptedNotDone() {
+        var turns = StellaRingTurnTracker()
+        turns.update(replying: true, speaking: true, at: t0)
+        turns.ownerInterrupted()
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(2))
+        XCTAssertEqual(turns.lastTurn, .init(.interrupted, at: t0.addingTimeInterval(2)))
+    }
+
+    func testAnInterruptionBetweenTurnsDoesNotMarkTheNextOne() {
+        var turns = StellaRingTurnTracker()
+        turns.ownerInterrupted()
+        turns.update(replying: true, speaking: false, at: t0)
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(3))
+        XCTAssertEqual(turns.lastTurn?.outcome, .completed)
+
+        turns.update(replying: true, speaking: false, at: t0.addingTimeInterval(10))
+        turns.ownerInterrupted()
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(11))
+        turns.update(replying: true, speaking: false, at: t0.addingTimeInterval(20))
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(22))
+        XCTAssertEqual(turns.lastTurn, .init(.completed, at: t0.addingTimeInterval(22)),
+                       "one interruption marks one turn")
+    }
+
+    func testNothingIsReportedWhenNoReplyWasEverStarted() {
+        var turns = StellaRingTurnTracker()
+        turns.update(replying: false, speaking: false, at: t0)
+        turns.update(replying: false, speaking: false, at: t0.addingTimeInterval(30))
+        XCTAssertNil(turns.lastTurn, "a recording that was thrown away is not a finished turn")
+    }
+
+    func testTheTrackerFeedsTheRingFromReplyToRest() {
+        var turns = StellaRingTurnTracker()
+        var driver = StellaRingLiveDriver()
+        turns.update(replying: true, speaking: false, at: t0)
+        _ = driver.report(.init(activity: .thinking, lastTurn: turns.lastTurn), now: t0)
+        let end = t0.addingTimeInterval(4)
+        turns.ownerInterrupted()
+        turns.update(replying: false, speaking: false, at: end)
+        let step = driver.report(.init(activity: .ready, lastTurn: turns.lastTurn), now: end)
+        XCTAssertEqual(step.action, .update(.init(phase: .interrupted, detail: "Stopped at your request"), staleAfter: nil))
+        XCTAssertEqual(step.recheckAt, end.addingTimeInterval(StellaRingPresence.interruptedLinger))
     }
 
     func testResetForgetsARingTheOwnerOrSystemRemoved() {

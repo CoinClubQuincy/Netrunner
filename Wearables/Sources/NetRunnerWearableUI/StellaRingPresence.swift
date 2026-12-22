@@ -207,7 +207,7 @@ public enum StellaRingPresence {
             // A turn stamped in the future (clock change) is not shown.
             if now < until, end.at <= now {
                 return end.outcome == .interrupted
-                    ? show(.interrupted, "Stopped when you spoke", recheckAt: until)
+                    ? show(.interrupted, "Stopped at your request", recheckAt: until)
                     : show(.completed, "Finished", recheckAt: until)
             }
         }
@@ -362,4 +362,40 @@ public struct StellaRingReading: Equatable, Sendable {
     }
 
     public var accessibilityLabel: String { "Stella, \(label). \(detail)" }
+}
+
+/// Notes how Stella's last turn ended, so the ring can say "Done" or "Interrupted" for a
+/// moment. A turn is open while a reply is being written or spoken. It is fed the app's
+/// two facts whenever either changes, and told when the owner stops her.
+///
+/// Recording and transcribing are the owner's half of the exchange: they never open a turn,
+/// so a recording that is thrown away is not reported as "Done".
+public struct StellaRingTurnTracker: Equatable, Sendable {
+    public private(set) var lastTurn: StellaRingTurnEnd?
+    public private(set) var isOpen = false
+    private var cutShort = false
+
+    public init() {}
+
+    /// - Parameters:
+    ///   - replying: a reply is being generated now.
+    ///   - speaking: Stella is speaking now.
+    public mutating func update(replying: Bool, speaking: Bool, at now: Date) {
+        if replying || speaking {
+            if !isOpen {
+                isOpen = true
+                cutShort = false
+            }
+            return
+        }
+        guard isOpen else { return }
+        isOpen = false
+        lastTurn = StellaRingTurnEnd(cutShort ? .interrupted : .completed, at: now)
+        cutShort = false
+    }
+
+    /// The owner stopped Stella: Stop, or talking over her. Does nothing between turns.
+    public mutating func ownerInterrupted() {
+        if isOpen { cutShort = true }
+    }
 }
