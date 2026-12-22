@@ -527,12 +527,26 @@ def collect_voice(r: Report, udid: str):
 
 
 class Recorder:
+    """Screen recording of one simulator lane. NR_SWARM_VIDEO names the lanes to record
+    ("sim-b", "sim-a,sim-b"; default all, "0" for none): a full sim-a pass is about 1.5 GB of
+    video, which a host close to its disk floor cannot hold. A lane that is not recorded says so
+    in videos/; its result bundle and exported screenshots are still collected."""
+
     def __init__(self, udid: str, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.p = None
+        want = os.environ.get("NR_SWARM_VIDEO", "all")
+        if want != "all" and path.stem not in want.split(","):
+            path.with_name(path.stem + ".not-recorded.txt").write_text(
+                f"No screen recording was made of this lane: the run was started with NR_SWARM_VIDEO={want}.\n"
+                "The result bundle (xcresult/) and the exported screenshots are this lane's visual evidence.\n")
+            return
         self.p = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", str(path)],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def stop(self):
+        if self.p is None:
+            return
         self.p.send_signal(signal.SIGINT)
         try:
             self.p.wait(timeout=30)
