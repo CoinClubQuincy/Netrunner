@@ -37,6 +37,13 @@ final class FoundationModelsInferenceService: InferenceService {
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var loadedModelID: String?
     @ObservationIgnored private var liveSystemPrompt: String?
+    /// Sessions that are prepared (instructions loaded, prewarmed) and not yet used, by their instructions.
+    ///
+    /// A request takes one and it is never used again. Every request built here already carries its whole
+    /// conversation in the prompt, and a session keeps everything it has been sent, so a session used twice
+    /// held each earlier request as well: about three replies into a conversation the retained context
+    /// passed the model's window and the reply failed. Live mode keeps its own session, which is meant
+    /// to remember.
     @ObservationIgnored private var profileSessionCache: [String: LanguageModelSession] = [:]
 
     init() {
@@ -63,6 +70,9 @@ final class FoundationModelsInferenceService: InferenceService {
         prepared.prewarm()
 
         session = prepared
+        // `session` stays as the sign that the model is loaded (and keeps it loaded); requests take
+        // their own session, starting with one prepared here.
+        prepareSession(instructions: Self.defaultInstructions)
         loadedModelID = modelID
         isLoaded = true
         stats.loadTimeMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
@@ -181,7 +191,8 @@ final class FoundationModelsInferenceService: InferenceService {
             prompt: boundedProfile.prompt,
             using: requestSession.session,
             toolCallingMode: requestSession.toolCallingMode,
-            nativeToolBridge: requestSession.nativeToolBridge
+            nativeToolBridge: requestSession.nativeToolBridge,
+            prepareNextFor: requestSession.preparedInstructions
         )
     }
 
@@ -189,7 +200,8 @@ final class FoundationModelsInferenceService: InferenceService {
         prompt: String,
         using sourceSession: LanguageModelSession?,
         toolCallingMode: GenerationOptions.ToolCallingMode = .disallowed,
-        nativeToolBridge: FoundationModelsNativeToolBridge? = nil
+        nativeToolBridge: FoundationModelsNativeToolBridge? = nil,
+        prepareNextFor preparedInstructions: String? = nil
     ) -> AsyncThrowingStream<String, Error> {
         guard isLoaded, let sourceSession else {
             return AsyncThrowingStream { $0.finish(throwing: ModelBackendError.modelNotLoaded) }
@@ -244,12 +256,19 @@ final class FoundationModelsInferenceService: InferenceService {
                     }
                     continuation.finish()
                 } catch {
-                    continuation.finish(throwing: error)
+                    // The framework's own text for these is "The operation couldn't be completed.
+                    // (FoundationModels.LanguageModelError error -1.)", which tells the owner nothing.
+                    NRPerf.mark("llm.error", "backend=foundation_models \(String(reflecting: error).prefix(160))")
+                    continuation.finish(throwing: Self.readable(error))
                 }
 
                 let elapsed = CFAbsoluteTimeGetCurrent() - start
                 nativeToolBridge?.detach()
                 self.isGenerating = false
+                if let preparedInstructions, !Task.isCancelled {
+                    // Ready the next reply's session now, while nothing is generating.
+                    self.prepareSession(instructions: preparedInstructions)
+                }
                 self.stats.ttftMs = firstChunkTime ?? 0
                 self.stats.totalChunks = chunkCount
                 self.stats.chunksPerSec = (elapsed > 0 && chunkCount > 0) ? Double(chunkCount) / elapsed : 0
@@ -301,32 +320,34 @@ final class FoundationModelsInferenceService: InferenceService {
         for profile: PromptRuntimeProfile,
         fallback: LanguageModelSession?
     ) -> LanguageModelSession? {
-        let instructions = profile.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !instructions.isEmpty, instructions != Self.defaultInstructions else {
+        let instructions = Self.effectiveInstructions(profile.instructions)
+        if let prepared = profileSessionCache.removeValue(forKey: instructions) {
+            return prepared
+        }
+        guard case .available = SystemLanguageModel.default.availability else {
             return fallback
         }
-        if let cached = profileSessionCache[instructions] {
-            return cached
-        }
+        return makeSession(instructions: instructions)
+    }
 
-        let model = SystemLanguageModel.default
-        guard case .available = model.availability else {
-            return fallback
-        }
-
+    /// Keeps one unused, prewarmed session ready for these instructions.
+    private func prepareSession(instructions: String) {
+        guard isLoaded, profileSessionCache[instructions] == nil else { return }
+        guard case .available = SystemLanguageModel.default.availability else { return }
         if profileSessionCache.count >= 4 {
             profileSessionCache.removeAll(keepingCapacity: true)
         }
-        let dynamicSession = makeSession(instructions: instructions)
-        dynamicSession.prewarm()
-        profileSessionCache[instructions] = dynamicSession
-        return dynamicSession
+        let next = makeSession(instructions: instructions)
+        next.prewarm()
+        profileSessionCache[instructions] = next
     }
 
     private struct RequestSession {
         let session: LanguageModelSession?
         let toolCallingMode: GenerationOptions.ToolCallingMode
         let nativeToolBridge: FoundationModelsNativeToolBridge?
+        /// Instructions to prepare a fresh session for after this request; nil when the request built its own.
+        let preparedInstructions: String?
     }
 
     private func requestSession(
@@ -338,13 +359,15 @@ final class FoundationModelsInferenceService: InferenceService {
             return RequestSession(
                 session: nativeRequest.session,
                 toolCallingMode: .allowed,
-                nativeToolBridge: nativeRequest.bridge
+                nativeToolBridge: nativeRequest.bridge,
+                preparedInstructions: nil
             )
         }
         return RequestSession(
             session: profileSession(for: profile, fallback: fallback),
             toolCallingMode: .disallowed,
-            nativeToolBridge: nil
+            nativeToolBridge: nil,
+            preparedInstructions: Self.effectiveInstructions(profile.instructions)
         )
     }
 
@@ -414,6 +437,47 @@ final class FoundationModelsInferenceService: InferenceService {
             PCLog.debug("[FoundationModels] native tool call observed but execution remains in PhoneClaw tool chain: \(call.toolName)")
         }
         return LanguageModelSession(profile: profile)
+    }
+
+    /// What to tell the owner when the model could not answer. Anything that is not a model error
+    /// (a cancellation, for one) passes through unchanged.
+    /// Says only what this layer knows: it cannot tell whether a tool ran earlier in the same reply.
+    private static func readable(_ error: Error) -> Error {
+        guard let modelError = error as? LanguageModelError else { return error }
+        let text: String
+        switch modelError {
+        case .contextSizeExceeded:
+            text = tr(
+                "这段对话对设备端模型来说太长了。请开始新对话后再问一次。",
+                "This conversation is too long for the on-device model. Start a new conversation and ask again."
+            )
+        case .rateLimited:
+            text = tr(
+                "设备端模型正忙。请稍等片刻再问一次。",
+                "The on-device model is busy. Wait a moment and ask again."
+            )
+        case .guardrailViolation, .refusal:
+            text = tr(
+                "设备端模型拒绝了这个请求。",
+                "The on-device model declined this request."
+            )
+        case .unsupportedLanguageOrLocale:
+            text = tr(
+                "设备端模型不支持这种语言。",
+                "The on-device model does not support this language."
+            )
+        case .timeout:
+            text = tr(
+                "设备端模型用时过长。请再问一次。",
+                "The on-device model took too long. Ask again."
+            )
+        default:
+            text = tr(
+                "设备端模型无法回答。请再问一次，或开始新对话。",
+                "The on-device model could not answer. Ask again, or start a new conversation."
+            )
+        }
+        return FoundationModelsInferenceError.generationFailed(text)
     }
 
     private static func effectiveInstructions(_ instructions: String?) -> String {
@@ -700,9 +764,13 @@ private struct PhoneClawFoundationModelsTool: Tool, @unchecked Sendable {
 private enum FoundationModelsInferenceError: LocalizedError {
     case unsupportedModel(String)
     case unavailable(String)
+    /// The model was reached and could not answer; the text is ready to show.
+    case generationFailed(String)
 
     var errorDescription: String? {
         switch self {
+        case .generationFailed(let text):
+            return text
         case .unsupportedModel(let modelID):
             return tr(
                 "Apple Foundation Models 不支持模型 \(modelID)",
