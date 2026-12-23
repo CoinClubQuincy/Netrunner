@@ -21,6 +21,7 @@ The design rule: **the model interprets, the local Authority decides, and nothin
 - [Build from source](#build-from-source)
 - [Verify a build](#verify-a-build)
 - [NetRunner Gateway for Mac](#netrunner-gateway-for-mac)
+- [NetRunner Desktop](#netrunner-desktop)
 - [Connecting to ARC](#connecting-to-arc)
 - [Repository map](#repository-map)
 - [Documentation map](#documentation-map)
@@ -73,7 +74,8 @@ Evidence levels: **SOURCE** (code present) · **UNIT** (automated test) · **SIM
 | Executable plan loop | UNIT (44 checks) + LIVE on the Mac | — |
 | Board and Map bound to run events | DEVICE (Board), UNIT | Map colouring captured on device |
 | ARC observations | SOURCE on the phone; ARC-side gateway merged in the ARC repo | Owner authorization hold; live HTTPS endpoint |
-| Mac, Duo, Watch and other clients | Not started (Mac gateway exists; see below) | Roadmap milestone M9 |
+| NetRunner Desktop (Windows, macOS, Linux) | UNIT + CI: contract tests shared with the phone, Rust endpoint and storage tests, unsigned installers built on all three platforms | Owner acceptance of the installed app; live gateway session; signing |
+| Duo, Watch and other clients | Not started | Roadmap milestone M9 |
 
 Nothing in this table is a release certification.
 
@@ -183,6 +185,12 @@ bash install-login-agent.sh     # optional: install to ~/Applications and start 
 bash install-login-agent.sh --remove
 ```
 
+## NetRunner Desktop
+
+[`Desktop/`](Desktop) is NetRunner on Windows, macOS and Linux: Stella Chat, Multi-Terminal and Cyberdeck Map in a Tauri app. It edits plans on a larger screen, runs Claude Code sessions on a paired Mac (build turns need approval of the exact request) and reads ARC without changing it. The phone remains the authority for identities, rules and consequential actions. Plans use the same contract on both devices; the [shared fixtures](Docs/contracts) are tested by the Swift code and the desktop alike.
+
+Installers are built by CI for every change; see the [desktop README](Desktop/README.md) for downloads, the security model and building from source.
+
 ## Connecting to ARC
 
 ARC is a separate, open repository: [Augmented Runtime Command & Control Server](https://github.com/CoinClubQuincy/Augmented-Runtime-Command-Control-Server). Its [`netrunner_gateway/`](https://github.com/CoinClubQuincy/Augmented-Runtime-Command-Control-Server/tree/main/netrunner_gateway) module is the ARC side of this connection: twelve fixed, read-only observations (system status, storage, services, VMs, containers, toolchain, security posture and more), an optional durable job queue, and a lifecycle event feed. Every observation is re-checked against ARC's live registry and returns a canonical receipt.
@@ -201,9 +209,11 @@ Skills/           Skill manifests and prompts (Stella, Cyberdeck, Quickhack, ARC
 Tools/            Tool handlers, ARC bridge, plan runner, system router
 UI/               SwiftUI surfaces: Stella, Board, Map, Multi-Terminal, Quickhacks, setup
 MacGateway/       NetRunner Gateway.app and the isolated build worker
+Desktop/          NetRunner Desktop: Tauri app for Windows, macOS and Linux
 Tests/            Swift test package and standalone harnesses
 Scripts/          Preflight, source inventory, simulator journeys, IPA validation
 Docs/             Product contracts, roadmap, ledger, architecture and upstream notes
+Docs/contracts/   Machine-checked contracts and fixtures shared by the phone and the desktop
 ```
 
 ## Documentation map
@@ -216,6 +226,7 @@ Docs/             Product contracts, roadmap, ledger, architecture and upstream 
 | Understand Stella | [Continuity](Docs/STELLA_CONTINUITY.md), [authority ledger](Docs/STELLA_AUTHORITY_LEDGER.md), [native auth](Docs/STELLA_AUTH_NATIVE.md), [executive review](Docs/STELLA_EXECUTIVE_REVIEW.md) |
 | Understand the ARC integration | [ARC client](Docs/NETRUNNER_ARC.md), [ARC/IML contract](Docs/NETRUNNER_ARC_IML_MASTER_CONTRACT.md), [command center](Docs/NETRUNNER_COMMAND_CENTER.md) |
 | Understand providers and handoffs | [Provider orchestration](Docs/NETRUNNER_PROVIDER_ORCHESTRATION.md), [universal workflows](Docs/NETRUNNER_UNIVERSAL_WORKFLOWS.md) |
+| Use or build NetRunner Desktop | [Desktop README](Desktop/README.md), [shared contracts](Docs/contracts/README.md) |
 | Understand Quickhacks and devices | [Quickhack modes](Docs/NETRUNNER_QUICKHACK_MODES.md), [companions](Docs/NETRUNNER_COMPANIONS.md), [Duo](Docs/NETRUNNER_DUO.md) |
 | Understand interfaces generated from intent | [IML](Docs/NETRUNNER_IML.md) |
 | Review known gaps | [Gap register](Docs/NETRUNNER_GAPS.md) |

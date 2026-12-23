@@ -14,6 +14,8 @@ cpal Authority/**
 cpal Wearables/**
 cpal UITests/**
 cpal Tests/NetRunnerStandalone/**
+cpal Desktop/**
+cpal Docs/contracts/**
 
 # Replaced artwork at a PhoneClaw path (NetRunner's own icon, commit 209d8a4)
 cpal-replaced Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
@@ -26,6 +28,7 @@ cpal Docs/licensing/**
 cpal Scripts/netrunner_license_map.py
 
 # Individual files
+cpal .github/workflows/netrunner-desktop.yml
 cpal .github/workflows/netrunner-standalone.yml
 cpal Agent/Engine/GoldenProbe.swift
 cpal Agent/Engine/GoldenRequests.swift

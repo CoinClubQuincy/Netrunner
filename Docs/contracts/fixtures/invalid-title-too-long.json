@@ -1,0 +1,74 @@
+{
+  "id": "00000000-0000-4000-8000-000000000999",
+  "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "kind": "start",
+      "title": "Starting conditions",
+      "plan": "",
+      "acceptance": "",
+      "role": "planner",
+      "state": "draft"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "kind": "middle",
+      "title": "Execution plan",
+      "plan": "",
+      "acceptance": "",
+      "role": "executor",
+      "state": "draft"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "kind": "middle",
+      "title": "Independent evaluation",
+      "plan": "",
+      "acceptance": "",
+      "role": "evaluator",
+      "state": "draft"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "kind": "end",
+      "title": "End conditions",
+      "plan": "",
+      "acceptance": "",
+      "role": "owner",
+      "state": "draft"
+    }
+  ],
+  "edges": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "from": "00000000-0000-4000-8000-000000000001",
+      "to": "00000000-0000-4000-8000-000000000002",
+      "condition": "advance"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "from": "00000000-0000-4000-8000-000000000002",
+      "to": "00000000-0000-4000-8000-000000000003",
+      "condition": "advance"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "from": "00000000-0000-4000-8000-000000000003",
+      "to": "00000000-0000-4000-8000-000000000004",
+      "condition": "success"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000104",
+      "from": "00000000-0000-4000-8000-000000000003",
+      "to": "00000000-0000-4000-8000-000000000002",
+      "condition": "failure"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000105",
+      "from": "00000000-0000-4000-8000-000000000004",
+      "to": "00000000-0000-4000-8000-000000000001",
+      "condition": "reassess"
+    }
+  ]
+}
