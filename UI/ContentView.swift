@@ -1247,7 +1247,7 @@ struct ContentView: View {
                 ProgressView()
                     .controlSize(.mini)
                     .scaleEffect(0.72)
-                    .tint(hint.isWarning ? Theme.accent : Theme.textSecondary)
+                    .tint(hint.isWarning ? NRState.warning.color : Theme.textSecondary)
                     .frame(width: 12, height: 12)
             } else if let symbolName = hint.symbolName {
                 Image(systemName: symbolName)
@@ -1260,7 +1260,7 @@ struct ContentView: View {
                 .minimumScaleFactor(0.76)
         }
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(hint.isWarning ? Theme.accent : Theme.textSecondary)
+        .foregroundStyle(hint.isWarning ? NRState.warning.color : Theme.textSecondary)
         .padding(.horizontal, 10)
         .frame(height: UIScale.topStatusChipDiameter)
         .frame(maxWidth: 230)
@@ -2011,7 +2011,8 @@ struct ContentView: View {
     private var commentaryStellaOverlay: some View {
         let level: Double = isTapRecording ? Double(audioCapture.peakLevel) : (replySpeaker.speaking ? 0.6 : 0)
         return ZStack {
-            Theme.bg.opacity(0.96).ignoresSafeArea()
+            // Opaque: the console underneath must not show through the conversation.
+            Theme.bg.ignoresSafeArea()
             VStack(spacing: 22) {
                 HStack {
                     Text("Talking with Stella")

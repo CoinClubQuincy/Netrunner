@@ -556,7 +556,7 @@ struct NetRunnerRoot: View {
                         .zIndex(1)
                         if cyberdeckView == .board {
                             if let err = workspace.loadError {
-                                Text(err).font(.footnote).foregroundStyle(Theme.accent)
+                                Text(err).font(.footnote).foregroundStyle(NRState.failed.color)
                                     .accessibilityIdentifier("board.loadError")
                             }
                             NRPlanBoard(graphs: boardGraphs, selection: $boardPlanID,
@@ -995,8 +995,9 @@ private struct NRPlanBoard: View {
                 let st = run.state
                 Text(st.status.title + " · steps \(st.totalVisits)/\(run.budget.maxVisits) · loops \(st.loops)/\(run.budget.maxLoops)")
                     .font(Theme.mono(11))
-                    .foregroundStyle(st.status == .accepted ? Theme.accentGreen
-                                     : (st.status == .running || st.status == .reconcileRequired) ? Theme.cyan : Theme.warning)
+                    .foregroundStyle(st.status == .accepted ? NRState.complete.color
+                                     : (st.status == .running || st.status == .reconcileRequired) ? NRState.working.color
+                                     : st.status == .journalFailed ? NRState.failed.color : NRState.warning.color)
                 if let pending = st.pendingAttempt, runs.macAvailable,
                    let node = run.graph.nodes.first(where: { $0.id == pending }), node.role != .owner {
                     if runs.dispatching.contains(pending) {
@@ -1086,9 +1087,10 @@ private struct NRPlanBoard: View {
     private func card(_ node: NetRunnerGraphNode, depth: Int, state: NetRunnerCardState?, planID: UUID) -> some View {
         let label = node.kind == .start ? "START" : node.kind == .end ? "END · PROTECTED" : depth > 0 ? "SUBPLAN" : "PLAN"
         let tint: Color = switch state?.status {
-        case .running: Theme.cyan
-        case .passed, .accepted: Theme.accentGreen
-        case .failed, .blocked: Theme.warning
+        case .running: NRState.working.color
+        case .passed, .accepted: NRState.complete.color
+        case .failed: NRState.failed.color
+        case .blocked: NRState.warning.color
         default: Theme.textTertiary
         }
         return HStack(alignment: .top, spacing: 0) {
@@ -1392,8 +1394,9 @@ struct NRPane: View {
         let run = agentRun
         let status = agentStatus(a, run: run)
         let color: Color = switch status {
-        case .running: Theme.cyan
-        case .failed, .waitingForApproval: Theme.warning
+        case .running: NRState.working.color
+        case .failed: NRState.failed.color
+        case .waitingForApproval: NRState.approval.color
         default: Theme.textTertiary
         }
         return HStack(spacing: 8) {
@@ -1500,7 +1503,7 @@ struct NRPane: View {
             var l: [(String, Color)] = [("$ status", Theme.textPrimary)]
             for s in [probe.networkLine] + probe.lines where !s.isPreUnlockFeed && s.id != "last" {
                 l.append(("\(s.label.lowercased())  \(s.value.lowercased())",
-                          s.level == .warn ? Theme.warning : s.level == .fail ? Theme.accent : Theme.textSecondary))
+                          s.level == .warn ? NRState.warning.color : s.level == .fail ? NRState.failed.color : Theme.textSecondary))
             }
             if let prev = UserDefaults.standard.object(forKey: "netrunner.lock.previousUnlockAt") as? Date {
                 l.append(("previous session  \(LockTerminalProbe.ago(prev).lowercased())", Theme.textSecondary))
@@ -1517,9 +1520,10 @@ struct NRPane: View {
         case .observation(let run):
             return run.records.flatMap { record -> [(String, Color)] in
                 let resultColor: Color = switch record.state {
-                case .succeeded: Theme.accentGreen
-                case .failed, .interrupted: Theme.warning
-                case .running: Theme.cyan
+                case .succeeded: NRState.complete.color
+                case .failed: NRState.failed.color
+                case .interrupted: NRState.warning.color
+                case .running: NRState.working.color
                 case .ready: Theme.textSecondary
                 }
                 var evidence: [(String, Color)] = [("\(record.state.title)  \(record.step.reviewDescription)", resultColor)]
@@ -1959,9 +1963,10 @@ struct NRWebGraph: View {
 
     private func color(_ n: NRWebNode) -> Color {
         switch n.state {
-        case "blocked", "rejected", "missing", "failed", "interrupted": return Theme.warning
-        case "accepted", "succeeded": return Theme.accentGreen
-        case "running": return Theme.cyan
+        case "rejected", "failed": return NRState.failed.color
+        case "blocked", "missing", "interrupted": return NRState.warning.color
+        case "accepted", "succeeded": return NRState.complete.color
+        case "running": return NRState.working.color
         default: break
         }
         switch n.kind {

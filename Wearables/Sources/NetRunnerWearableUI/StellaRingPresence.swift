@@ -76,6 +76,8 @@ public enum StellaRingPhase: String, CaseIterable, Codable, Sendable {
 }
 
 /// The ring's five colors. Neon pink is Stella's own; the rest say what kind of moment it is.
+/// Approval is violet, not amber: amber means "warning" everywhere else in NetRunner and in its
+/// sibling products, and a request for the owner's decision is not a warning.
 public enum StellaRingTone: String, CaseIterable, Codable, Sendable {
     case signature, working, success, approval, failure
 
@@ -85,7 +87,7 @@ public enum StellaRingTone: String, CaseIterable, Codable, Sendable {
         case .signature: (1.00, 0.18, 0.62)   // neon pink
         case .working: (0.20, 0.86, 0.95)     // cyan
         case .success: (0.30, 0.86, 0.50)     // green
-        case .approval: (1.00, 0.72, 0.22)    // amber
+        case .approval: (0.64, 0.34, 1.00)    // violet
         case .failure: (0.98, 0.30, 0.30)     // red
         }
     }
@@ -95,7 +97,7 @@ public enum StellaRingTone: String, CaseIterable, Codable, Sendable {
         case .signature: "pink"
         case .working: "cyan"
         case .success: "green"
-        case .approval: "amber"
+        case .approval: "violet"
         case .failure: "red"
         }
     }

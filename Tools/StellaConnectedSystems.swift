@@ -291,6 +291,11 @@ struct StellaConnectedSystemsSettings: View {
             HStack {
                 Text(p.name).font(.subheadline.bold())
                 Spacer()
+                // Glyph + word + colour: a connection's state never rests on colour alone.
+                if let symbol = Self.state(p.health)?.symbol {
+                    Image(systemName: symbol).font(.caption.bold()).foregroundStyle(Self.color(p.health))
+                        .accessibilityHidden(true)
+                }
                 Text(Self.label(p.health)).font(.caption.bold()).foregroundStyle(Self.color(p.health))
                     .accessibilityIdentifier("systems.\(p.id).health")
             }
@@ -343,13 +348,20 @@ struct StellaConnectedSystemsSettings: View {
         case .unchecked: return "NOT CHECKED"
         }
     }
-    static func color(_ h: StellaMCPHealth) -> Color {
+    /// A connection's health in the app's state language. Needing a sign-in is the owner's move,
+    /// not a failure; a connection nobody has checked is "not verified", not a warning.
+    static func state(_ h: StellaMCPHealth) -> NRState? {
         switch h {
-        case .healthy: return Theme.accentGreen
-        case .degraded, .unchecked: return Theme.warning
-        case .offline, .unauthorized: return Theme.danger
-        case .disabled: return Theme.textTertiary
+        case .healthy: return .live
+        case .degraded: return .warning
+        case .offline: return .failed
+        case .unauthorized: return .approval
+        case .unchecked: return .notVerified
+        case .disabled: return nil
         }
+    }
+    static func color(_ h: StellaMCPHealth) -> Color {
+        state(h)?.color ?? Theme.textTertiary
     }
     static func describe(_ error: Error) -> String {
         switch error as? StellaMCPProfileError {

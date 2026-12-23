@@ -463,7 +463,7 @@ extension NetRunnerCardStatus {
         case .blocked: return "Blocked"
         }
     }
-    /// The state string the Map already colors (running cyan, succeeded green, failed amber).
+    /// The state string the Map already colors (running cyan, succeeded green, failed red, blocked amber).
     var mapState: String? {
         switch self {
         case .waiting: return nil

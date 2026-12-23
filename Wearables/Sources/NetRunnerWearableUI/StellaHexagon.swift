@@ -16,15 +16,22 @@ public enum StellaActivity: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    var tint: Color {
+    /// The Dynamic Island ring's tone for the same moment. The ring in the app and the ring in
+    /// the island are one ring: neon pink while Stella is present, listening or speaking, cyan
+    /// while she thinks or works. Attention is a warning (something to look at, nothing broken)
+    /// and has no island tone of its own; it keeps the app's amber.
+    var tone: StellaRingTone? {
         switch self {
-        case .ready: Color(red: 0.65, green: 0.79, blue: 0.87)
-        case .listening: Color(red: 0.40, green: 0.85, blue: 0.93)
-        case .thinking: Color(red: 0.70, green: 0.65, blue: 0.93)
-        case .speaking: Color(red: 0.53, green: 0.83, blue: 0.71)
-        case .executing: Color(red: 0.98, green: 0.37, blue: 0.47)
-        case .attention: Color(red: 0.95, green: 0.74, blue: 0.46)
+        case .ready, .listening, .speaking: .signature
+        case .thinking, .executing: .working
+        case .attention: nil
         }
+    }
+
+    var tint: Color {
+        guard let tone else { return Color(red: 0.85, green: 0.67, blue: 0.46) }
+        let c = tone.rgb
+        return Color(red: c.red, green: c.green, blue: c.blue)
     }
 }
 

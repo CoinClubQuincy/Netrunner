@@ -284,7 +284,7 @@ struct NRQuickhackView: View {
                 Text(detail).font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
             }
             Spacer()
-            if let status { Text(status).font(.system(size: 13)).foregroundStyle(status == "Running" ? Theme.accent : Theme.textTertiary) }
+            if let status { Text(status).font(.system(size: 13)).foregroundStyle(status == "Running" ? NRState.working.color : Theme.textTertiary) }
         }
     }
 

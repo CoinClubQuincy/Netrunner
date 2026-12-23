@@ -126,8 +126,41 @@ final class StellaRingPresenceTests: XCTestCase {
         XCTAssertEqual(StellaRingPhase.completed.tone, .success)
         XCTAssertEqual(StellaRingPhase.waitingForApproval.tone, .approval)
         XCTAssertEqual(StellaRingPhase.error.tone, .failure)
-        XCTAssertEqual(StellaRingTone.allCases.map(\.name), ["pink", "cyan", "green", "amber", "red"])
+        XCTAssertEqual(StellaRingTone.allCases.map(\.name), ["pink", "cyan", "green", "violet", "red"])
         XCTAssertEqual(Set(StellaRingTone.allCases.map { "\($0.rgb)" }).count, StellaRingTone.allCases.count)
+    }
+
+    private func hue(_ tone: StellaRingTone) -> Double {
+        let c = tone.rgb
+        let top = max(c.red, c.green, c.blue), spread = top - min(c.red, c.green, c.blue)
+        var h = top == c.red ? 60 * ((c.green - c.blue) / spread)
+            : top == c.green ? 60 * ((c.blue - c.red) / spread + 2) : 60 * ((c.red - c.green) / spread + 4)
+        if h < 0 { h += 360 }
+        return h
+    }
+
+    private func apart(_ a: Double, _ b: Double) -> Double { min(abs(a - b), 360 - abs(a - b)) }
+
+    func testApprovalHasItsOwnHueAndIsNotAWarning() {
+        // Amber (about 38 degrees) means "warning" in the app and in its sibling products. Asking
+        // the owner to decide is not a warning and not a failure, so it sits far from both.
+        let approval = hue(.approval)
+        XCTAssertGreaterThan(apart(approval, 38), 90, "approval is nowhere near warning amber")
+        for other in StellaRingTone.allCases where other != .approval {
+            XCTAssertGreaterThan(apart(approval, hue(other)), 55, "approval is told apart from \(other.name)")
+        }
+    }
+
+    func testTheRingInTheAppUsesTheIslandRingsTones() {
+        // One ring: the same moment has the same color in the app and in the Dynamic Island.
+        for (activity, phase) in [(StellaActivity.ready, StellaRingPhase.idle), (.listening, .listening),
+                                  (.speaking, .speaking), (.thinking, .processing), (.executing, .agentWorking)] {
+            XCTAssertEqual(activity.tone, phase.tone, "\(activity) in the app, \(phase) in the island")
+        }
+        // Work is never drawn in Stella's own pink, and never in failure red.
+        XCTAssertEqual(StellaActivity.executing.tone, .working)
+        // "Attention" is a warning (something to look at, nothing broken): amber, no island tone.
+        XCTAssertNil(StellaActivity.attention.tone)
     }
 
     func testEveryStateHasItsOwnLabelAndSymbolSoColorIsNeverTheOnlyCue() {

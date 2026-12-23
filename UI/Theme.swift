@@ -66,6 +66,82 @@ struct Theme {
     #endif
 }
 
+// MARK: - State language
+//
+// Seven states, the same seven on every NetRunner surface and in its sibling products. Each has its
+// own colour, glyph and word, so a state never rests on colour alone.
+//
+//   working       something is executing now              cyan    gears
+//   approval      the owner must decide                   violet  raised hand
+//   warning       look at this; nothing has broken yet    amber   triangle
+//   failed        it broke, or it was refused             red     octagon
+//   complete      finished and checked                    green   tick
+//   live          a real source, flowing now              green   radio waves
+//   notVerified   nobody has checked this                 grey    dashed
+//
+// The brand accent (Theme.accent) marks what is NetRunner's own and what can be tapped. It is never
+// a state. Approval takes the Dynamic Island ring's own colour (StellaRingTone.approval), so the app
+// and the ring cannot drift apart; working and failed already match the ring's cyan and red.
+enum NRState: String, CaseIterable {
+    case working, approval, warning, failed, complete, live, notVerified
+
+    var color: Color {
+        switch self {
+        case .working: return Theme.cyan
+        case .approval:
+            let c = StellaRingTone.approval.rgb
+            return Color(red: c.red, green: c.green, blue: c.blue)
+        case .warning: return Theme.warning
+        case .failed: return Theme.danger
+        case .complete, .live: return Theme.accentGreen
+        case .notVerified: return Theme.textSecondary
+        }
+    }
+
+    /// SF Symbol.
+    var symbol: String {
+        switch self {
+        case .working: return "gearshape.2.fill"
+        case .approval: return "hand.raised.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .failed: return "xmark.octagon.fill"
+        case .complete: return "checkmark.circle.fill"
+        case .live: return "dot.radiowaves.left.and.right"
+        case .notVerified: return "questionmark.circle"
+        }
+    }
+
+    /// The word shown, and read aloud, when the caller has no better one.
+    var label: String {
+        switch self {
+        case .working: return "Working"
+        case .approval: return "Approval needed"
+        case .warning: return "Warning"
+        case .failed: return "Failed"
+        case .complete: return "Done"
+        case .live: return "Live"
+        case .notVerified: return "Not verified"
+        }
+    }
+}
+
+/// A state as glyph + words in the state's colour.
+struct NRStateLabel: View {
+    let state: NRState
+    var text: String? = nil
+    var font: Font = .caption
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: state.symbol).accessibilityHidden(true)
+            Text(text ?? state.label)
+        }
+        .font(font)
+        .foregroundStyle(state.color)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Hex Color（跨平台）
 
 extension Color {

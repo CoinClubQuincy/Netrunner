@@ -142,7 +142,7 @@ struct StellaStateSettings: View {
                     .font(.caption).foregroundStyle(Theme.textTertiary)
             }
             ForEach(attention.indices, id: \.self) { i in
-                Text("Attention: " + attention[i].message).font(.caption).foregroundStyle(Theme.accent)
+                NRStateLabel(state: .warning, text: "Attention: " + attention[i].message)
             }
             ForEach(beliefs, id: \.key) { b in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

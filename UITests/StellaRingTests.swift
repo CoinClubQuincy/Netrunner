@@ -74,10 +74,10 @@ final class StellaRingTests: NRJourney {
         add(tree)
     }
 
-    /// The hue each state's ring is drawn in (StellaRingTone): pink, cyan, green, amber, red.
+    /// The hue each state's ring is drawn in (StellaRingTone): pink, cyan, green, violet, red.
     private static let hue: [String: Double] = [
         "idle": 328, "listening": 328, "speaking": 328, "interrupted": 328,
-        "processing": 187, "agentWorking": 187, "completed": 141, "waitingForApproval": 38, "error": 0,
+        "processing": 187, "agentWorking": 187, "completed": 141, "waitingForApproval": 267, "error": 0,
     ]
 
     /// How many pixels inside the ring's own frame are drawn in the state's color, read from a
@@ -139,6 +139,20 @@ final class StellaRingTests: NRJourney {
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
     }
 
+    /// Until the owner answers it, iOS asks under every Live Activity on the Lock Screen whether
+    /// to keep allowing them from this app. That is Apple's own question, not part of the ring.
+    /// Answer it as an owner who wants the ring would, so the picture shows the ring alone.
+    @discardableResult
+    private func allowLiveActivitiesIfAsked() -> Bool {
+        let allow = springboard.buttons["Allow"]
+        guard allow.waitForExistence(timeout: 2) else { return false }
+        screen("live activities question")
+        allow.tap()
+        sleep(1)
+        log.append("answered iOS's Live Activities question: Allow")
+        return true
+    }
+
     private func photograph(_ state: String, label: String) {
         // The fixture needs no model: enter the main interface the way the other model-free
         // journeys do, so a simulator with no model set up shows Stella and not first-run setup.
@@ -173,8 +187,9 @@ final class StellaRingTests: NRJourney {
         sleep(2)
         pressLockButton()
         sleep(2)
-        let locked = ringLabel(timeout: 10)
+        var locked = ringLabel(timeout: 10)
         log.append("lock screen: " + (locked ?? "not found"))
+        if allowLiveActivitiesIfAsked() { locked = ringLabel(timeout: 5) ?? locked }
         let onLock = drawn(state, "lock screen")
         screen("\(state) lock screen")
         if locked == nil { attachSystemTree("system-tree-lock-\(state)") }
