@@ -59,6 +59,7 @@
 		2D1A219026C529C7599C075F /* StellaMCPDirectoryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF162872285C3A5346F2A00 /* StellaMCPDirectoryAdapter.swift */; };
 		A1F4ED7971B740ABEC364F8A /* StellaGatewayDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3413907EE8D4B259A60B3D /* StellaGatewayDirectory.swift */; };
 		10D695CA60D1FB4D2FD88A8C /* StellaGatewayTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98D04DBFACEAD0F0B6275229 /* StellaGatewayTools.swift */; };
+		8DF610514307233B33760E5D /* StellaGatewayApproval.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C1B3269FC5B20125C17645 /* StellaGatewayApproval.swift */; };
 		16F454713742C94998C9176D /* StellaNativeRegistrySource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9105C40223FCD4C5C14E9BB /* StellaNativeRegistrySource.swift */; };
 		1BDBE0D1A10DC28A002BB83E /* StellaExecutiveReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 730CAE08BB17EB97BC586B45 /* StellaExecutiveReview.swift */; };
 		45B7FEC6C4D055F44A87BFA9 /* PhoneClawApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD9808FE93325C3CE4CFA00 /* PhoneClawApp.swift */; };
@@ -482,6 +483,7 @@
 		9CF162872285C3A5346F2A00 /* StellaMCPDirectoryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaMCPDirectoryAdapter.swift; path = Tools/StellaMCPDirectoryAdapter.swift; sourceTree = SOURCE_ROOT; };
 		FE3413907EE8D4B259A60B3D /* StellaGatewayDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaGatewayDirectory.swift; path = Tools/StellaGatewayDirectory.swift; sourceTree = SOURCE_ROOT; };
 		98D04DBFACEAD0F0B6275229 /* StellaGatewayTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaGatewayTools.swift; path = Tools/StellaGatewayTools.swift; sourceTree = SOURCE_ROOT; };
+		D4C1B3269FC5B20125C17645 /* StellaGatewayApproval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaGatewayApproval.swift; path = Tools/StellaGatewayApproval.swift; sourceTree = SOURCE_ROOT; };
 		D9105C40223FCD4C5C14E9BB /* StellaNativeRegistrySource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaNativeRegistrySource.swift; path = Tools/StellaNativeRegistrySource.swift; sourceTree = SOURCE_ROOT; };
 		730CAE08BB17EB97BC586B45 /* StellaExecutiveReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaExecutiveReview.swift; path = Tools/StellaExecutiveReview.swift; sourceTree = SOURCE_ROOT; };
 		16F2603FA57C43AE815333D1 /* GoldenHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenHarness.swift; sourceTree = "<group>"; };
@@ -1319,6 +1321,7 @@
 				9CF162872285C3A5346F2A00 /* StellaMCPDirectoryAdapter.swift */,
 				FE3413907EE8D4B259A60B3D /* StellaGatewayDirectory.swift */,
 				98D04DBFACEAD0F0B6275229 /* StellaGatewayTools.swift */,
+				D4C1B3269FC5B20125C17645 /* StellaGatewayApproval.swift */,
 				D9105C40223FCD4C5C14E9BB /* StellaNativeRegistrySource.swift */,
 				730CAE08BB17EB97BC586B45 /* StellaExecutiveReview.swift */,
 				C35891D8900C410EA464AAFD /* StellaSituation.swift */,
@@ -1895,6 +1898,7 @@
 				2D1A219026C529C7599C075F /* StellaMCPDirectoryAdapter.swift in Sources */,
 				A1F4ED7971B740ABEC364F8A /* StellaGatewayDirectory.swift in Sources */,
 				10D695CA60D1FB4D2FD88A8C /* StellaGatewayTools.swift in Sources */,
+				8DF610514307233B33760E5D /* StellaGatewayApproval.swift in Sources */,
 				16F454713742C94998C9176D /* StellaNativeRegistrySource.swift in Sources */,
 				1BDBE0D1A10DC28A002BB83E /* StellaExecutiveReview.swift in Sources */,
 				D24353BFC202494ABE3DE171 /* StellaSituation.swift in Sources */,
