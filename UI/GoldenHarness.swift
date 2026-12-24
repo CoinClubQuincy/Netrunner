@@ -157,6 +157,12 @@ final class GoldenHarness: ObservableObject {
         obs.timedOut = timedOut
         obs.replyChars = reply.count
         obs.reply = String(reply.prefix(400))
+        if engine.messages.count > base {
+            obs.notice = GoldenRequests.notice(in: engine.messages[base...].map {
+                (role: $0.role == .assistant ? "assistant" : ($0.role == .system ? "system" : "user"),
+                 content: $0.content, isSkillCard: $0.skillName != nil)
+            })
+        }
         return (obs, reply)
     }
 
