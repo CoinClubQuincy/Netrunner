@@ -42,6 +42,10 @@ struct GoldenTurnObservation: Codable, Equatable {
     var replyChars = 0
     /// First 400 characters of the reply, so a content failure can be read from the report.
     var reply = ""
+    /// When the turn ended with no answer and the app showed a notice instead (an error line, "context
+    /// is too long", "the model is still starting"), the first 400 characters of that notice. Without
+    /// this such a turn is recorded as an empty reply and the report cannot say why.
+    var notice: String? = nil
 }
 
 struct GoldenToolCall: Codable, Equatable {
@@ -59,6 +63,16 @@ struct GoldenCheck: Codable, Equatable {
 
 enum GoldenRequests {
     /// Scores a case. `reply` is the last turn's reply text, used only here and never stored.
+    /// The notice a turn ended with, from the messages added during the turn (oldest first): the
+    /// last app notice that is not a skill progress card. Nil when the turn produced an answer.
+    static func notice(in added: [(role: String, content: String, isSkillCard: Bool)]) -> String? {
+        let answered = added.contains { $0.role == "assistant" && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !answered else { return nil }
+        let text = added.last { $0.role == "system" && !$0.isSkillCard
+            && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?.content
+        return text.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400)) }
+    }
+
     static func score(_ c: GoldenCase, turns: [GoldenTurnObservation], reply: String) -> [GoldenCheck] {
         var checks: [GoldenCheck] = []
         guard let last = turns.last else { return [GoldenCheck(name: "ran", passed: false, detail: "no turns ran")] }
@@ -67,6 +81,14 @@ enum GoldenRequests {
         }
         checks.append(.init(name: "replied", passed: last.replyChars > 0 || !last.tools.isEmpty,
                             detail: "\(last.replyChars) chars, \(last.tools.count) tool call(s)"))
+        // A notice in place of an answer is its own failure, named with the notice's words, on any
+        // turn: the person asked something and got a status line.
+        for (index, turn) in turns.enumerated() where turn.replyChars == 0 && turn.tools.isEmpty {
+            if let notice = turn.notice?.trimmingCharacters(in: .whitespacesAndNewlines), !notice.isEmpty {
+                checks.append(.init(name: "answered turn \(index + 1)", passed: false,
+                                    detail: "ended with a notice instead of an answer: \(notice.prefix(200))"))
+            }
+        }
         if let skill = c.expectSkill {
             let seen = Set(last.routedSkills + last.loadedSkills)
             if skill == "none" {
