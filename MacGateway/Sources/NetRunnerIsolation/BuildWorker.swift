@@ -53,6 +53,13 @@ public struct BuildReceipt: Codable, Equatable, Sendable {
     public var refused: String?
     public var outputSHA256: String
     public var outputPath: String
+
+    public init(id: String, command: String, workspace: String, backend: String, startedAt: Date, endedAt: Date,
+                exitCode: Int32?, timedOut: Bool, refused: String?, outputSHA256: String, outputPath: String) {
+        self.id = id; self.command = command; self.workspace = workspace; self.backend = backend
+        self.startedAt = startedAt; self.endedAt = endedAt; self.exitCode = exitCode; self.timedOut = timedOut
+        self.refused = refused; self.outputSHA256 = outputSHA256; self.outputPath = outputPath
+    }
 }
 
 public enum BuildWorkerError: Error, Equatable, CustomStringConvertible {
@@ -80,8 +87,40 @@ public protocol IsolationBackend: Sendable {
 /// Seatbelt (sandbox-exec). Deprecated by Apple but functional on macOS 26; kept behind the
 /// protocol so it can be replaced (e.g. a VM or container backend) without touching the worker.
 public struct SeatbeltBackend: IsolationBackend {
-    public let name = "seatbelt"
-    public init() {}
+    public let name: String
+    /// The build worker's boundary denies the network. The gateway's tool surface may lift that for
+    /// one owner-approved external-effect command; nothing else about the boundary changes.
+    public let allowNetwork: Bool
+    /// Extra folders a general shell command may not read (the build profile's list plus these).
+    public let strictReads: Bool
+    public init() { name = "seatbelt"; allowNetwork = false; strictReads = false }
+    public init(allowNetwork: Bool, strictReads: Bool) {
+        self.name = allowNetwork ? "seatbelt+network" : "seatbelt"
+        self.allowNetwork = allowNetwork
+        self.strictReads = strictReads
+    }
+
+    /// Further credential and personal-data folders denied to general shell commands.
+    public static let strictReadDenials = [
+        "/.gnupg", "/.docker", "/.kube", "/.azure", "/.okta", "/.terraform.d", "/.npmrc", "/.pypirc",
+        "/.vault-token", "/.zsh_history", "/.bash_history", "/.zsh_sessions",
+        "/Library/Safari", "/Library/Cookies", "/Library/Containers", "/Library/Group Containers",
+        "/Library/Mobile Documents", "/Library/CloudStorage", "/Library/Accounts", "/Pictures",
+    ]
+
+    /// The profile this backend applies.
+    public var effectiveProfile: String {
+        var p = Self.profile
+        if allowNetwork {
+            p = p.replacingOccurrences(of: "(deny network*)\n", with: "")
+                 .replacingOccurrences(of: "(allow network* (local unix-socket))\n", with: "")
+        }
+        if strictReads {
+            let lines = Self.strictReadDenials.map { "  (subpath (string-append (param \"HOME\") \"\($0)\"))" }
+            p += "\n(deny file-read*\n" + lines.joined(separator: "\n") + ")"
+        }
+        return p
+    }
 
     public static let profile = """
     (version 1)
@@ -128,7 +167,7 @@ public struct SeatbeltBackend: IsolationBackend {
 
     public func wrap(argv: [String], workspace: String, tmp: String, home: String) throws -> [String] {
         guard let uf = Self.userFolders() else { throw BuildWorkerError.noExecutable("sandbox-exec") }
-        return ["/usr/bin/sandbox-exec", "-p", Self.profile,
+        return ["/usr/bin/sandbox-exec", "-p", effectiveProfile,
                 "-D", "WORKSPACE=" + workspace, "-D", "TMP=" + tmp, "-D", "UF=" + uf, "-D", "HOME=" + home] + argv
     }
 }
@@ -167,7 +206,8 @@ public struct BuildWorker: Sendable {
     }
 
     /// Runs one granted command. Refusals also leave a receipt.
-    public func run(_ command: String, maxOutput: Int = 2 * 1024 * 1024) -> (receipt: BuildReceipt, output: String) {
+    public func run(_ command: String, maxOutput: Int = 2 * 1024 * 1024,
+                    onStart: ((pid_t) -> Void)? = nil) -> (receipt: BuildReceipt, output: String) {
         let id = "run-" + UUID().uuidString.lowercased()
         let started = Date()
         try? FileManager.default.createDirectory(atPath: config.receiptsDir, withIntermediateDirectories: true)
@@ -206,7 +246,7 @@ public struct BuildWorker: Sendable {
         catch { return finish(exit: nil, timedOut: false, refused: "\(error)", output: Data()) }
 
         let result = Self.spawn(wrapped, cwd: config.workspace, env: environment(tmp: tmp),
-                                timeout: config.timeout, maxOutput: maxOutput)
+                                timeout: config.timeout, maxOutput: maxOutput, onStart: onStart)
         switch result {
         case .failure(let e): return finish(exit: nil, timedOut: false, refused: "\(e)", output: Data())
         case .success(let r): return finish(exit: r.status, timedOut: r.timedOut, refused: nil, output: r.output)
@@ -216,8 +256,9 @@ public struct BuildWorker: Sendable {
     struct SpawnResult { var status: Int32; var timedOut: Bool; var output: Data }
 
     /// posix_spawn in a new process group; on timeout the whole group gets SIGTERM, then SIGKILL.
+    /// `onStart` receives the child's process id (also its process group id) as soon as it exists.
     static func spawn(_ argv: [String], cwd: String, env: [String: String], timeout: TimeInterval,
-                      maxOutput: Int) -> Result<SpawnResult, BuildWorkerError> {
+                      maxOutput: Int, onStart: ((pid_t) -> Void)? = nil) -> Result<SpawnResult, BuildWorkerError> {
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { return .failure(.spawnFailed(errno)) }
         var actions: posix_spawn_file_actions_t?
@@ -245,6 +286,7 @@ public struct BuildWorker: Sendable {
         let rc = posix_spawn(&pid, argv[0], &actions, &attr, cArgs, cEnv)
         close(fds[1])
         guard rc == 0 else { close(fds[0]); return .failure(.spawnFailed(rc)) }
+        onStart?(pid)
 
         let lock = NSLock()
         var output = Data()

@@ -178,6 +178,9 @@ final class SealedChannelService: @unchecked Sendable {
     /// the sealed channel (never plain JSON). The device already passed the owner-approved code
     /// comparison, so this replaces the second "Finish connecting" approval. nil = route unavailable.
     var issueSession: (@Sendable (_ deviceName: String) -> String?)?
+    /// The MCP tool surface (GatewayToolSurface). nil = this gateway offers no tools (503); the
+    /// surface itself ships off until the owner turns it on at the Mac.
+    var toolSurface: GatewayToolSurface?
 
     init(macID: String,
          providers: [GatewayProvider],
@@ -387,7 +390,38 @@ final class SealedChannelService: @unchecked Sendable {
             }
             try jsonReply(200, ["token": token])
 
+        case ("POST", "/v1/mcp"):
+            // MCP (JSON-RPC) on the sealed channel. A gated call answers "approval_required" and
+            // changes nothing; approval is the separate route below, never a tool.
+            guard let surface = toolSurface else { try jsonReply(503, ["error": "agent_tools_unavailable"]); return }
+            if let reply = await surface.handle(env.body, device: record) {
+                try jsonReply(200, reply)
+            } else {
+                try head(202, "application/json")
+                try emit(try sealer.seal(Data(), final: true))
+            }
+
+        case ("POST", "/v1/mcp/approve"):
+            guard let surface = toolSurface else { try jsonReply(503, ["error": "agent_tools_unavailable"]); return }
+            let (status, body) = await surface.approve(env.body, device: record)
+            try jsonReply(status, body)
+
+        case ("POST", "/v1/mcp/decline"):
+            guard let surface = toolSurface else { try jsonReply(503, ["error": "agent_tools_unavailable"]); return }
+            let (status, body) = surface.decline(env.body, device: record)
+            try jsonReply(status, body)
+
+        case ("POST", "/v1/mcp/stop"):
+            guard let surface = toolSurface else { try jsonReply(503, ["error": "agent_tools_unavailable"]); return }
+            try jsonReply(200, surface.stop(device: record))
+
+        case ("GET", "/v1/mcp/status"):
+            guard let surface = toolSurface else { try jsonReply(503, ["error": "agent_tools_unavailable"]); return }
+            try jsonReply(200, surface.status(device: record))
+
         case ("POST", "/v1/device/revoke"):
+            // Revoking a device ends anything it started and everything waiting for it.
+            _ = toolSurface?.stop(device: record)
             store.remove(deviceID: record.deviceID)
             unlockBlobStore.remove(deviceID: record.deviceID)
             lock.lock(); controlGrants.remove(record.deviceID); lock.unlock()

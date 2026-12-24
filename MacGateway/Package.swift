@@ -14,8 +14,16 @@ let package = Package(
     name: "PhoneClawGateway",
     platforms: [.macOS(.v14)],
     targets: [
+        // Isolation shared by the build worker and the gateway's tool surface: the Seatbelt backend,
+        // the process-group spawn with a timeout, and receipts.
+        .target(
+            name: "NetRunnerIsolation",
+            path: "Sources/NetRunnerIsolation",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .executableTarget(
             name: "PhoneClawGateway",
+            dependencies: ["NetRunnerIsolation"],
             path: "Sources/PhoneClawGateway",
             resources: [
                 .copy("Resources/AppIcon.icns")
@@ -25,12 +33,13 @@ let package = Package(
         // Isolated build worker (MCP stdio tool) the gateway hands to Claude Code build sessions.
         .executableTarget(
             name: "NetRunnerBuildWorker",
+            dependencies: ["NetRunnerIsolation"],
             path: "Sources/NetRunnerBuildWorker",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
             name: "NetRunnerBuildWorkerTests",
-            dependencies: ["NetRunnerBuildWorker"],
+            dependencies: ["NetRunnerIsolation"],
             path: "Tests/NetRunnerBuildWorkerTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

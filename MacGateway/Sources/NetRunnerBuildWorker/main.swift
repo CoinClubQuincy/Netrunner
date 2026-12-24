@@ -1,4 +1,5 @@
 import Foundation
+import NetRunnerIsolation
 
 // MCP stdio server with one tool, run_granted_command. The gateway starts one per Claude Code
 // build/evaluate session with that session's workspace and granted commands:

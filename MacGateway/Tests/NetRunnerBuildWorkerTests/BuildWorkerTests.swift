@@ -1,6 +1,6 @@
 import XCTest
 import CryptoKit
-@testable import NetRunnerBuildWorker
+@testable import NetRunnerIsolation
 
 /// No isolation: used only to test authorization, process-group timeout and receipts.
 struct DirectBackend: IsolationBackend {
