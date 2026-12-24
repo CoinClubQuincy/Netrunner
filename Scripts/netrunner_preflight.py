@@ -329,7 +329,7 @@ def main():
             continuity = ledger + ["Tools/StellaCapabilityDirectory.swift", "Tools/StellaContinuityContext.swift", "Tools/StellaDelegatedStreams.swift", "Tools/StellaMCPDirectoryAdapter.swift", "Tools/StellaHTTPSAdapters.swift", "Tools/StellaNativeRegistrySource.swift"]
             executive = continuity + ["Tools/StellaExecutiveReview.swift"]
             suites = [("stella-context-bench", ["Tools/StellaTruth.swift", "Tools/StellaCoordinator.swift", "Tools/StellaMCPCoordination.swift", "Tools/StellaMCPProfiles.swift"] + continuity, "StellaContextBench.swift"),
-                      ("authority-ledger", ledger, "StellaAuthorityLedgerTests.swift"), ("continuity", continuity, "StellaContinuityTests.swift"), ("executive", executive, "StellaExecutiveReviewTests.swift"), ("journal-review", ["Tools/NetRunnerGoalGraph.swift", "Tools/NetRunnerGraphExecutor.swift", "Tools/StellaWorkspaceReview.swift"], "StellaBoardJournalTests.swift")]
+                      ("authority-ledger", ledger, "StellaAuthorityLedgerTests.swift"), ("continuity", continuity, "StellaContinuityTests.swift"), ("gateway-directory", continuity + ["Tools/StellaGatewayTools.swift", "Tools/StellaGatewayDirectory.swift"], "StellaGatewayDirectoryTests.swift"), ("executive", executive, "StellaExecutiveReviewTests.swift"), ("journal-review", ["Tools/NetRunnerGoalGraph.swift", "Tools/NetRunnerGraphExecutor.swift", "Tools/StellaWorkspaceReview.swift"], "StellaBoardJournalTests.swift")]
             for label, sources, test in suites:
                 binary = Path(tmp) / label
                 result = subprocess.run([swiftc, "-swift-version", "6", *[str(root / source) for source in sources], str(root / "Tests/NetRunnerStandalone" / test), "-o", str(binary)], cwd=root)
