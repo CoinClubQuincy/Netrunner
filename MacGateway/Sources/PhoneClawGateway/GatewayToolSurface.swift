@@ -132,9 +132,13 @@ final class GatewayToolSurface: @unchecked Sendable {
     private let lock = NSLock()
     private var sessions: [String: GatewayToolSession] = [:]
     private var running: Running?
+    /// Told when access is taken away: a device id for the phone's stop, nil for the Mac's "Stop all"
+    /// and for the off switch. Lets what lives outside the surface (a screen control session) end too.
+    private let onStop: (@Sendable (String?) -> Void)?
 
     init(power: GatewayAgentSwitch, environment: GatewayToolEnvironment, audit: GatewayToolAudit,
-         tools: [GatewayTool], limits: Limits = Limits()) {
+         tools: [GatewayTool], limits: Limits = Limits(), onStop: (@Sendable (String?) -> Void)? = nil) {
+        self.onStop = onStop
         self.power = power
         self.environment = environment
         self.audit = audit
@@ -231,6 +235,8 @@ final class GatewayToolSurface: @unchecked Sendable {
             }
             let arguments = params["arguments"] as? [String: Any] ?? [:]
             guard power.isOn else {
+                // Off means off for what was already granted, too.
+                onStop?(nil)
                 record(.switchedOff, device: device, session: nil, tool: name)
                 return Self.rpcResult(id: id, Self.toolResult("The Gateway's agent tools are turned off on this Mac. Nothing ran.",
                                                               isError: true, structured: ["status": "off"]))
@@ -458,6 +464,7 @@ final class GatewayToolSurface: @unchecked Sendable {
     /// The phone's stop: ends this device's running action, its waiting actions and its session.
     func stop(device: SealedDeviceRecord) -> [String: Any] {
         let stopped = stopRunning(deviceID: device.deviceID)
+        onStop?(device.deviceID)
         pending.removeAll(deviceID: device.deviceID)
         lock.lock()
         let old = sessions.removeValue(forKey: device.deviceID)
@@ -469,6 +476,7 @@ final class GatewayToolSurface: @unchecked Sendable {
     /// The Mac's "Stop all": every running action, every waiting action, every session.
     func stopEverything() {
         stopRunning(deviceID: nil)
+        onStop?(nil)
         pending.removeAll()
         lock.lock(); sessions.removeAll(); lock.unlock()
     }
