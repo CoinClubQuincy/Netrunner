@@ -15,6 +15,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N2 | Subject index | UNIT | c7fc324 | Subject change files the old subject. Search uses current, then filed, then missing. | Commit recorded after the N2 commit. |
 | N4 | Call answer-time harness | UNIT | 24703ed | Locked call stays active. Harness reports median and p95 delay for a 600-second call. | Device measurement of a locked ten-minute call was not run. |
 | N5 | Call parts | UNIT | 4872e78 | Reading opens. Approval refuses voice and accepts face or watch. | iOS call screen not run. |
+| N6 | Call lifecycle | UNIT | 25d8e04 | Ring-back waits for a need. A missed call returns the matching chat. Done, taken, or dropped stops the ringing. | No phone ring was placed. |
 
 ## Updated 2026-11-30
 
