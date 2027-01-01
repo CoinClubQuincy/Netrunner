@@ -574,6 +574,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Stella off: records stay readable and voice is unavailable.
+        with tempfile.TemporaryDirectory(prefix="netrunner-off-tests-") as tmp:
+            binary = Path(tmp) / "off-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaOffContinuity.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaOffContinuityTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Supervisor route: bring an answer back, report stuck, prepare a handoff.
         with tempfile.TemporaryDirectory(prefix="netrunner-route-tests-") as tmp:
             binary = Path(tmp) / "route-tests"

@@ -20,6 +20,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N13 | Moods | UNIT | 87fb75c | Seven moods come from the records. Public lines stay clean. An order is not changed. | Voice engines not compared on a device. |
 | N14 | Mood settings | UNIT | 234ba55 | Public presets are clean. Save, preview, version, and undo stay with one person. | Settings screen not run on a phone. |
 | N3 | Supervisor route | UNIT | fd3bca5 | Stand-in session returns an answer, reports stuck, and prepares a handoff. Routing does not sign. | No live supervisor session. |
+| N12 | Stella off | UNIT | a4d9ccb | Filed subject, open need, and task stay readable. Voice is unavailable. | Phone run with Stella off not done. |
 
 ## Updated 2026-11-30
 

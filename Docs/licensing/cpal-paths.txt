@@ -428,3 +428,5 @@ cpal Tools/StellaMoodSettings.swift
 cpal Tests/NetRunnerStandalone/StellaMoodSettingsTests.swift
 cpal Tools/StellaSupervisorRoute.swift
 cpal Tests/NetRunnerStandalone/StellaSupervisorRouteTests.swift
+cpal Tools/StellaOffContinuity.swift
+cpal Tests/NetRunnerStandalone/StellaOffContinuityTests.swift
