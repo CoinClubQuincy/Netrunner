@@ -34,6 +34,10 @@ enum GatewayChannel {
     static let maxFrame = 1 << 20
     static let sealedContentType = "application/vnd.netrunner.sealed"
     static let framedContentType = "application/vnd.netrunner.frames"
+    /// Codes of the sealed 401 answers that end a pairing on the device: the Mac revoked it, or
+    /// its credential expired. Only these, sealed, may delete a pairing (never an unsealed reply).
+    static let revokedCode = "device.revoked"
+    static let expiredCode = "credentials.expired"
 
     enum Failure: Error, Equatable {
         case malformed

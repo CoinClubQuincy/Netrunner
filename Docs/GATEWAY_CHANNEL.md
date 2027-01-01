@@ -67,12 +67,19 @@ The plaintext is the JSON envelope `{"method", "path", "time", "nonce", "body"}`
 seconds, `nonce` 16 random bytes in base64, `body` the inner request body in base64 (absent when
 empty). Key order is not significant.
 
-The Mac refuses (outer 401, unsealed) a request from an unknown or expired device, one it cannot
-open with that device's current key (or its previous key during the rotation grace), and one it has
-seen before (`SHA-256(enc)` plus nonce, kept for 4 minutes). A request whose `time` is more than
-120 s from the Mac's clock gets a sealed 400. The record of seen requests is in memory, so a request
-captured and replayed within two minutes across a gateway restart is not caught; it can only repeat
-what the device already asked, and its answer is readable only by that device.
+The Mac refuses (outer 401, unsealed) a request from an unknown device, one it cannot open with a
+key it holds or held for that device id, and one it has seen before (`SHA-256(enc)` plus nonce, kept
+for 4 minutes, on disk in the app so a restart does not reopen it). A request whose `time` is more
+than 120 s from the Mac's clock gets a sealed 400.
+
+A request from a device the Mac revoked (it keeps the revoked keys as a tombstone until that
+credential would have expired) or whose credential expired, sealed by that device's key, gets a
+**sealed** inner 401 `{"error", "code": "device.revoked" | "credentials.expired"}`. Only the Mac can
+produce it, so this answer, and the device's own expiry, are the only things that let a device
+delete a pairing. An unsealed refusal (outer 401/403/426) never does, nor does any other sealed
+refusal. A chat stream whose device is revoked while it runs is stopped on the Mac (the provider
+run is cancelled) and ends with the sealed event `data: {"error": {"code": "device.revoked", ...}}`
+and no `[DONE]`.
 
 Inner routes: `GET /v1/hello`, `GET /v1/models`, `POST /v1/model/prepare`,
 `POST /v1/chat/completions` (streamed), `POST /v1/device/rotate`, `POST /v1/device/revoke`.
@@ -103,11 +110,19 @@ of order and frames under another key are errors.
   pairing at once.
 - The device stores `GatewayCredentials.encoded()` (its private key, the Mac's public key, both ids,
   the expiry) in the NetRunner Key Service only. The Mac keeps its identity key in the NetRunner Key
-  Service and each device's public key and expiry in its preferences, under an HMAC-SHA256 keyed
-  by HKDF(identity key, salt `nr-paired-store/1`, info macID). Preferences are writable by any
-  process of the same user, so a list that fails its HMAC is discarded whole and every device pairs
-  again; a key cannot be slipped in without reading the identity key. Neither side stores anything
-  that lets a copy act as the other.
+  Service and each device's public key and expiry, plus the tombstones of revoked devices, in its
+  preferences (store version 2): `{"version": 2, "epoch", "body", "mac"}` with
+  HMAC-SHA256 over `"nr-paired-store/2" || epoch (8 bytes) || body`, keyed by HKDF(identity key,
+  salt `nr-paired-store/2`, info macID). Preferences are writable by any process of the same user,
+  so a store that fails its HMAC is discarded whole and every device pairs again; a key cannot be
+  slipped in without reading the identity key. The epoch rises on every pairing, revocation,
+  rotation and first use of a rotated key and is also kept in the NetRunner Key Service
+  (`ai.phoneclaw.gateway.store-version`); a store older than that (a copy put back from before a
+  revocation) is refused the same way. A version-1 store is migrated once. Neither side stores
+  anything that lets a copy act as the other.
+- If the identity key or the store version exists in the Keychain but cannot be read (a denied
+  prompt) or does not parse, the gateway does not start and says why. It never makes a new
+  identity on its own, since that would silently break every paired device.
 - Pre-v1 pairings (bearer tokens) are dropped on both sides; those devices pair again. A pre-v1
   client gets 426 from `/pair` and the old `/v1/*` paths.
 
@@ -115,8 +130,14 @@ of order and frames under another key are errors.
 
 Local peers only (loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, `::1`, fc00::/7,
 fe80::/10 and IPv4-mapped forms of these), never over a cellular interface; 64 connections in
-total and 16 per peer; request headers up to 16 KiB, bodies up to 8 MiB with `Content-Length`
-(chunked bodies get 411); the request must arrive within 30 s.
+total, 16 per address and 32 per IPv6 /64; request headers up to 16 KiB; bodies need
+`Content-Length` (chunked bodies get 411) and may be up to 8 MiB for `/v1/sealed` and 16 KiB for
+everything else, with at most 64 MiB of declared unauthenticated body across all connections
+(503 beyond); the request must arrive within 30 s.
+
+Pairing: up to 8 attempts wait for their reveal at once, one per peer (a peer starting again
+replaces its own); 5 starts per address, 15 per IPv6 /64 and 30 in total per 10 minutes; the owner is asked about one
+pairing at a time (a second finish meanwhile gets 429 and may retry within its window).
 
 ## Status by platform
 
@@ -165,5 +186,5 @@ Frames under the key of 32 bytes of `0x55`:
 ## Tests
 
 - `Tests/NetRunnerStandalone/GatewayChannelTests.swift` (run by `scripts/netrunner_preflight.py --swift-tests`): vectors, sealing, framing, replay, credentials.
-- `MacGateway/Tests/PhoneClawGatewayTests/PairingVerificationTests.swift` (`swift test` in `MacGateway`): a real gateway on loopback with the real client: pairing with the code, sealed models and chat, replay and tampering, rotation, expiry, revocation by either side, owner denial, a reveal that breaks its commitment, peer ranges.
+- `MacGateway/Tests/PhoneClawGatewayTests/PairingVerificationTests.swift` (`swift test` in `MacGateway`): a real gateway on loopback with the real client: pairing with the code, sealed models and chat, replay and tampering, rotation, expiry, revocation by either side (sealed revoked answers, tombstones across restarts, a running chat stopped), store rollback, identity read denied, owner denial, a reveal that breaks its commitment, pairing slots and limits, body caps, peer ranges.
 - `scripts/netrunner_preflight.py` refuses a gateway or app source that sends or accepts a bearer token on this path.
