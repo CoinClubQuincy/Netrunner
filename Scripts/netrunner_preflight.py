@@ -573,6 +573,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Mood: seven moods from the records; an order is still carried out.
+        with tempfile.TemporaryDirectory(prefix="netrunner-mood-tests-") as tmp:
+            binary = Path(tmp) / "mood-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaMood.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaMoodTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Reach: shortcut, Action button, and island hold a prompt; lock refuses.
         with tempfile.TemporaryDirectory(prefix="netrunner-reach-tests-") as tmp:
             binary = Path(tmp) / "reach-tests"

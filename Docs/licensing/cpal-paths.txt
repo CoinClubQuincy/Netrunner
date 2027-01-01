@@ -421,3 +421,5 @@ cpal Tools/StellaCallLifecycle.swift
 cpal Tests/NetRunnerStandalone/StellaCallLifecycleTests.swift
 cpal Tools/StellaReach.swift
 cpal Tests/NetRunnerStandalone/StellaReachTests.swift
+cpal Tools/StellaMood.swift
+cpal Tests/NetRunnerStandalone/StellaMoodTests.swift
