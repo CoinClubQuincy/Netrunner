@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Combine
 
 // Real remote agent sessions for Multi-Terminal (roadmap M5.02-M5.04, M6).
 // Stella stays the only interface the owner talks to; she dispatches into a
@@ -72,10 +73,10 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     static let shared = NetRunnerAgentSessionStore()
     @Published private(set) var sessions: [NetRunnerAgentSession] = []
     @Published private(set) var running: Set<UUID> = []
-    private var tasks: [UUID: Task<Void, Never>] = [:]
-    /// The live stream of each running session, whoever started it (Stella or a Cyberdeck run),
-    /// so Stop on one pane cancels exactly that session and nothing else.
-    private var streams: [UUID: Task<String, Error>] = [:]
+    /// Each session's work in flight (its dispatch task and the live stream of its request,
+    /// whoever started it: Stella or a Cyberdeck run), so Stop on one pane cancels exactly that
+    /// session and nothing else (NRSessionWork, unit tested).
+    private let work = NRSessionWork<UUID>()
 
     private static func url() throws -> URL {
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -286,8 +287,8 @@ final class NetRunnerAgentSessionStore: ObservableObject {
             try completion.requireComplete()
             return reply
         }
-        streams[sessionID] = stream
-        defer { streams[sessionID] = nil }
+        let streamToken = work.track(sessionID, stream)
+        defer { work.end(sessionID, token: streamToken) }
         do {
             return try await withTaskCancellationHandler { try await stream.value } onCancel: { stream.cancel() }
         } catch let e as StellaDeviceError {
@@ -327,20 +328,18 @@ final class NetRunnerAgentSessionStore: ObservableObject {
     }
 
     func dispatch(_ sessionID: UUID, prompt: String) {
-        guard tasks[sessionID] == nil, !running.contains(sessionID) else { return }
-        tasks[sessionID] = Task { [weak self] in
+        guard !work.isActive(sessionID), !running.contains(sessionID) else { return }
+        work.start(sessionID) { [weak self] in
             guard let self else { return }
-            defer { self.tasks[sessionID] = nil }
             _ = try? await self.send(sessionID, prompt: prompt)
         }
     }
     /// Stops only this session's current request; other sessions keep running.
     func stop(_ sessionID: UUID) {
-        tasks[sessionID]?.cancel()
-        streams[sessionID]?.cancel()
+        work.stop(sessionID)
     }
     @discardableResult func stopAll() -> Int {
-        let ids = Set(tasks.keys).union(streams.keys).union(running)
+        let ids = work.activeIDs.union(running)
         for id in ids { stop(id) }
         return ids.count
     }
@@ -452,10 +451,14 @@ enum NetRunnerAgentSessionTools {
 
 struct NRAgentSessionTranscript: View {
     let sessionID: UUID
-    @ObservedObject private var store = NetRunnerAgentSessionStore.shared
+    private var store: NetRunnerAgentSessionStore { NetRunnerAgentSessionStore.shared }
+    /// Batched rendering: a snapshot refreshed at most every 120 ms while output streams, instead
+    /// of a re-render per streamed fragment.
+    @State private var session: NetRunnerAgentSession?
+    @State private var isRunning = false
+    @State private var loaded = false
 
     var body: some View {
-        let session = store.sessions.first { $0.id == sessionID }
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -466,8 +469,17 @@ struct NRAgentSessionTranscript: View {
                         if session.turns.isEmpty {
                             Text("Empty session: nothing has been sent to it yet.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)
                         }
-                        ForEach(Array(session.turns.enumerated()), id: \.offset) { i, t in
-                            Text((t.role == .owner ? "> " : "") + t.text)
+                        // Bounded: only the newest output is rendered (NRTerminalBuffer); the
+                        // whole session stays in the store.
+                        let window = NRTerminalBuffer.window(lengths: session.turns.map(\.text.count))
+                        if window.hiddenTurns > 0 || window.cut > 0 {
+                            Text("Earlier output hidden here (\(window.hiddenTurns) turn(s)); the full session is kept.")
+                                .font(Theme.mono(11)).foregroundStyle(Theme.textTertiary)
+                        }
+                        ForEach(window.first..<session.turns.count, id: \.self) { i in
+                            let t = session.turns[i]
+                            let text = i == window.first && window.cut > 0 ? "…" + String(t.text.dropFirst(window.cut)) : t.text
+                            Text((t.role == .owner ? "> " : "") + text)
                                 .font(Theme.mono(12))
                                 .foregroundStyle(t.role == .owner ? Theme.textPrimary : Theme.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -475,10 +487,10 @@ struct NRAgentSessionTranscript: View {
                                 .id(i)
                         }
                         // Stop lives in the pane's status strip (one per pane).
-                        if store.running.contains(sessionID) {
+                        if isRunning {
                             Text("running…").font(Theme.mono(11)).foregroundStyle(Theme.cyan)
                         }
-                    } else {
+                    } else if loaded {
                         Text("Session removed.").font(Theme.mono(12)).foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -488,5 +500,16 @@ struct NRAgentSessionTranscript: View {
                 if let n = session?.turns.count, n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) }
             }
         }
+        .onAppear {
+            session = store.sessions.first { $0.id == sessionID }
+            isRunning = store.running.contains(sessionID)
+            loaded = true
+        }
+        .onReceive(store.$sessions.throttle(for: .milliseconds(120), scheduler: RunLoop.main, latest: true)) { all in
+            let next = all.first { $0.id == sessionID }
+            if next?.turns != session?.turns || next?.macName != session?.macName { session = next }
+            loaded = true
+        }
+        .onReceive(store.$running.removeDuplicates()) { isRunning = $0.contains(sessionID) }
     }
 }

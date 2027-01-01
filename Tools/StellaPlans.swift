@@ -308,6 +308,15 @@ actor StellaPlanStore {
         return active
     }
 
+    /// Stop from one terminal: stops `run` only if it is the run in progress, never another one
+    /// (NRTerminalStop, unit tested).
+    func requestStop(session: UUID, run: UUID) async throws -> UUID? {
+        try await StellaAppLock.validateTicket(session)
+        guard case .stopObservation = NRTerminalStop.action(for: .observation(run), currentConversation: nil,
+                                                            activeObservation: active) else { return nil }
+        return try await requestStop(session: session)
+    }
+
     private func endRun() {
         active = nil
         stopRequested = false
@@ -1105,8 +1114,10 @@ private struct StellaQuickhackEditor: View {
     }
 }
 
-private struct StellaQuickhackHistory: View {
+struct StellaQuickhackHistory: View {
     let quickhack: StellaQuickhack
+    /// Shown inside the expanded Quickhacks workspace (no Done button).
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     @State private var revisions: [StellaQuickhack] = []
     @State private var message = ""
@@ -1136,8 +1147,8 @@ private struct StellaQuickhackHistory: View {
             if !message.isEmpty { Text(message).font(.caption) }
         }
         .navigationTitle("Version history")
-        .toolbar { Button("Done") { dismiss() } }
-        .task { await refresh() }
+        .toolbar { if !embedded { Button("Done") { dismiss() } } }
+        .task(id: quickhack.id) { await refresh() }
         .onDisappear { restoreTask?.cancel() }
         .confirmationDialog("Restore this Quickhack?", isPresented: Binding(get: { pendingRestore != nil },
             set: { if !$0 { pendingRestore = nil } }), presenting: pendingRestore) { revision in
