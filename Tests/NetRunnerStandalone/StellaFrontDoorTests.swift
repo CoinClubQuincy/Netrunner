@@ -36,11 +36,11 @@ struct StellaFrontDoorTests {
         precondition(attributed == "person.b", "a resident message stays under the resident")
 
         // Stella's own reasoning stays local. Delegated work may use a paid provider.
-        precondition(ModelCatalog.admit(cost: .paidRemote, use: .stellaReasoning) == false,
+        precondition(FrontDoorModelCatalog.admit(cost: .paidRemote, use: .stellaReasoning) == false,
                      "paid remote model must be refused for Stella's reasoning")
-        precondition(ModelCatalog.admit(cost: .paidRemote, use: .delegatedWork) == true,
+        precondition(FrontDoorModelCatalog.admit(cost: .paidRemote, use: .delegatedWork) == true,
                      "delegated work may use a paid provider")
-        precondition(ModelCatalog.admit(cost: .local, use: .stellaReasoning) == true,
+        precondition(FrontDoorModelCatalog.admit(cost: .local, use: .stellaReasoning) == true,
                      "local model is allowed for Stella's reasoning")
 
         // One contract, replaceable provider, https address only.
