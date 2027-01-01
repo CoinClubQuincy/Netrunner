@@ -410,3 +410,5 @@ cpal Tools/StellaFrontDoorTools.swift
 cpal Tests/NetRunnerStandalone/StellaFrontDoorTests.swift
 cpal Skills/Library/stella-front-door/SKILL.md
 cpal Docs/NETRUNNER_ACCEPTANCE_LEDGER.md
+cpal Tools/StellaSubjectIndex.swift
+cpal Tests/NetRunnerStandalone/StellaSubjectIndexTests.swift
