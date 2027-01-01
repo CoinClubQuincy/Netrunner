@@ -29,9 +29,11 @@ fetch https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner
   osv-scanner fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
 install -m 0755 "$work/osv-scanner" "$dest/osv-scanner"
 
-fetch https://files.pythonhosted.org/packages/py3/z/zizmor/zizmor-1.33.1-py3-none-manylinux_2_28_x86_64.whl \
-  zizmor.whl 49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
-python3 -m pip install --quiet --no-deps --target "$work/zizmor" "$work/zizmor.whl"
+# pip accepts only a PEP 427 wheel filename, so keep the published name.
+zizmor_wheel="zizmor-1.33.1-py3-none-manylinux_2_28_x86_64.whl"
+fetch "https://files.pythonhosted.org/packages/py3/z/zizmor/$zizmor_wheel" \
+  "$zizmor_wheel" 49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
+python3 -m pip install --quiet --no-deps --target "$work/zizmor" "$work/$zizmor_wheel"
 install -m 0755 "$(find "$work/zizmor" -path '*bin/zizmor' -type f | head -1)" "$dest/zizmor"
 
 echo "$dest" >> "${GITHUB_PATH:-/dev/null}"

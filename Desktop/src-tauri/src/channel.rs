@@ -1,11 +1,8 @@
 //! NetRunner gateway channel, version 1 (`nr-gateway/1`): the Rust port of
 //! `LLM/Backends/Remote/GatewayChannel.swift`. `Docs/GATEWAY_CHANNEL.md` is the specification.
 //!
-//! STATUS: UNCOMPILED. Rust is not installed on the Mac where this was written (installing it
-//! needs founder approval), and `hpke`, `p256` and `aes-gcm` are not yet in Cargo.lock. The
-//! TypeScript reference `src/contracts/channel.ts` implements the same algorithm and passes the
-//! Swift vectors; the tests at the bottom of this file check the same vectors and must pass in
-//! CI (`cargo test`) before this is trusted.
+//! The TypeScript reference `src/contracts/channel.ts` implements the same algorithm and passes
+//! the Swift vectors. The tests at the bottom of this file check the same vectors.
 //!
 //! HPKE (RFC 9180) auth mode, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM through the
 //! `hpke` crate; response frames are AES-256-GCM under the HPKE-exported response key.
@@ -67,7 +64,7 @@ pub fn info(mac_id: &str, device_id: &str) -> Vec<u8> {
 // 32-byte scalar (CryptoKit `rawRepresentation`).
 
 pub fn generate_private_key() -> (PrivateKey, PublicKey) {
-    Kem::gen_keypair(&mut OsRng)
+    Kem::gen_keypair()
 }
 
 pub fn private_key_from_scalar(scalar: &[u8]) -> Result<PrivateKey, Failure> {
@@ -186,7 +183,7 @@ pub struct Sealed {
 /// Client side: seal one request for the paired Mac (`GatewayChannel.seal`).
 pub fn seal(envelope: &Envelope, mac_key: &PublicKey, device_key: &PrivateKey, mac_id: &str, device_id: &str) -> Result<Sealed, Failure> {
     let mode = OpModeS::Auth((device_key.clone(), public_of(device_key)));
-    let (enc, mut ctx) = hpke::setup_sender::<AesGcm256, HkdfSha256, Kem, _>(&mode, mac_key, &info(mac_id, device_id), &mut OsRng)
+    let (enc, mut ctx) = hpke::setup_sender::<AesGcm256, HkdfSha256, Kem>(&mode, mac_key, &info(mac_id, device_id))
         .map_err(|_| Failure::Authentication)?;
     let plaintext = serde_json::to_vec(envelope).map_err(|_| Failure::Malformed)?;
     let ciphertext = ctx.seal(&plaintext, device_id.as_bytes()).map_err(|_| Failure::Authentication)?;
