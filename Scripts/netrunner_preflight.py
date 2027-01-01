@@ -574,6 +574,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Other Apple surfaces keep the same fact.
+        with tempfile.TemporaryDirectory(prefix="netrunner-surface-tests-") as tmp:
+            binary = Path(tmp) / "surface-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaDeviceSurface.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaDeviceSurfaceTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Stella off: records stay readable and voice is unavailable.
         with tempfile.TemporaryDirectory(prefix="netrunner-off-tests-") as tmp:
             binary = Path(tmp) / "off-tests"

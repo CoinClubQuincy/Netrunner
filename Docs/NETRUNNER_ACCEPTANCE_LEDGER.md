@@ -21,6 +21,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N14 | Mood settings | UNIT | 234ba55 | Public presets are clean. Save, preview, version, and undo stay with one person. | Settings screen not run on a phone. |
 | N3 | Supervisor route | UNIT | fd3bca5 | Stand-in session returns an answer, reports stuck, and prepares a handoff. Routing does not sign. | No live supervisor session. |
 | N12 | Stella off | UNIT | a4d9ccb | Filed subject, open need, and task stay readable. Voice is unavailable. | Phone run with Stella off not done. |
+| N8 | Other Apple surfaces | UNIT | d90f9cb | Pad, car, watch, buds, and Mac keep the same fact. FaceTime stays off. | No device projection was run. |
 
 ## Updated 2026-11-30
 
