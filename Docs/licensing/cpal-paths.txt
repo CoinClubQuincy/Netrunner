@@ -413,3 +413,6 @@ cpal Skills/Library/stella-front-door/SKILL.md
 cpal Docs/NETRUNNER_ACCEPTANCE_LEDGER.md
 cpal Tools/StellaSubjectIndex.swift
 cpal Tests/NetRunnerStandalone/StellaSubjectIndexTests.swift
+cpal Tools/StellaCallSession.swift
+cpal Tests/NetRunnerStandalone/StellaCallSessionTests.swift
+cpal Docs/NETRUNNER_N4_CALL_MEASURE.md

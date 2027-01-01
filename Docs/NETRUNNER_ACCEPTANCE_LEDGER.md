@@ -13,6 +13,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | G0 | One integration line | SOURCE | 55805b4 | Branch table in `Docs/GROK_G0_INTEGRATION.md`. Source preflight passed after each merge. | Linux could not run the Apple test packages or an iOS build. Duo layout sources are not wired into the later root. Channel-v1 conflict files kept the later sealed-channel versions. |
 | N1+N15 | Front door briefing | UNIT | a3a53ab | `StellaFrontDoorTests` failed before the stand-in existed, then passed. Briefing names live, stuck, and needs-person facts with ages. | iOS compile and a phone briefing not run. Stand-in only, not LIVE. |
 | N2 | Subject index | UNIT | c7fc324 | Subject change files the old subject. Search uses current, then filed, then missing. | Commit recorded after the N2 commit. |
+| N4 | Call answer-time harness | UNIT | 24703ed | Locked call stays active. Harness reports median and p95 delay for a 600-second call. | Device measurement of a locked ten-minute call was not run. |
 
 ## Updated 2026-11-30
 

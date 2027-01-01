@@ -574,6 +574,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Call harness: locked call stays active; answer delay is summarized, not device-measured.
+        with tempfile.TemporaryDirectory(prefix="netrunner-call-tests-") as tmp:
+            binary = Path(tmp) / "call-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaCallSession.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaCallSessionTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Subjects: file the old subject, restore it, and search in three steps.
         with tempfile.TemporaryDirectory(prefix="netrunner-subject-tests-") as tmp:
             binary = Path(tmp) / "subject-tests"
