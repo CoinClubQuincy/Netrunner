@@ -1,5 +1,5 @@
 {
-  "originHash" : "184480fdcef8217bdae8b482be03ef5b2579a8d4cfb8f5d0d946db6a676b0859",
+  "originHash" : "64115818dcb83410e20c5c073b9fe72f3577a4309f6503dc2a17f47c6563876a",
   "pins" : [
     {
       "identity" : "argmax-oss-swift",
@@ -98,6 +98,15 @@
       "state" : {
         "revision" : "150169bfba0889c229a2ce7494cf8949f18e6906",
         "version" : "1.1.9"
+      }
+    },
+    {
+      "identity" : "yams",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jpsim/Yams",
+      "state" : {
+        "revision" : "a2bfbce1e81b25c497111762e8082d1062c9cee0",
+        "version" : "6.3.0"
       }
     },
     {

@@ -11,7 +11,8 @@ How to run
   screenshots, journey log, perf log and `.xcresult` to
   `~/reports/netrunner-device/evidence/<ts>-sim-journeys/`.
 - iPhone (certification): golden requests (Settings › Agent, or launch `-NRGolden YES`),
-  `Documents/nr-perf.log`, focused founder sessions for Face ID, real speech and pairing.
+  `Documents/nr-perf.log` (written by debug builds, or a release build launched with
+  `-NRPerfLog YES`), focused founder sessions for Face ID, real speech and pairing.
 
 ## Journey 01 — Stella
 

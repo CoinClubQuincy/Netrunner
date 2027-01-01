@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { nowIso, useApp, type Gateway } from "../lib/state";
-import type { ModelInfo } from "../lib/backend";
+import type { ModelInfo, PairCheck } from "../lib/backend";
+import { maySave, pairingReducer, type PairingState } from "../contracts/pairing";
 import { ARC_OBSERVATIONS, arcEndpointProblem, arcPath, arcTokenProblem } from "../contracts/arc";
 import { relativeTime } from "../components/ui";
 import { ATTRIBUTION } from "../lib/attribution";
@@ -122,64 +123,173 @@ function Gateways() {
   const { settings, setSettings, backend } = useApp();
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
-  const [state, setState] = useState<{ busy: boolean; message?: string }>({ busy: false });
+  const [typed, setTyped] = useState("");
+  const [pairing, dispatch] = useReducer(pairingReducer, { phase: "idle" } as PairingState);
+  const [message, setMessage] = useState<string | undefined>();
+  const [checks, setChecks] = useState<Record<string, string>>({});
+  const busy = pairing.phase === "starting" || pairing.phase === "awaitingMac" || pairing.phase === "saving";
 
+  // nr-gateway/1 pairing: begin (code) → the owner approves on the Mac → the owner types the
+  // Mac's code here → saved. The core refuses to save without step 3 (H1).
   async function pair() {
     if (!backend) return;
-    setState({ busy: true, message: "Waiting for you to approve on the Mac…" });
+    setMessage(undefined);
+    setTyped("");
+    const addr = /^https?:\/\//i.test(address.trim()) ? address.trim() : `http://${address.trim()}`;
+    dispatch({ type: "start", address: addr });
+    let begun;
     try {
-      const addr = /^https?:\/\//i.test(address.trim()) ? address.trim() : `http://${address.trim()}`;
-      const { gateway_id, origin } = await backend.gatewayPair(addr, settings.deviceName);
-      const gw: Gateway = { id: gateway_id, name: name.trim() || new URL(origin).hostname, origin, pairedAt: nowIso() };
+      begun = await backend.gatewayPairBegin(addr, settings.deviceName);
+    } catch (e) {
+      return dispatch({ type: "error", message: errText(e) });
+    }
+    dispatch({ type: "begun", handle: begun.handle, code: begun.code, macID: begun.mac_id });
+    try {
+      await backend.gatewayPairFinish(begun.handle);
+      dispatch({ type: "macApproved" });
+    } catch (e) {
+      dispatch({ type: "error", message: errText(e) });
+    }
+  }
+
+  async function confirm() {
+    if (!backend || pairing.phase !== "confirm") return;
+    const handle = pairing.handle;
+    const next = pairingReducer(pairing, { type: "typed", code: typed });
+    dispatch({ type: "typed", code: typed });
+    if (next.phase === "cancelled") return void backend.gatewayPairCancel(handle).catch(() => undefined);
+    if (!maySave(next)) return;
+    try {
+      const paired = await backend.gatewayPairConfirm(handle, typed);
+      const gw: Gateway = { id: paired.gateway_id, name: name.trim() || new URL(paired.origin).hostname, origin: paired.origin, pairedAt: nowIso(), macId: paired.mac_id };
       setSettings((s) => ({
         ...s,
         gateways: [...s.gateways, gw],
         stella: s.stella.source === "gateway" && !s.stella.gatewayId ? { ...s.stella, gatewayId: gw.id } : s.stella,
       }));
+      dispatch({ type: "saved", gatewayId: gw.id });
       setAddress("");
       setName("");
-      setState({ busy: false, message: `Paired with ${gw.name}.` });
+      setTyped("");
+      setMessage(`Paired with ${gw.name}.`);
     } catch (e) {
-      setState({ busy: false, message: errText(e) });
+      dispatch({ type: "error", message: errText(e) });
+    }
+  }
+
+  async function codesDiffer() {
+    if (!backend || (pairing.phase !== "awaitingMac" && pairing.phase !== "confirm")) return;
+    dispatch({ type: "codesDiffer" });
+    await backend.gatewayPairCancel(pairing.handle).catch(() => undefined);
+  }
+
+  async function check(g: Gateway) {
+    if (!backend) return;
+    setChecks((c) => ({ ...c, [g.id]: "Checking…" }));
+    try {
+      const result = await backend.gatewayCheck(g.origin, g.id);
+      const text: Record<PairCheck, string> = {
+        verified: "Verified: the paired Mac answered, sealed.",
+        rejected: "The Mac refused this computer, sealed. Its key was removed; pair again.",
+        refused_unverified: "Something at this address refused, but could not prove it is your Mac. The pairing is kept.",
+        unreachable: "The Mac did not answer. The pairing is kept.",
+      };
+      setChecks((c) => ({ ...c, [g.id]: text[result] }));
+    } catch (e) {
+      setChecks((c) => ({ ...c, [g.id]: errText(e) }));
     }
   }
 
   async function forget(g: Gateway) {
     if (!backend) return;
-    if (!window.confirm(`Forget ${g.name}? Its pairing token is removed from this computer. Sessions on it stay in your history.`)) return;
+    if (!window.confirm(`Forget ${g.name}? The Mac is asked to forget this computer and the key is removed from it. Sessions on it stay in your history.`)) return;
     try {
-      await backend.gatewayForget(g.id);
+      await backend.gatewayForget(g.origin, g.id);
       setSettings((s) => ({
         ...s,
         gateways: s.gateways.filter((x) => x.id !== g.id),
         stella: s.stella.gatewayId === g.id ? { source: "ollama" } : s.stella,
       }));
     } catch (e) {
-      setState({ busy: false, message: errText(e) });
+      setMessage(errText(e));
     }
   }
+
+  const status =
+    pairing.phase === "starting"
+      ? "Contacting the Mac…"
+      : pairing.phase === "failed" || pairing.phase === "cancelled"
+        ? pairing.message
+        : message;
 
   return (
     <section className="card">
       <div className="card-h">Paired Macs (NetRunner Gateway)</div>
       <div className="card-b stack">
         <p className="muted" style={{ margin: 0 }}>
-          NetRunner Gateway runs on a Mac and serves models and Claude Code sessions to your phone and this computer. Pairing asks the Mac's owner to
-          approve; the token it issues is kept in this computer's credential store.
+          NetRunner Gateway runs on a Mac and serves models and Claude Code sessions to your phone and this computer. Pairing uses the same encrypted
+          channel as the phone (nr-gateway/1): you compare a 6-digit code on both screens and approve on the Mac. This computer's key stays in its
+          credential store; every request is sealed so only your Mac can read it.
         </p>
         {settings.gateways.map((g) => (
-          <div key={g.id} className="row" style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-            <div className="grow">
-              <div>
-                <strong>{g.name}</strong> <span className="mono faint">{g.origin}</span>
+          <div key={g.id} className="stack" style={{ borderTop: "1px solid var(--border)", paddingTop: 10, gap: 4 }}>
+            <div className="row">
+              <div className="grow">
+                <div>
+                  <strong>{g.name}</strong> <span className="mono faint">{g.origin}</span>
+                </div>
+                <div className="faint" style={{ fontSize: 12 }}>
+                  Paired {relativeTime(g.pairedAt)}
+                  {g.macId ? "" : " · paired by an older version: forget it and pair again"}
+                </div>
               </div>
-              <div className="faint" style={{ fontSize: 12 }}>Paired {relativeTime(g.pairedAt)}</div>
+              <button className="btn sm" onClick={() => void check(g)}>
+                Check
+              </button>
+              <button className="btn sm danger" onClick={() => void forget(g)}>
+                Forget
+              </button>
             </div>
-            <button className="btn sm danger" onClick={() => void forget(g)}>
-              Forget
-            </button>
+            {checks[g.id] && <span className="faint" style={{ fontSize: 12 }}>{checks[g.id]}</span>}
           </div>
         ))}
+        {pairing.phase === "awaitingMac" && (
+          <div className="widget" role="status" aria-live="polite">
+            <div>
+              Code on this computer: <strong className="mono" style={{ fontSize: 20, letterSpacing: 3 }}>{pairing.code}</strong>
+            </div>
+            <p className="muted" style={{ margin: "6px 0" }}>
+              Your Mac now asks whether to allow this computer and shows a code. Allow it only if the codes are the same.
+            </p>
+            <button className="btn sm danger" onClick={() => void codesDiffer()}>
+              The codes differ
+            </button>
+          </div>
+        )}
+        {pairing.phase === "confirm" && (
+          <div className="widget stack" role="group" aria-label="Confirm the Mac's code">
+            <label htmlFor="gw-code">The Mac approved. Type the 6-digit code your Mac showed. Nothing is saved until you do.</label>
+            <div className="row">
+              <input
+                id="gw-code"
+                className="input mono"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={7}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && void confirm()}
+              />
+              <button className="btn primary sm" disabled={typed.replace(/\s/g, "").length !== 6} onClick={() => void confirm()}>
+                Confirm and save
+              </button>
+              <button className="btn sm danger" onClick={() => void codesDiffer()}>
+                My Mac showed a different code
+              </button>
+            </div>
+            {pairing.mismatch && <span style={{ color: "var(--warning)", fontSize: 12 }}>That is not the code this computer computed. Check your Mac's prompt.</span>}
+          </div>
+        )}
         <div className="row">
           <div className="field grow">
             <label htmlFor="gw-addr">Mac address</label>
@@ -191,10 +301,10 @@ function Gateways() {
           </div>
         </div>
         <div className="row">
-          <button className="btn primary" disabled={!address.trim() || state.busy} onClick={() => void pair()}>
-            {state.busy ? "Pairing…" : "Pair"}
+          <button className="btn primary" disabled={!address.trim() || busy || pairing.phase === "confirm"} onClick={() => void pair()}>
+            {busy ? "Pairing…" : "Pair"}
           </button>
-          {state.message && <span className="muted" style={{ fontSize: 13 }}>{state.message}</span>}
+          {status && <span className="muted" style={{ fontSize: 13 }}>{status}</span>}
         </div>
         <span className="faint" style={{ fontSize: 12 }}>
           The gateway listens on port 18080 by default. Only addresses on this computer, your local network or a tailnet are accepted.

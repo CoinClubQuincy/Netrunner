@@ -497,8 +497,8 @@ export function DevicesChapter() {
 const REQUEST_STEPS: Array<{ text: string; nodes: string[]; links: string[] }> = [
   { text: "You press Send in the window.", nodes: ["ui"], links: [] },
   { text: "The window cannot reach the network, so it asks the native core.", nodes: ["ui", "core"], links: ["ui>core"] },
-  { text: "The core checks the address is allowed and reads the pairing token from the credential store.", nodes: ["core", "keys"], links: ["core>keys"] },
-  { text: "The core sends the checked request to your Mac and streams the answer back to the window.", nodes: ["core", "out"], links: ["core>out", "ui>core"] },
+  { text: "The core checks the address is allowed and seals the request with this computer's key from the credential store, so only your Mac can read it.", nodes: ["core", "keys"], links: ["core>keys"] },
+  { text: "The core sends the sealed request to your Mac, checks every frame of the answer, and streams it back to the window.", nodes: ["core", "out"], links: ["core>out", "ui>core"] },
   { text: "The conversation is saved on this computer.", nodes: ["core", "store"], links: ["core>store"] },
 ];
 

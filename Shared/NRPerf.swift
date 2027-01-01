@@ -1,9 +1,11 @@
 import Foundation
 
 /// Physical-device latency marks for the performance certification. Each mark is printed
-/// (visible with `devicectl … process launch --console`) and appended to
-/// Documents/nr-perf.log (copy with `devicectl device copy from`). Times are milliseconds
-/// since process start. No conversation content is recorded, only event names and numbers.
+/// (visible with `devicectl … process launch --console`) and, in debug builds or when launched
+/// with `-NRPerfLog YES`, appended to Documents/nr-perf.log (copy with `devicectl device copy
+/// from`). The file has complete protection, is excluded from backup and is rotated at 1 MiB
+/// (one previous file kept). Times are milliseconds since process start. No conversation
+/// content is recorded, only event names and numbers.
 enum NRPerf {
     private static let processStart: Double = {
         var info = kinfo_proc()
@@ -33,14 +35,43 @@ enum NRPerf {
         }
     }
 
+    static let logLimit = 1 << 20
+
+    static var fileLogEnabled: Bool {
+        #if DEBUG
+        return true
+        #else
+        // Launch arguments only, never a stored preference.
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        return (arguments["NRPerfLog"] as? String) == "YES"
+        #endif
+    }
+
     private static func append(_ line: String) {
-        guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        guard fileLogEnabled,
+              let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         let url = dir.appendingPathComponent("nr-perf.log")
-        let stamped = ISO8601DateFormatter().string(from: Date()) + " " + line + "\n"
+        let stamped = Data((ISO8601DateFormatter().string(from: Date()) + " " + line + "\n").utf8)
+        appendCapped(stamped, to: url, limit: logLimit)
+    }
+
+    /// Appends to `url`, moving it to `url.1` first when the write would pass `limit`.
+    static func appendCapped(_ data: Data, to url: URL, limit: Int) {
+        let fm = FileManager.default
+        let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        if size > 0, size + data.count > limit {
+            let previous = url.appendingPathExtension("1")
+            try? fm.removeItem(at: previous)
+            try? fm.moveItem(at: url, to: previous)
+        }
         if let h = try? FileHandle(forWritingTo: url) {
-            h.seekToEndOfFile(); h.write(Data(stamped.utf8)); try? h.close()
+            h.seekToEndOfFile(); h.write(data); try? h.close()
         } else {
-            try? Data(stamped.utf8).write(to: url)
+            guard (try? data.write(to: url, options: [.completeFileProtection])) != nil else { return }
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var target = url
+            try? target.setResourceValues(values)
         }
     }
 }

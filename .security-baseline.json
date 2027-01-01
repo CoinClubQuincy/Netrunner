@@ -1,0 +1,155 @@
+{
+ "about": "Reviewed scanner occurrences. Each entry matches one exact occurrence (scanner, rule, commit, file, line); anything else fails the security gate. Add an entry only after review, with a classification and a reason. Values are never recorded here.",
+ "reviewed": [
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "911fdd72d8",
+   "file": ".github/workflows/pages.yml",
+   "line": 43,
+   "classification": "public-by-design",
+   "reason": "IndexNow ownership key; the protocol publishes it at site/<key>.txt. Belongs to the upstream PhoneClaw site, see SEC finding on the pages workflow.",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "0f758da85a",
+   "file": "Packages/mlx-swift/.github/workflows/pull_request.yml",
+   "line": 181,
+   "classification": "public-by-design",
+   "reason": "Upstream Swift release-signing GPG key fingerprint (public key identifier).",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "0d223ae373",
+   "file": "LLM/MLX/Gemma4AudioModel.swift",
+   "line": 393,
+   "classification": "not-a-secret",
+   "reason": "Model weight key name in a @ModuleInfo annotation.",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "2ee1f9d43a",
+   "file": "Tests/NetRunnerStandalone/StellaOAuthCodecTests.swift",
+   "line": 30,
+   "classification": "test-fixture",
+   "reason": "Negative test: asserts a URL with userinfo on example.test is rejected.",
+   "reviewed": "2026-12-06"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "2f3c36a3c9",
+   "file": "MacGateway/Tests/PhoneClawGatewayTests/GatewayToolSurfaceTests.swift",
+   "line": 346,
+   "classification": "test-fixture",
+   "reason": "Redaction test uses the published AWS documentation example key, split across string literals.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "a81379b046",
+   "file": "LLM/Backends/Remote/MacGateway.swift",
+   "line": 432,
+   "classification": "not-a-secret",
+   "reason": "Swift type name P256.KeyAgreement.PrivateKey; no key material is present.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "c0b0234497",
+   "file": "MacGateway/Sources/PhoneClawGateway/SealedGateway.swift",
+   "line": 129,
+   "classification": "not-a-secret",
+   "reason": "Swift type name P256.KeyAgreement.PrivateKey; no key material is present.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "ce0cf59bbc",
+   "file": "LLM/Backends/Remote/GatewayClient.swift",
+   "line": 16,
+   "classification": "not-a-secret",
+   "reason": "Swift type name P256.KeyAgreement.PrivateKey; no key material is present.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "ce0cf59bbc",
+   "file": "LLM/Backends/Remote/GatewayClient.swift",
+   "line": 268,
+   "classification": "not-a-secret",
+   "reason": "Swift type name P256.KeyAgreement.PrivateKey; no key material is present.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "0ae8fc4b14",
+   "file": "LLM/Backends/Remote/GatewayClient.swift",
+   "line": 16,
+   "classification": "not-a-secret",
+   "reason": "Swift type name P256.KeyAgreement.PrivateKey; no key material is present.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "gitleaks",
+   "rule": "generic-api-key",
+   "commit": "0ae8fc4b14",
+   "file": "LLM/Backends/Remote/GatewayClient.swift",
+   "line": 268,
+   "classification": "not-a-secret",
+   "reason": "Swift type name P256.KeyAgreement.PrivateKey; no key material is present.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "2f3c36a3c9",
+   "file": "MacGateway/Tests/PhoneClawGatewayTests/GatewayToolSurfaceTests.swift",
+   "line": 257,
+   "classification": "test-fixture",
+   "reason": "Redaction test asserts a URL with userinfo on example.com is stripped.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "3c355d0fdb",
+   "file": "Tools/NetRunnerAutomationsSelfTest.swift",
+   "line": 35,
+   "classification": "test-fixture",
+   "reason": "Negative test: asserts a URL with userinfo on example.com is rejected.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "03b10fe755",
+   "file": "LocalPackages/StellaFrontDoor/Tests/StellaFrontDoorTests/N1N15FrontDoorTests.swift",
+   "line": 190,
+   "classification": "test-fixture",
+   "reason": "Negative test: asserts a URL with userinfo on a test host is rejected.",
+   "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "a3a53ab8b6",
+   "file": "Tests/NetRunnerStandalone/StellaFrontDoorTests.swift",
+   "line": 49,
+   "classification": "test-fixture",
+   "reason": "Negative test: asserts an ARC address with userinfo is rejected.",
+   "reviewed": "2027-01-01"
+  }
+ ]
+}

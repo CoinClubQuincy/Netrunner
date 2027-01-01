@@ -60,6 +60,8 @@ jobs:
             Android/contracts/build/reports/tests/
             Android/app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
+      - name: Scan APK before upload (fails closed)
+        run: python3 Scripts/secret_scan.py --artifacts Android/app/build/outputs/apk/debug
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: NetRunner-Android-debug-unsigned

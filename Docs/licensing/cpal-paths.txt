@@ -88,7 +88,7 @@ cpal Docs/STELLA_EXECUTIVE_TEST_RESULTS.txt
 cpal Docs/STELLA_MIGRATION.md
 cpal Docs/netrunner-ux-reference-v2.html
 cpal LLM/Backends/Remote/MacEndpointHealing.swift
-cpal MacGateway/Sources/NetRunnerBuildWorker/BuildWorker.swift
+cpal MacGateway/Sources/NetRunnerIsolation/**
 cpal MacGateway/Sources/NetRunnerBuildWorker/main.swift
 cpal MacGateway/Sources/PhoneClawGateway/AgentSession.swift
 cpal MacGateway/Sources/PhoneClawGateway/NetRunnerKeyService.swift
@@ -104,6 +104,7 @@ cpal MacGateway/Tests/PhoneClawGatewayTests/LiveBuildLoopTests.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/LiveGatewayHTTPTests.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/NetRunnerGoalGraph.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/NetRunnerGraphExecutor.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/NRDataProtection.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/PairingVerificationTests.swift
 cpal MacGateway/Tests/PhoneClawGatewayTests/StellaWorkspaceReview.swift
 cpal MacGateway/install-login-agent.sh
@@ -354,3 +355,50 @@ cpal LiveLand/Widget/StellaRingLiveActivityWidget.swift
 
 # Stella ring: simulator journeys
 cpal UITests/StellaRingTests.swift
+
+# Files brought onto the integration line that were not yet classified
+cpal .github/workflows/codeql.yml
+cpal .github/workflows/security-gate.yml
+cpal .security-baseline.json
+cpal Docs/NETRUNNER_SECURITY_GATES.md
+cpal LLM/Backends/Remote/GatewayToolsChannel.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayAgentRunner.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayAgentTools.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayClient.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayMacScreenBackend.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayOutputRedactor.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayScreenTools.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayToolAudit.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayToolPolicy.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayToolSurface.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayTools.swift
+cpal MacGateway/Sources/PhoneClawGateway/GatewayWorkspaceRegistry.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/GatewayAgentToolsTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/GatewayMacScreenBackendTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/GatewayScreenToolsTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/GatewayToolSurfaceTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/StellaGatewayApproval.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/StellaGatewayApprovalTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/StellaGatewayPhoneClientTests.swift
+cpal MacGateway/Tests/PhoneClawGatewayTests/StellaGatewayTools.swift
+cpal Scripts/hooks/**
+cpal Scripts/security/**
+cpal Shared/NRDataProtection.swift
+cpal Tests/Sources/PhoneClawCore/NRAdaptiveLayout.swift
+cpal Tests/Sources/PhoneClawCore/NRDuoInteraction.swift
+cpal Tests/Tests/PhoneClawCoreTests/NRAdaptiveLayoutTests.swift
+cpal Tests/Tests/PhoneClawCoreTests/NRDuoInteractionTests.swift
+cpal Tools/StellaGatewayApproval.swift
+cpal Tools/StellaGatewayDirectory.swift
+cpal Tools/StellaGatewayTools.swift
+cpal UI/NRAdaptiveLayout.swift
+cpal UI/NRAppIntentModel.swift
+cpal UI/NRCyberdeckBoard.swift
+cpal UI/NRDuoDiagnostics.swift
+cpal UI/NRDuoInteraction.swift
+cpal UI/NRDuoLayout.swift
+cpal UI/NRTerminalPane.swift
+cpal UI/NRWebGraph.swift
+cpal UI/NRWorkspaceNav.swift
+cpal osv-scanner.toml
+cpal Docs/GROK_G0_INTEGRATION.md

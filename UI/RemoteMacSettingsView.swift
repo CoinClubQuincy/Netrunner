@@ -646,7 +646,7 @@ struct RemoteMacSettingsView: View {
     private func pairLabel(macID: String) -> String {
         switch checks[macID] {
         case .verified: return "Connected"
-        case .unreachable: return "Mac unavailable"
+        case .unreachable, .refusedUnverified: return "Mac unavailable"
         case .rejected: return "Connection removed"
         case nil: return "Reconnecting…"
         }
