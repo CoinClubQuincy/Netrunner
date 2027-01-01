@@ -574,6 +574,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Call parts: tap a part; approval refuses voice.
+        with tempfile.TemporaryDirectory(prefix="netrunner-call-part-tests-") as tmp:
+            binary = Path(tmp) / "call-part-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaCallParts.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaCallPartsTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Call harness: locked call stays active; answer delay is summarized, not device-measured.
         with tempfile.TemporaryDirectory(prefix="netrunner-call-tests-") as tmp:
             binary = Path(tmp) / "call-tests"
