@@ -229,9 +229,11 @@ pub struct ResponseHead {
 }
 
 fn frame_nonce(sequence: u64) -> [u8; 12] {
-    let mut n = [0u8; 12];
-    n[4..].copy_from_slice(&sequence.to_be_bytes());
-    n
+    // Four zero bytes, then the sequence. The nonce changes with every frame.
+    let mut nonce = Vec::with_capacity(12);
+    nonce.resize(4, 0);
+    nonce.extend_from_slice(&sequence.to_be_bytes());
+    nonce.try_into().expect("a frame nonce is 12 bytes")
 }
 
 fn frame_aad(sequence: u64, final_frame: bool) -> Vec<u8> {
@@ -383,6 +385,11 @@ impl Credentials {
 }
 
 #[cfg(test)]
+fn vector_key(fill: u8) -> [u8; 32] {
+    std::array::from_fn(|_| fill)
+}
+
+#[cfg(test)]
 mod tests {
     //! The fixed vectors of Docs/GATEWAY_CHANNEL.md (recorded by the Swift reference,
     //! Tests/NetRunnerStandalone/GatewayChannelTests.swift), also checked by channel.test.ts.
@@ -417,12 +424,12 @@ mod tests {
 
     #[test]
     fn frames_match_swift() {
-        let mut s = FrameSealer::new(&[0x55; 32]);
+        let mut s = FrameSealer::new(&vector_key(0x55));
         let f0 = s.seal(b"head", false).unwrap();
         let f1 = s.seal(b"", true).unwrap();
         assert_eq!(B64.encode(&f0), "AAAAFQABGNlXB4l1fzHkCtHkziQ1rwmhEQ==");
         assert_eq!(B64.encode(&f1), "AAAAEQEfOuicPlTXiB5j5faeDBQ8");
-        let mut o = FrameOpener::new(&[0x55; 32]);
+        let mut o = FrameOpener::new(&vector_key(0x55));
         let mut all = f0.clone();
         all.extend_from_slice(&f1);
         let mut frames = Vec::new();
@@ -431,10 +438,10 @@ mod tests {
         }
         assert_eq!(frames, vec![b"head".to_vec(), Vec::new()]);
         assert!(o.finish().is_ok());
-        let mut cut = FrameOpener::new(&[0x55; 32]);
+        let mut cut = FrameOpener::new(&vector_key(0x55));
         cut.feed(&f0).unwrap();
         assert_eq!(cut.finish(), Err(Failure::Truncated));
-        assert_eq!(FrameOpener::new(&[0x56; 32]).feed(&f0), Err(Failure::Authentication));
+        assert_eq!(FrameOpener::new(&vector_key(0x56)).feed(&f0), Err(Failure::Authentication));
     }
 
     #[test]
