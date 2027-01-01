@@ -5,7 +5,8 @@ import UIKit
 // MARK: - TEMPORARY: Duo layout diagnostics (development only)
 //
 // A small read-out the owner can read on the physical foldable to report real window sizes.
-// Off by default. Turn on and off from the drawer ("Layout diagnostics (dev)") or launch with
+// Off by default. Turn on and off in Settings > Development, the phone drawer or the rail's More
+// menu ("Layout diagnostics (dev)"), or launch with
 // `-nr.duo.diagnostics YES`. Read-only: it never takes a touch.
 //
 // TO REMOVE: delete this file, the `DUO-DIAG` lines in NetRunnerRoot.swift (drawer row and
@@ -29,6 +30,8 @@ struct NRDuoMetrics: Equatable {
     var workspace: CGSize
     var terminalsShown: Int
     var terminalsWanted: Int
+    /// R-DUO-3: "window w×h · insets T L B R · usable w · nav: phone | rail" (NRWorkspaceNav).
+    var navLine: String = ""
 
     var window: CGSize {
         CGSize(width: content.width + insets.leading + insets.trailing,
@@ -47,7 +50,7 @@ struct NRDuoDiagnosticsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("DEV · LAYOUT DIAGNOSTICS · TEMPORARY · turn off in the drawer")
+            Text("DEV · LAYOUT DIAGNOSTICS · TEMPORARY · turn off in Settings")
                 .font(Theme.mono(9, weight: .semibold)).foregroundStyle(Theme.warning)
                 .lineLimit(1).minimumScaleFactor(0.7)
             ForEach(lines, id: \.self) { line in
@@ -94,6 +97,7 @@ struct NRDuoDiagnosticsPanel: View {
             "screen \(screen.map { "\(Self.f($0.bounds.width))×\(Self.f($0.bounds.height)) pt @\(Self.f($0.scale))x" } ?? "?")"
                 + (screen.map { " native \(Self.f($0.nativeBounds.width))×\(Self.f($0.nativeBounds.height))" } ?? ""),
             "safe area T\(Self.f(m.insets.top)) L\(Self.f(m.insets.leading)) B\(Self.f(m.insets.bottom)) R\(Self.f(m.insets.trailing))",
+            m.navLine,
             "orientation \(orientation) · size class H \(Self.name(hSize)) V \(Self.name(vSize))",
             "layout \(m.mode.rawValue.uppercased()) (override \(m.override.rawValue)) · switches \(switchCount)",
             "stella \(Self.f(m.stellaWidth)) pt · workspace \(Self.f(m.workspace.width))×\(Self.f(m.workspace.height))",
