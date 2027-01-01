@@ -415,3 +415,5 @@ cpal Tests/NetRunnerStandalone/StellaSubjectIndexTests.swift
 cpal Tools/StellaCallSession.swift
 cpal Tests/NetRunnerStandalone/StellaCallSessionTests.swift
 cpal Docs/NETRUNNER_N4_CALL_MEASURE.md
+cpal Tools/StellaCallParts.swift
+cpal Tests/NetRunnerStandalone/StellaCallPartsTests.swift
