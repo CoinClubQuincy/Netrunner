@@ -22,6 +22,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N3 | Supervisor route | UNIT | fd3bca5 | Stand-in session returns an answer, reports stuck, and prepares a handoff. Routing does not sign. | No live supervisor session. |
 | N12 | Stella off | UNIT | a4d9ccb | Filed subject, open need, and task stay readable. Voice is unavailable. | Phone run with Stella off not done. |
 | N8 | Other Apple surfaces | UNIT | d90f9cb | Pad, car, watch, buds, and Mac keep the same fact. FaceTime stays off. | No device projection was run. |
+| N9 | Voice signature design | UNIT | 4dcbce3 | Design doc and rule test only. No enrollment code. | Second reader not named. |
 
 ## Updated 2026-11-30
 
