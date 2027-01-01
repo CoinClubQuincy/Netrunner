@@ -12,6 +12,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | G2 | Empty calendar and contacts answer | UNIT | bd93497 | Budget test failed under reject-only policy, then passed after compact-before-reject. | iOS compile and phone question not run. |
 | G0 | One integration line | SOURCE | 55805b4 | Branch table in `Docs/GROK_G0_INTEGRATION.md`. Source preflight passed after each merge. | Linux could not run the Apple test packages or an iOS build. Duo layout sources are not wired into the later root. Channel-v1 conflict files kept the later sealed-channel versions. |
 | N1+N15 | Front door briefing | UNIT | a3a53ab | `StellaFrontDoorTests` failed before the stand-in existed, then passed. Briefing names live, stuck, and needs-person facts with ages. | iOS compile and a phone briefing not run. Stand-in only, not LIVE. |
+| N2 | Subject index | UNIT | c7fc324 | Subject change files the old subject. Search uses current, then filed, then missing. | Commit recorded after the N2 commit. |
 
 ## Updated 2026-11-30
 
