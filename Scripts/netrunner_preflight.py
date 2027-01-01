@@ -573,6 +573,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Front door: live, stuck, and needs-person facts with ages.
+        with tempfile.TemporaryDirectory(prefix="netrunner-front-door-tests-") as tmp:
+            binary = Path(tmp) / "front-door-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaFrontDoor.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaFrontDoorTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Duo-first: energy/thermal operating-profile selection + derived stream caps.
         with tempfile.TemporaryDirectory(prefix="netrunner-power-tests-") as tmp:
             binary = Path(tmp) / "power-tests"

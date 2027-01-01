@@ -405,3 +405,7 @@ cpal AGENTS.md
 cpal Agent/Engine/SkillPromptBudget.swift
 cpal Tests/NetRunnerStandalone/SkillPromptBudgetTests.swift
 cpal Docs/GROK_G2_EMPTY_ANSWER.md
+cpal Tools/StellaFrontDoor.swift
+cpal Tools/StellaFrontDoorTools.swift
+cpal Tests/NetRunnerStandalone/StellaFrontDoorTests.swift
+cpal Skills/Library/stella-front-door/SKILL.md
