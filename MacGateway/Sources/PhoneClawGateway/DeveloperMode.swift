@@ -98,14 +98,24 @@ enum DeveloperGateway {
         let gateway = MacGateway(
             port: options.port, macID: macID, name: "NetRunner Dev Mac",
             providers: [EchoProvider(id: "echo")], defaultProviderID: "echo",
+            identity: P256.KeyAgreement.PrivateKey(),
             onPairRequest: { request in
-                let ok = approves(request, registeredUDID: udid)
-                log("\(ok ? "AUTO-APPROVED" : "REFUSED") pairing request: \(request)")
+                let label = "\(request.name) — pairing code \(request.code)"
+                let ok = approves(label, registeredUDID: udid)
+                log("\(ok ? "AUTO-APPROVED" : "REFUSED") pairing request: \(label)")
                 return ok
             },
             onPairedChanged: { log("paired devices changed (ephemeral)") },
             onRuntimeEvent: { log("runtime: \($0)") },
-            isolation: .developer(identityKey: P256.KeyAgreement.PrivateKey()))
+            allowPeer: { host in
+                guard let host else { return false }
+                switch host {
+                case .ipv4(let address): return address.isLoopback
+                case .ipv6(let address): return address.isLoopback
+                case .name(let name, _): return name == "localhost"
+                @unknown default: return false
+                }
+            })
         do { try gateway.start() } catch { log("refused: could not start: \(error.localizedDescription)"); exit(70) }
         log("ready on 127.0.0.1:\(options.port) (loopback only, no Bonjour) macID=\(macID) simulator=\(udid) providers=[echo] sessions=ephemeral")
         signal(SIGTERM) { _ in DeveloperGateway.log("stopping (SIGTERM)"); exit(0) }
