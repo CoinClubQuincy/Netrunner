@@ -573,6 +573,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Mood settings: public presets, versions, preview, and undo.
+        with tempfile.TemporaryDirectory(prefix="netrunner-mood-settings-tests-") as tmp:
+            binary = Path(tmp) / "mood-settings-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaMoodSettings.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaMoodSettingsTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Mood: seven moods from the records; an order is still carried out.
         with tempfile.TemporaryDirectory(prefix="netrunner-mood-tests-") as tmp:
             binary = Path(tmp) / "mood-tests"
