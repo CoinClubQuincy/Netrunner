@@ -8,6 +8,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 
 | ID | Item | State | Commit | Evidence | Remaining deficiency / blocker |
 |---|---|---|---|---|---|
+| G1 | Public agent rules | SOURCE | 47e2363 | `AGENTS.md` added. | No device run. |
 | G0 | One integration line | SOURCE | 55805b4 | Branch table in `Docs/GROK_G0_INTEGRATION.md`. Source preflight passed after each merge. | Linux could not run the Apple test packages or an iOS build. Duo layout sources are not wired into the later root. Channel-v1 conflict files kept the later sealed-channel versions. |
 
 ## Updated 2026-11-30
