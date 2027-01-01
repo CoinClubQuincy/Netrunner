@@ -86,7 +86,7 @@ enum FrontDoorError: Error, Equatable {
     case invalidAddress
 }
 
-enum ModelCatalog {
+enum FrontDoorModelCatalog {
     static func admit(cost: ModelCost, use: ModelUse) -> Bool {
         switch (cost, use) {
         case (.paidRemote, .stellaReasoning):
