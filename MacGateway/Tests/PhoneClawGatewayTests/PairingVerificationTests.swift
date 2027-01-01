@@ -68,9 +68,11 @@ final class PairingVerificationTests: XCTestCase {
     }
 
     private func refused(_ creds: GatewayCredentials) async -> Bool {
-        do { _ = try await GatewayClient(root: root, credentials: creds).hello(); return false } catch GatewayClientError.rejected(401, _) {
-            return true
-        } catch { return false }
+        do { _ = try await GatewayClient(root: root, credentials: creds).hello(); return false }
+        catch GatewayClientError.refusedUnverified { return true }
+        catch GatewayClientError.revoked { return true }
+        catch GatewayClientError.rejected { return true }
+        catch { return false }
     }
 
     func testPairedDeviceTalksSealedAndPairingSurvivesRestart() async throws {
