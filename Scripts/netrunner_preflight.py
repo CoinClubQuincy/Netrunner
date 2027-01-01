@@ -574,6 +574,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # N10 design rules only. No new approval path.
+        with tempfile.TemporaryDirectory(prefix="netrunner-approval-design-tests-") as tmp:
+            binary = Path(tmp) / "approval-design-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6", "-parse-as-library",
+                                     str(root / "Tests/NetRunnerStandalone/StellaApprovalDesignTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # N9 design rules only. No enrollment code.
         with tempfile.TemporaryDirectory(prefix="netrunner-voice-design-tests-") as tmp:
             binary = Path(tmp) / "voice-design-tests"
