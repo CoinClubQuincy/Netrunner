@@ -194,7 +194,7 @@ final class AgentSessionTests: XCTestCase {
             let provider = CodexSessionProvider(id: "codex", command: agent.path, policy: AgentSessionPolicy(allowedRoots: [root]),
                                                 dialect: CodexAgentDialect())
             let box = Box()
-            let request = body("Plan it", workdir: root + "/repo")
+            let request = body("Plan it", mode: "plan", workdir: root + "/repo")
             let began = Date()
             let run = Task { try await provider.chat(model: "codex-agent", body: request) { box.append($0) } }
             if cancelBeforeStart { run.cancel() } else {
