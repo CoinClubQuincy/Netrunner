@@ -19,6 +19,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N7 | Reach | UNIT | de618e6 | Shortcut and Action button hold a prompt. Lock refuses. Island shows status. | Siri, Action button, and Dynamic Island not run on a phone. |
 | N13 | Moods | UNIT | 87fb75c | Seven moods come from the records. Public lines stay clean. An order is not changed. | Voice engines not compared on a device. |
 | N14 | Mood settings | UNIT | 234ba55 | Public presets are clean. Save, preview, version, and undo stay with one person. | Settings screen not run on a phone. |
+| N3 | Supervisor route | UNIT | fd3bca5 | Stand-in session returns an answer, reports stuck, and prepares a handoff. Routing does not sign. | No live supervisor session. |
 
 ## Updated 2026-11-30
 
