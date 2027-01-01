@@ -221,7 +221,7 @@ final class PairingVerificationTests: XCTestCase {
         var legacy = PairedDevice(id: "device-old", name: "Old", pairedAt: Date())
         legacy.tokenHash = String(repeating: "0", count: 64)
         XCTAssertFalse(legacy.isChannelV1)
-        let localExamples = ["127.0.0.1", "10.0.0.2", "172.16.4.4", "192.168.1.1", "169.254.1.1", "100.64.0.1", "::1", "fe80::1", "fd00::1"] // secret-scan: allow (local-peer policy test ranges)
+        let localExamples = ["127.0.0.1", "10.0.0.2", "172.16.4.4", "192.168.1.1", "169.254.1.1", "100.64.0.1", "::1", "fe80::1", "fd00::1"] // secret-scan: allow private-address: local-peer policy test ranges
         for host in localExamples {
             XCTAssertTrue(GatewayPeerPolicy.isLocal(host), host)
         }

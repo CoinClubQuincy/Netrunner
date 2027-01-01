@@ -6,7 +6,7 @@ const begun: PairingEvent = { type: "begun", handle: "h1", code: "929299", macID
 
 describe("pairing state machine (H1)", () => {
   it("saves only after the Mac approved and the owner typed the matching code here", () => {
-    const s = run([{ type: "start", address: "http://192.168.1.20:18080" }, begun, { type: "macApproved" }, { type: "typed", code: "929299" }]);
+    const s = run([{ type: "start", address: "http://192.168.1.20:18080" }, begun, { type: "macApproved" }, { type: "typed", code: "929299" }]); // secret-scan: allow private-address: pairing state-machine fixture address
     expect(s).toEqual({ phase: "saving", handle: "h1", macID: "mac-vector" });
     expect(maySave(s)).toBe(true);
     expect(run([{ type: "saved", gatewayId: "G" }], s)).toEqual({ phase: "saved", macID: "mac-vector", gatewayId: "G" });
