@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A11F00000000000000000011 /* StellaMoodSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F00000000000000000012 /* StellaMoodSettings.swift */; };
 		A11F0000000000000000000F /* StellaMood.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F00000000000000000010 /* StellaMood.swift */; };
 		A11F0000000000000000000D /* StellaReach.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F0000000000000000000E /* StellaReach.swift */; };
 		A11F0000000000000000000B /* StellaCallLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F0000000000000000000C /* StellaCallLifecycle.swift */; };
@@ -478,6 +479,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A11F00000000000000000012 /* StellaMoodSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaMoodSettings.swift; path = Tools/StellaMoodSettings.swift; sourceTree = SOURCE_ROOT; };
 		A11F00000000000000000010 /* StellaMood.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaMood.swift; path = Tools/StellaMood.swift; sourceTree = SOURCE_ROOT; };
 		A11F0000000000000000000E /* StellaReach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaReach.swift; path = Tools/StellaReach.swift; sourceTree = SOURCE_ROOT; };
 		A11F0000000000000000000C /* StellaCallLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StellaCallLifecycle.swift; path = Tools/StellaCallLifecycle.swift; sourceTree = SOURCE_ROOT; };
@@ -1351,6 +1353,7 @@
 				5B5AD7FA8C824AA6B8C4A4D6 /* StellaMCPProfiles.swift */,
 				253CEA20353641338F8AF2A3 /* StellaMCPCoordination.swift */,
 				DEEC92BE6E6D4B09BAAB6BE2 /* StellaVoiceBenchmark.swift */,
+				A11F00000000000000000012 /* StellaMoodSettings.swift */,
 				A11F00000000000000000010 /* StellaMood.swift */,
 				A11F0000000000000000000E /* StellaReach.swift */,
 				A11F0000000000000000000C /* StellaCallLifecycle.swift */,
@@ -1937,6 +1940,7 @@
 				AB0D3CE6BDEB45759E9D894E /* StellaMCPProfiles.swift in Sources */,
 				3E68399255C14EB0B42FFA81 /* StellaMCPCoordination.swift in Sources */,
 				E3583F2989134E589E8EF927 /* StellaVoiceBenchmark.swift in Sources */,
+				A11F00000000000000000011 /* StellaMoodSettings.swift in Sources */,
 				A11F0000000000000000000F /* StellaMood.swift in Sources */,
 				A11F0000000000000000000D /* StellaReach.swift in Sources */,
 				A11F0000000000000000000B /* StellaCallLifecycle.swift in Sources */,
