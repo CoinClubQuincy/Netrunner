@@ -431,3 +431,5 @@ cpal Tools/StellaOffContinuity.swift
 cpal Tests/NetRunnerStandalone/StellaOffContinuityTests.swift
 cpal Tools/StellaDeviceSurface.swift
 cpal Tests/NetRunnerStandalone/StellaDeviceSurfaceTests.swift
+cpal Docs/NETRUNNER_N9_VOICE_SIGNATURE.md
+cpal Tests/NetRunnerStandalone/StellaVoiceDesignTests.swift
