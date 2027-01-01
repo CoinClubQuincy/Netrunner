@@ -16,6 +16,9 @@ enum NRDuoDiagnostics {
     static let enabledKey = "nr.duo.diagnostics"
 }
 
+#if DEBUG || NR_DIAGNOSTICS
+// Compiled only into Debug builds and founder device builds made with
+// SWIFT_ACTIVE_COMPILATION_CONDITIONS including NR_DIAGNOSTICS; never into a distribution build.
 /// What the root measured for this frame.
 struct NRDuoMetrics: Equatable {
     var content: CGSize          // the root's area inside the safe area
@@ -158,3 +161,4 @@ final class NRDuoEngineProbe: ObservableObject {
         if tag != sessionTag { sessionTag = tag }
     }
 }
+#endif

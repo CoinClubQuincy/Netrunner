@@ -278,7 +278,10 @@ struct NRPlanBoard: View {
         default: Theme.textTertiary
         }
         return HStack(alignment: .top, spacing: 0) {
-            Button { openNode(planID, node.id) } label: {
+            Button {
+                NRPerf.mark("board.card_tap")
+                openNode(planID, node.id)
+            } label: {
                 HStack(alignment: .top, spacing: 8) {
                     RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3)
                     VStack(alignment: .leading, spacing: 2) {
