@@ -47,7 +47,7 @@ final class RemoteInferenceService: InferenceService {
     var authToken: String?
     /// 注入的端点解析器: 给 modelID 返回 (绑定解析出的 url, token, 远程模型名)。
     /// AgentEngine 用它把"选中的远程模型"映射到对应 Mac;nil 则回退 UserDefaults (P0)。
-    @ObservationIgnored var endpointResolver: (@Sendable (String) async -> (url: URL, token: String?, modelName: String)?)?
+    @ObservationIgnored var endpointResolver: (@Sendable (String) async -> (url: URL, gateway: GatewayClient?, modelName: String)?)?
 
     // MARK: - Observable State
 
