@@ -61,13 +61,13 @@ final class StellaGatewayPhoneClientTests: XCTestCase {
 
     override func setUpWithError() throws {
         root = BuildWorkerConfig.realPath(NSTemporaryDirectory()) + "/gw-phone-" + UUID().uuidString
-        project = root + "/workspace/code/app"
+        project = root + "/home/runner/work/app"
         try FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(atPath: root + "/state", withIntermediateDirectories: true)
         try "let a = 1\n".write(toFile: project + "/main.swift", atomically: true, encoding: .utf8)
         power = GatewayAgentSwitch(path: nil, initiallyOn: true)
-        let registry = GatewayWorkspaceRegistry(path: nil, home: root + "/home", stateDir: root + "/state")
-        let environment = GatewayToolEnvironment(registry: registry, home: root + "/home", stateDir: root + "/state", developerDir: nil,
+        let registry = GatewayWorkspaceRegistry(path: nil, home: root + "/home/runner", stateDir: root + "/state")
+        let environment = GatewayToolEnvironment(registry: registry, home: root + "/home/runner", stateDir: root + "/state", developerDir: nil,
                                                  commands: QuietCommands(), clock: { Date() })
         surface = GatewayToolSurface(power: power, environment: environment, audit: GatewayToolAudit(directory: nil), tools: GatewayTools.standard())
         channel = InProcessChannel(surface: surface, device: SealedDeviceRecord(deviceID: "device-a", name: "Phone", publicKeyB64: "", pairedAt: Date(), expiresAt: .distantFuture))

@@ -122,7 +122,15 @@ final class PairingVerificationTests: XCTestCase {
 
     func testRotationExpiryAndRevocation() async throws {
         var gw = try await started(gateway())
-        let creds = try await pair()
+        var creds = try await pair()
+        // Channel-v1 renews a key only in its last week. Move this pairing into that window
+        // without changing what rotation, grace, expiry and revocation must still prove.
+        gw.stop()
+        var dueRows = MacGateway.loadPaired(macID: macID, identity: identity)
+        dueRows[0].expiresAt = Date().addingTimeInterval(24 * 3600)
+        MacGateway.savePaired(dueRows, macID: macID, identity: identity)
+        creds.expiresAt = dueRows[0].expiresAt ?? creds.expiresAt
+        gw = try await started(gateway())
         let client = GatewayClient(root: root, credentials: creds)
         let rotated = try await client.rotate()
         let newKey = try? await GatewayClient(root: root, credentials: rotated).hello()

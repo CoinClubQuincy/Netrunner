@@ -82,7 +82,10 @@ enum QuickDialogueAct {
             "make the change", "make these changes", "write the code", "right now", "immediately"
         ]
 
-        return actionPhrases.contains { normalized.contains($0) }
+        return actionPhrases.contains { phrase in
+            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: phrase) + "\\b"
+            return normalized.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 
     /// A reply that says an action was carried out ("Activated X.", "I've sent the email",
