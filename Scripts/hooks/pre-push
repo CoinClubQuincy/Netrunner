@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Scans every commit about to be pushed. Fails closed: if gitleaks is missing the push stops,
+# because a pushed secret is public at once and deleting it later does not make it safe.
+# Enable once per clone:  git config core.hooksPath Scripts/hooks
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: install gitleaks first (brew install gitleaks)" >&2; exit 1; }
+zero=0000000000000000000000000000000000000000
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue # deleting a ref pushes no content
+  if [ "$remote_sha" = "$zero" ]; then
+    range="$local_sha --not --remotes" # new branch: commits not on any remote yet
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  gitleaks git --log-opts="$range" --redact=100 --no-banner "$root"
+done
+python3 "$root/Scripts/secret_scan.py"

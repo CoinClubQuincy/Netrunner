@@ -2,9 +2,9 @@ import XCTest
 @testable import PhoneClawGateway
 
 /// Opt-in (NETRUNNER_LIVE_GATEWAY=1): the phone's exact HTTP path against the installed
-/// gateway on this Mac. Pairs through /pair (owner clicks Allow once), then drives a plan in
-/// Board step mode: each card is one durable attempt and one authenticated
-/// /v1/chat/completions request in build or evaluate mode on the registered sandbox.
+/// gateway on this Mac. Pairs through GatewayChannel v1 (owner compares the code and clicks
+/// Allow once), then drives a plan in Board step mode: each card is one durable attempt and one
+/// sealed /v1/chat/completions request in build or evaluate mode on the registered sandbox.
 /// NETRUNNER_PHASE=1 stops after the first failed evaluation with the next attempt started
 /// but not sent (app killed mid-run). NETRUNNER_PHASE=2 reopens the same run log (app
 /// relaunch, possibly after a gateway restart), sends the pending attempt and finishes.
@@ -29,25 +29,32 @@ final class LiveGatewayHTTPTests: XCTestCase {
         return g
     }
 
-    func request(_ path: String, token: String?, body: [String: Any], timeout: TimeInterval) async throws -> (Int, String) {
-        var req = URLRequest(url: base.appendingPathComponent(path))
-        req.httpMethod = "POST"; req.timeoutInterval = timeout
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        return ((resp as! HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
+    /// One sealed chat request, the way the phone sends it; returns the inner status and the
+    /// streamed text.
+    func chat(_ client: GatewayClient, body: [String: Any], timeout: TimeInterval) async throws -> (Int, String) {
+        var text = ""
+        do {
+            for try await frame in client.stream("POST", "/v1/chat/completions",
+                                                 body: try JSONSerialization.data(withJSONObject: body), timeout: timeout) {
+                text += String(decoding: frame, as: UTF8.self)
+            }
+        } catch GatewayClientError.rejected(let code, let message) {
+            return (code, message)
+        }
+        return (200, text)
     }
 
-    func token(evidence: URL) async throws -> String {
-        let file = evidence.appendingPathComponent(".pair-token")
-        if let t = try? String(contentsOf: file, encoding: .utf8), !t.isEmpty { return t }
-        print(">>> Approve the pairing pop-up on the Mac now (60 s)")
-        let (code, text) = try await request("pair", token: nil, body: ["name": "NetRunner Mac acceptance"], timeout: 70)
-        XCTAssertEqual(code, 200, "pairing approved on the Mac")
-        let t = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["token"] as? String)
-        FileManager.default.createFile(atPath: file.path, contents: Data(t.utf8), attributes: [.posixPermissions: 0o600])
-        return t
+    /// Pairs once (owner compares the code and clicks Allow), then reuses the saved credential.
+    func client(evidence: URL) async throws -> GatewayClient {
+        let file = evidence.appendingPathComponent(".pair-credential")
+        if let saved = try? String(contentsOf: file, encoding: .utf8), let creds = GatewayCredentials(encoded: saved), !creds.expired {
+            return GatewayClient(root: base, credentials: creds)
+        }
+        let pairing = try await GatewayPairing.begin(root: base, deviceName: "NetRunner Mac acceptance")
+        print(">>> On the Mac, allow the pairing only if it shows code \(pairing.code) (140 s)")
+        let creds = try await pairing.finish()
+        FileManager.default.createFile(atPath: file.path, contents: Data(creds.encoded().utf8), attributes: [.posixPermissions: 0o600])
+        return GatewayClient(root: base, credentials: creds)
     }
 
     func testPhonePathAgainstInstalledGateway() async throws {
@@ -55,7 +62,7 @@ final class LiveGatewayHTTPTests: XCTestCase {
         let phase = env["NETRUNNER_PHASE"] ?? "all"
         let evidence = URL(fileURLWithPath: try XCTUnwrap(env["NETRUNNER_EVIDENCE_DIR"]))
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
-        let tok = try await token(evidence: evidence)
+        let gateway = try await client(evidence: evidence)
         let log = evidence.appendingPathComponent("run.jsonl")
         let transcriptURL = evidence.appendingPathComponent("transcript.txt")
         func note(_ s: String) {
@@ -81,8 +88,12 @@ final class LiveGatewayHTTPTests: XCTestCase {
         let run = try NetRunnerGraphRun(graph: g, budget: .init(maxVisits: 12, maxLoops: 3), logURL: log)
         note("===== phase \(phase) opened run: status=\(run.state.status.rawValue) events=\(run.events.count) pending=\(run.state.pendingAttempt.map { id in g.nodes.first { $0.id == id }?.title ?? "?" } ?? "none")")
 
-        // Wrong token is refused (authenticated path really enforced).
-        let (bad, _) = try await request("v1/chat/completions", token: "not-a-token", body: ["model": "claude/claude-code", "messages": []], timeout: 10)
+        // A key the Mac never paired is refused (authenticated path really enforced).
+        let stranger = GatewayCredentials(macID: gateway.credentials.macID, deviceID: gateway.credentials.deviceID,
+                                          macPublicKey: gateway.credentials.macPublicKey,
+                                          deviceKey: .init(), expiresAt: gateway.credentials.expiresAt)
+        let (bad, _) = try await chat(GatewayClient(root: base, credentials: stranger),
+                                      body: ["model": "claude/claude-code", "messages": []], timeout: 10)
         XCTAssertEqual(bad, 401, "gateway refuses an unpaired caller")
 
         // Fresh Claude Code sessions per run, kept across phases (the app keeps them per plan).
@@ -106,7 +117,7 @@ final class LiveGatewayHTTPTests: XCTestCase {
             // Same as the app: a durable "sent" marker before the request leaves.
             try run.markDispatched(note: mode)
             let t0 = Date()
-            let (code, raw) = try await request("v1/chat/completions", token: tok, body: body, timeout: 900)
+            let (code, raw) = try await chat(gateway, body: body, timeout: 900)
             sends += 1
             let c = Collector(); c.feed(raw + "\n")
             note("\n===== \(node.title) [\(mode)] visit \(visit) HTTP \(code) \(Int(Date().timeIntervalSince(t0)))s\n--- reply\n\(c.text)")

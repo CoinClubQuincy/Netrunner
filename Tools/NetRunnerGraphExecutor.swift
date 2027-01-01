@@ -145,7 +145,7 @@ final class NetRunnerGraphRun: @unchecked Sendable {
                 try h.write(contentsOf: line)
                 try h.synchronize()
             } else {
-                try line.write(to: logURL, options: .atomic)
+                try line.write(to: logURL, options: NRDataProtection.writeOptions(.appendable))
             }
         } catch {
             journalFailed = true

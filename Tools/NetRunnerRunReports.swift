@@ -187,9 +187,7 @@ final class NetRunnerRunReports {
     private static func url(_ planID: UUID) throws -> URL {
         let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("NetRunnerRunReports", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-        return dir.appendingPathComponent(planID.uuidString + ".jsonl")
+        return try NRDataProtection.prepare(dir, .appendable).appendingPathComponent(planID.uuidString + ".jsonl")
     }
 
     /// The durable report log for one plan, oldest first.
@@ -214,7 +212,7 @@ final class NetRunnerRunReports {
             if list.count > 300 {
                 list = Array(list.suffix(200))
                 let body = try list.map { String(decoding: try enc.encode($0), as: UTF8.self) }.joined(separator: "\n") + "\n"
-                try Data(body.utf8).write(to: url, options: .atomic)
+                try Data(body.utf8).write(to: url, options: NRDataProtection.writeOptions(.appendable))
             } else {
                 var line = try enc.encode(r); line.append(0x0A)
                 if FileManager.default.fileExists(atPath: url.path) {
@@ -222,7 +220,7 @@ final class NetRunnerRunReports {
                     defer { try? h.close() }
                     try h.seekToEnd(); try h.write(contentsOf: line)
                 } else {
-                    try line.write(to: url, options: .atomic)
+                    try line.write(to: url, options: NRDataProtection.writeOptions(.appendable))
                 }
             }
         } catch { return false }
