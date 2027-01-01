@@ -401,3 +401,4 @@ cpal UI/NRWebGraph.swift
 cpal UI/NRWorkspaceNav.swift
 cpal osv-scanner.toml
 cpal Docs/GROK_G0_INTEGRATION.md
+cpal AGENTS.md
