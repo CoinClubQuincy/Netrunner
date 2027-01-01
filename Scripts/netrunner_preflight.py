@@ -573,6 +573,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Subjects: file the old subject, restore it, and search in three steps.
+        with tempfile.TemporaryDirectory(prefix="netrunner-subject-tests-") as tmp:
+            binary = Path(tmp) / "subject-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaSubjectIndex.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaSubjectIndexTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Front door: live, stuck, and needs-person facts with ages.
         with tempfile.TemporaryDirectory(prefix="netrunner-front-door-tests-") as tmp:
             binary = Path(tmp) / "front-door-tests"
