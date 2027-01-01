@@ -245,6 +245,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        with tempfile.TemporaryDirectory(prefix="netrunner-skill-budget-tests-") as tmp:
+            binary = Path(tmp) / "skill-budget-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "LLM/Core/PromptTokenEstimator.swift"),
+                                     str(root / "Agent/Engine/SkillPromptBudget.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/SkillPromptBudgetTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         with tempfile.TemporaryDirectory(prefix="netrunner-voice-epoch-tests-") as tmp:
             binary = Path(tmp) / "voice-epoch-tests"
             result = subprocess.run([swiftc, str(root / "Live/Core/VoiceTurnController.swift"),
