@@ -24,6 +24,12 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# nr-gateway/1 (channel.rs, gateway.rs). NOT yet in Cargo.lock: the first `cargo` run must fetch
+# these, which needs network access and founder approval. UNCOMPILED until then.
+hpke = { version = "0.12", default-features = false, features = ["alloc", "p256"] }
+aes-gcm = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
+base64 = "0.22"
 
 [profile.release]
 codegen-units = 1

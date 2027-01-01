@@ -12,6 +12,8 @@ export interface Gateway {
   name: string;
   origin: string;
   pairedAt: string;
+  /** The Mac's own id from nr-gateway/1 pairing. Absent on pairings saved by pre-v1 builds. */
+  macId?: string;
 }
 
 export interface Settings {
