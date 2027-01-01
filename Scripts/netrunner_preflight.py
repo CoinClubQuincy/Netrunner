@@ -574,6 +574,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Reach: shortcut, Action button, and island hold a prompt; lock refuses.
+        with tempfile.TemporaryDirectory(prefix="netrunner-reach-tests-") as tmp:
+            binary = Path(tmp) / "reach-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaReach.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaReachTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Call lifecycle: ring only when direction is needed; a miss opens the chat.
         with tempfile.TemporaryDirectory(prefix="netrunner-call-life-tests-") as tmp:
             binary = Path(tmp) / "call-life-tests"
