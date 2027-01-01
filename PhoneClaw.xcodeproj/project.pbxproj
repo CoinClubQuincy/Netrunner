@@ -187,6 +187,7 @@
 		AA1000000000000000000202 /* MLXLocalLLMService+KVReuse.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000202 /* MLXLocalLLMService+KVReuse.swift */; };
 		AB877F6AD9467C63509E499F /* ResponseUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4628E2A5FD49247E1D6BE283 /* ResponseUI.swift */; };
 		AC6F708293B62EF01234AAAA /* ProcessInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6F708293B62EF01234BBBB /* ProcessInput.swift */; };
+		AC6F708293B62EF01234AAB1 /* SkillPromptBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6F708293B62EF01234BBB1 /* SkillPromptBudget.swift */; };
 		B0FB758750EA8CEBC4DBF08A /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		B126C8EDC99145F1B08A8293 /* GoldenHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16F2603FA57C43AE815333D1 /* GoldenHarness.swift */; };
 		B1A2C3D4E5F607182930B100 /* Library in Resources */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F607182930B101 /* Library */; };
@@ -600,6 +601,7 @@
 		AA2000000000000000000113 /* LiveModelInstallFinalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveModelInstallFinalizer.swift; sourceTree = "<group>"; };
 		AA2000000000000000000202 /* MLXLocalLLMService+KVReuse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MLXLocalLLMService+KVReuse.swift"; sourceTree = "<group>"; };
 		AC6F708293B62EF01234BBBB /* ProcessInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessInput.swift; sourceTree = "<group>"; };
+		AC6F708293B62EF01234BBB1 /* SkillPromptBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillPromptBudget.swift; sourceTree = "<group>"; };
 		ADD03FD15931CF50421CFD7C /* NRJourney.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NRJourney.swift; sourceTree = "<group>"; };
 		B1A2C3D4E5F607182930B101 /* Library */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Library; sourceTree = "<group>"; };
 		B1A2C3D4E5F607182930C001 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
@@ -949,6 +951,7 @@
 				8A4D5E6F7182940CD2345678 /* ImageFollowUp.swift */,
 				9B5E6F708293A51DE3456789 /* PromptPipelineHelpers.swift */,
 				AC6F708293B62EF01234BBBB /* ProcessInput.swift */,
+				AC6F708293B62EF01234BBB1 /* SkillPromptBudget.swift */,
 				BD708293B62EF01234DDDDDD /* EngineLifecycle.swift */,
 				A31476F32F85741500318978 /* ToolCallParser.swift */,
 				A31476F42F85741500318978 /* ToolChain.swift */,
@@ -1720,6 +1723,7 @@
 				8A4D5E6F7182940CD6789012 /* ImageFollowUp.swift in Sources */,
 				9B5E6F708293A51DE7890123 /* PromptPipelineHelpers.swift in Sources */,
 				AC6F708293B62EF01234AAAA /* ProcessInput.swift in Sources */,
+				AC6F708293B62EF01234AAB1 /* SkillPromptBudget.swift in Sources */,
 				BD708293B62EF01234CCCCCC /* EngineLifecycle.swift in Sources */,
 				C3C4D5E6F7081A2B3C52D3E4 /* ChatModels.swift in Sources */,
 				97E96A2FBFFAF609F276A896 /* ConfigurationsView.swift in Sources */,

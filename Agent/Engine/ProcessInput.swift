@@ -493,7 +493,7 @@ extension AgentEngine {
         let includeImageHistoryMarkers =
             HotfixFeatureFlags.useHotfixPromptPipeline
             && HotfixFeatureFlags.enableImageFollowUpRegrounding
-        let preloadedSkills: [PromptBuilder.PreloadedSkill] = matchedSkillIdsForTurn.compactMap { id in
+        var preloadedSkills: [PromptBuilder.PreloadedSkill] = matchedSkillIdsForTurn.compactMap { id in
             guard let body = skillRegistry.loadBody(skillId: id),
                   let def = skillRegistry.getDefinition(id) else { return nil }
             let defaultAllowedTools = def.metadata.allowedTools
@@ -598,6 +598,7 @@ extension AgentEngine {
             && !shouldUsePlanner
             && !promptBundle.canUseDelta {
             var trimmedPriorHistory = basePriorHistory
+            var compactedSkillSchemaForBudget = false
             while exceedsSafeContextBudget(textPromptPlan.budgetDecision) {
                 guard HotfixFeatureFlags.enableHistoryTrim,
                       let nextTrimmedHistory = ConversationMemoryPolicy.nextTrimmedPriorHistory(
@@ -606,6 +607,52 @@ extension AgentEngine {
                             self?.historyPolicy(forSkillOrToolName: name)
                         }
                       ) else {
+                    // A first calendar or contacts turn has no history to trim. The full
+                    // skill body can still push the prompt over the budget, and the turn
+                    // then ends with the context notice instead of an answer. Compact the
+                    // skill schema once before rejecting.
+                    if !compactedSkillSchemaForBudget, !preloadedSkills.isEmpty {
+                        compactedSkillSchemaForBudget = true
+                        preloadedSkills = preloadedSkills.map { skill in
+                            let registered = toolRegistry.toolsFor(names: skill.allowedTools)
+                            let toolTuples = registered.map {
+                                (name: $0.name, description: $0.description, parameters: $0.parameters, requiredParameters: $0.requiredParameters)
+                            }
+                            let compact = PromptBuilder.PreloadedSkill.makeCompactSchema(
+                                skillName: skill.displayName,
+                                tools: toolTuples
+                            )
+                            return PromptBuilder.PreloadedSkill(
+                                id: skill.id,
+                                displayName: skill.displayName,
+                                type: skill.type,
+                                activationMode: skill.activationMode,
+                                body: skill.body,
+                                allowedTools: skill.allowedTools,
+                                compactSchema: compact
+                            )
+                        }
+                        promptBundle = buildTextPromptBundle(
+                            priorHistory: trimmedPriorHistory,
+                            normalizedText: authorityPromptText,
+                            shouldUsePlanner: shouldUsePlanner,
+                            shouldUseFullAgentPrompt: shouldUseFullAgentPrompt,
+                            includeTimeAnchor: turnRequiresTimeAnchor,
+                            includeImageHistoryMarkers: includeImageHistoryMarkers,
+                            imageFollowUpBridgeSummary: imageFollowUpBridgeSummary,
+                            activeSkillInfos: activeSkillInfos,
+                            matchedSkillIdsForTurn: matchedSkillIdsForTurn,
+                            preloadedSkills: preloadedSkills,
+                            currentUserMessage: currentUserMessage
+                        )
+                        textPromptPlan = makePromptPlan(
+                            prompt: promptBundle.streamingPrompt,
+                            shape: textPromptShape,
+                            history: promptBundle.streamingPlanningHistory,
+                            historyDepth: promptBundle.streamingPlanningHistory.count
+                        )
+                        continue
+                    }
                     let hardRejectMessage = PromptLocale.current.hardRejectContextTooLong
                     if let existingIndex = earlyAssistantPlaceholderIndex,
                        messages.indices.contains(existingIndex) {
