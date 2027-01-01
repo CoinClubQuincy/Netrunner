@@ -17,6 +17,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N5 | Call parts | UNIT | 4872e78 | Reading opens. Approval refuses voice and accepts face or watch. | iOS call screen not run. |
 | N6 | Call lifecycle | UNIT | 25d8e04 | Ring-back waits for a need. A missed call returns the matching chat. Done, taken, or dropped stops the ringing. | No phone ring was placed. |
 | N7 | Reach | UNIT | de618e6 | Shortcut and Action button hold a prompt. Lock refuses. Island shows status. | Siri, Action button, and Dynamic Island not run on a phone. |
+| N13 | Moods | UNIT | 87fb75c | Seven moods come from the records. Public lines stay clean. An order is not changed. | Voice engines not compared on a device. |
 
 ## Updated 2026-11-30
 
