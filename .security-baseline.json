@@ -140,6 +140,16 @@
    "classification": "test-fixture",
    "reason": "Negative test: asserts a URL with userinfo on a test host is rejected.",
    "reviewed": "2027-01-01"
+  },
+  {
+   "scanner": "trufflehog",
+   "rule": "URI",
+   "commit": "a3a53ab8b6",
+   "file": "Tests/NetRunnerStandalone/StellaFrontDoorTests.swift",
+   "line": 49,
+   "classification": "test-fixture",
+   "reason": "Negative test: asserts an ARC address with userinfo is rejected.",
+   "reviewed": "2027-01-01"
   }
  ]
 }
