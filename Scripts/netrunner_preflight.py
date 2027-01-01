@@ -573,6 +573,17 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # N11 design rules only. No screen-control code.
+        with tempfile.TemporaryDirectory(prefix="netrunner-phone-design-tests-") as tmp:
+            binary = Path(tmp) / "phone-design-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6", "-parse-as-library",
+                                     str(root / "Tests/NetRunnerStandalone/StellaPhoneControlDesignTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # N10 design rules only. No new approval path.
         with tempfile.TemporaryDirectory(prefix="netrunner-approval-design-tests-") as tmp:
             binary = Path(tmp) / "approval-design-tests"

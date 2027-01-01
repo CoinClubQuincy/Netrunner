@@ -435,3 +435,5 @@ cpal Docs/NETRUNNER_N9_VOICE_SIGNATURE.md
 cpal Tests/NetRunnerStandalone/StellaVoiceDesignTests.swift
 cpal Docs/NETRUNNER_N10_APPROVALS.md
 cpal Tests/NetRunnerStandalone/StellaApprovalDesignTests.swift
+cpal Docs/NETRUNNER_N11_PHONE_CONTROL.md
+cpal Tests/NetRunnerStandalone/StellaPhoneControlDesignTests.swift
