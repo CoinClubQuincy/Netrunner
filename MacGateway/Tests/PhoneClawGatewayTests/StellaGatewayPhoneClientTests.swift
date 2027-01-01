@@ -61,7 +61,7 @@ final class StellaGatewayPhoneClientTests: XCTestCase {
 
     override func setUpWithError() throws {
         root = BuildWorkerConfig.realPath(NSTemporaryDirectory()) + "/gw-phone-" + UUID().uuidString
-        project = root + "/home/code/app"
+        project = root + "/home/code/app"  // secret-scan: allow home-directory-path: made-up folder inside the test temp directory
         try FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(atPath: root + "/state", withIntermediateDirectories: true)
         try "let a = 1\n".write(toFile: project + "/main.swift", atomically: true, encoding: .utf8)
