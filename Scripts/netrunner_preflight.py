@@ -574,6 +574,18 @@ def main():
             result = subprocess.run([str(binary)], cwd=root)
             if result.returncode:
                 return result.returncode
+        # Call lifecycle: ring only when direction is needed; a miss opens the chat.
+        with tempfile.TemporaryDirectory(prefix="netrunner-call-life-tests-") as tmp:
+            binary = Path(tmp) / "call-life-tests"
+            result = subprocess.run([swiftc, "-swift-version", "6",
+                                     str(root / "Tools/StellaCallLifecycle.swift"),
+                                     str(root / "Tests/NetRunnerStandalone/StellaCallLifecycleTests.swift"),
+                                     "-o", str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
+            result = subprocess.run([str(binary)], cwd=root)
+            if result.returncode:
+                return result.returncode
         # Call parts: tap a part; approval refuses voice.
         with tempfile.TemporaryDirectory(prefix="netrunner-call-part-tests-") as tmp:
             binary = Path(tmp) / "call-part-tests"
