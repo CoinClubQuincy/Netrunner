@@ -54,8 +54,12 @@ struct GatewayCredentials: Sendable {
 }
 
 enum GatewayClientError: Error, LocalizedError, Equatable {
-    /// The gateway (or something at its address) refused this device: pair again.
+    /// The paired Mac said, in a sealed answer, that this device was revoked or expired.
+    case revoked(String)
+    /// The paired Mac refused this request in a sealed answer. The pairing stands.
     case rejected(Int, String)
+    /// Something at the Mac's address refused in an unsealed reply. The pairing stands.
+    case refusedUnverified(Int, String)
     case unreachable(String)
     /// The answer was not a valid sealed response from the paired Mac.
     case untrusted(String)
@@ -63,11 +67,29 @@ enum GatewayClientError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        case .revoked(let code):
+            return code == GatewayChannel.expiredCode
+                ? "This phone's pairing with the Mac expired. Forget the Mac and pair again."
+                : "The Mac removed this phone. Forget the Mac and pair again."
         case .rejected(let code, let message): return "The Mac refused this device (\(code)): \(message)"
+        case .refusedUnverified(let code, _): return "Something at the Mac's address refused this device (\(code)), but it could not prove it is the paired Mac"
         case .unreachable(let detail): return "The Mac is unreachable: \(detail)"
         case .untrusted(let detail): return "The answer did not come from the paired Mac: \(detail)"
         case .pairing(let detail): return "Pairing failed: \(detail)"
         }
+    }
+
+    /// Only the Mac's sealed revoked or expired answer ends a pairing.
+    var endsPairing: Bool {
+        if case .revoked = self { return true }
+        return false
+    }
+
+    static func endingCode(status: Int, body: Data) -> String? {
+        guard status == 401,
+              let code = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["code"] as? String,
+              code == GatewayChannel.revokedCode || code == GatewayChannel.expiredCode else { return nil }
+        return code
     }
 }
 
@@ -123,10 +145,10 @@ final class GatewayClient: @unchecked Sendable {
 
     private static func outerFailure(_ response: URLResponse?, _ data: Data) -> GatewayClientError {
         guard let http = response as? HTTPURLResponse else { return .unreachable("no HTTP response") }
-        // Unsealed, so untrusted: only used to decide that this device should pair again.
+        // Unsealed, so untrusted: reported, never acted on as the paired Mac's decision.
         let message = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String) ?? ""
         switch http.statusCode {
-        case 401, 403, 426: return .rejected(http.statusCode, String(message.prefix(200)))
+        case 401, 403, 426: return .refusedUnverified(http.statusCode, String(message.prefix(200)))
         default: return .unreachable("HTTP \(http.statusCode)")
         }
     }
@@ -151,8 +173,11 @@ final class GatewayClient: @unchecked Sendable {
               let head = try? JSONDecoder().decode(GatewayChannel.ResponseHead.self, from: first) else {
             throw GatewayClientError.untrusted("missing response head")
         }
-        return GatewayResponse(status: head.status, contentType: head.contentType,
-                               body: frames.dropFirst().reduce(Data(), +))
+        let body = frames.dropFirst().reduce(Data(), +)
+        if let code = GatewayClientError.endingCode(status: head.status, body: body) {
+            throw GatewayClientError.revoked(code)
+        }
+        return GatewayResponse(status: head.status, contentType: head.contentType, body: body)
     }
 
     /// One sealed request whose response body arrives in frames (chat streams). Each element
@@ -206,6 +231,9 @@ final class GatewayClient: @unchecked Sendable {
                         throw GatewayClientError.untrusted("\(error)")
                     }
                     if let head, head.status != 200 {
+                        if let code = GatewayClientError.endingCode(status: head.status, body: errorBody) {
+                            throw GatewayClientError.revoked(code)
+                        }
                         let message = ((try? JSONSerialization.jsonObject(with: errorBody) as? [String: Any])?["error"] as? String) ?? ""
                         throw GatewayClientError.rejected(head.status, message)
                     }
