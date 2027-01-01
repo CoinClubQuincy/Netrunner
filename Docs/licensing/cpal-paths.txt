@@ -55,6 +55,9 @@ cpal Docs/STELLA_CONTINUITY_TEST_RESULTS.txt
 cpal Docs/STELLA_EXECUTIVE_REVIEW.md
 cpal Docs/STELLA_EXECUTIVE_TEST_RESULTS.txt
 cpal Docs/STELLA_MIGRATION.md
+cpal Docs/STELLA_NETRUNNER_N1_N15_INVENTORY.md
+cpal Docs/STELLA_N1_N15_FRONT_DOOR.md
+cpal LocalPackages/StellaFrontDoor/**
 cpal Docs/netrunner-ux-reference-v2.html
 cpal LLM/Backends/Remote/MacEndpointHealing.swift
 cpal MacGateway/Sources/NetRunnerBuildWorker/BuildWorker.swift

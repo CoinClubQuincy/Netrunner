@@ -25,6 +25,8 @@ Start with the [project README](../README.md). This index lists every document i
 | [STELLA_AUTH_NATIVE.md](STELLA_AUTH_NATIVE.md) | Native sign-in and account binding |
 | [STELLA_EXECUTIVE_REVIEW.md](STELLA_EXECUTIVE_REVIEW.md) | Executive review loop, with [test results](STELLA_EXECUTIVE_TEST_RESULTS.txt) |
 | [STELLA_MIGRATION.md](STELLA_MIGRATION.md) | Moving Stella from the legacy server to the phone |
+| [STELLA_NETRUNNER_N1_N15_INVENTORY.md](STELLA_NETRUNNER_N1_N15_INVENTORY.md) | Look-first inventory of backlog rows N1–N15 |
+| [STELLA_N1_N15_FRONT_DOOR.md](STELLA_N1_N15_FRONT_DOOR.md) | N1 and N15: ARC contract, briefing, multi-user front door |
 
 ## Integration and orchestration
 
