@@ -587,7 +587,7 @@ final class GatewayModel {
             port: port, macID: macID, name: displayName,
             providers: buildProviders(from: normalized),
             defaultProviderID: enabledConfigs.first?.name ?? "ollama",
-            onPairRequest: { [weak self] name in await self?.requestApproval(name) ?? false },
+            onPairRequest: { [weak self] request in await self?.requestApproval(request) ?? false },
             onPairedChanged: { [weak self] in Task { @MainActor in self?.refreshPaired() } },
             onRuntimeEvent: { [weak self] message in
                 Task { @MainActor in self?.handleRuntimeEvent(message) }
@@ -645,25 +645,18 @@ final class GatewayModel {
     static let approvalDeadline: TimeInterval = 140
     private var approvalShowing = false
 
-    func requestApproval(_ name: String) async -> Bool {
+    func requestApproval(_ request: GatewayPairRequest) async -> Bool {
         // One pairing dialog at a time: a request arriving while one is open is declined (the phone
         // shows the failure and can retry), so stale dialogs never stack up behind each other.
-        guard !approvalShowing else { recordEvent("Pairing request from \(name) declined: another pairing is waiting"); return false }
+        guard !approvalShowing else { recordEvent("Pairing request from \(request.name) declined: another pairing is waiting"); return false }
         approvalShowing = true
         defer { approvalShowing = false }
         // 弹醒目的系统提示 (不藏在菜单栏弹窗里),激活 app 到前台。
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        // A first-step request carries "<device> — pairing code <code>": lead with the code to compare.
-        let parts = name.components(separatedBy: " — pairing code ")
         let scope = "It will be able to use Claude, Codex and builds on this Mac (builds only in the workspaces you allow). Deploy, push and ARC are never allowed from here. This request closes in 2 minutes."
-        if parts.count == 2 {
-            alert.messageText = "Approve connection from \(parts[0])?"
-            alert.informativeText = "Code: \(parts[1])\n\nApprove only if your phone shows this same code.\n\n" + scope
-        } else {
-            alert.messageText = "Finish connecting \(name)?"
-            alert.informativeText = scope
-        }
+        alert.messageText = "Approve connection from \(request.name)?"
+        alert.informativeText = "Code: \(request.code)\nFrom: \(request.peer)\n\nApprove only if your phone shows this same code.\n\n" + scope
         alert.addButton(withTitle: "Approve")
         alert.addButton(withTitle: "Deny")
         let timer = Timer(timeInterval: Self.approvalDeadline, repeats: false) { _ in
@@ -674,7 +667,7 @@ final class GatewayModel {
         RunLoop.main.add(timer, forMode: .modalPanel)
         defer { timer.invalidate() }
         let response = alert.runModal()
-        if response == .abort { recordEvent("Pairing request from \(name) expired without an answer") }
+        if response == .abort { recordEvent("Pairing request from \(request.name) expired without an answer") }
         return response == .alertFirstButtonReturn
     }
 
