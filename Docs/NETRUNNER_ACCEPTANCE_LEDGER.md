@@ -24,6 +24,7 @@ Branch `device/ios27-sdk-fence`. Local evidence paths are on the owner's Mac und
 | N8 | Other Apple surfaces | UNIT | d90f9cb | Pad, car, watch, buds, and Mac keep the same fact. FaceTime stays off. | No device projection was run. |
 | N9 | Voice signature design | UNIT | 4dcbce3 | Design doc and rule test only. No enrollment code. | Second reader not named. |
 | N10 | Approval design | UNIT | 528c0d0 | Design doc and rule test only. Voice never approves. | Second reader not named. |
+| N11 | Phone-control design | UNIT | 5f26397 | Design doc and rule test only. Screen control stays off. | Second reader not named. |
 
 ## Updated 2026-11-30
 
