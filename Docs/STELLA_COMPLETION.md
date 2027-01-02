@@ -21,6 +21,16 @@ Branches start from `stella/base`, which is commit `473fab05`. Work from other l
 5. No private data, address, name, key or voice sample in this repository.
 6. The lock, approvals, the offline switch and existing tests do not get weaker.
 
+## The trial
+
+`Scripts/trial/stella_trial.py` is the exam for S1 to S4 and for the parts of S5 and S6 that need no device. It talks to a program built from the app's own sources, invents its facts at the moment of the run, kills the program in the middle and cuts the network. Every check has to pass on every seed; there is no partial pass.
+
+- `--self-test` proves that the exam can be passed and that it catches fourteen different kinds of cheating or error.
+- `--wired FILE...` fails for a source file that only its own test uses.
+- A run by the author is a rehearsal. The run that counts is made by a second person with seeds and sentences the author has not seen.
+
+It proves the core, not the app: speech, calls, locks and answer times need a phone.
+
 ## Packages, in order
 
 | | Package | Done when |
