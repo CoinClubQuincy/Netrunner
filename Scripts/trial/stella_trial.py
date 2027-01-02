@@ -19,7 +19,7 @@ One failure on one seed is a failure of the whole trial. There is no score and n
 """
 import argparse, datetime, glob, hashlib, json, os, random, re, select, shlex, shutil, subprocess, sys, tempfile, time
 
-WORDS = 'amber basalt cobalt dune ember fjord garnet harbor indigo juniper kelp lagoon marble nectar onyx prairie quartz raven saffron tundra umber velvet willow zephyr'.split()
+WORDS = [a + b for a in ('ash', 'blue', 'cold', 'dry', 'fern', 'gold') for b in ('brook', 'field', 'gate', 'hill', 'stone')]
 TOPICS = ['the roof repair', 'the spring fair', 'the delivery van', 'the new website', 'the insurance form', 'the school visit', 'the office move', 'the garden project']
 
 
